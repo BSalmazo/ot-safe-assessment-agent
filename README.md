@@ -35,5 +35,21 @@ pip install -r requirements.txt
 python src/agent.py --assets data/assets_example.json --policy config/policy.yaml
 ```
 
+## Demo simulada (recomendado)
+Para validar o comportamento do agente na prática com guardrails:
+```bash
+./scripts/demo_simulation.sh
+```
+
+O script roda 3 cenários:
+1. Modo passivo padrão (permitido).
+2. Tentativa de coleta ativa sem aprovação explícita (bloqueada por política).
+3. Coleta ativa mínima com aprovação explícita (permitida e simulada).
+
+Saídas principais:
+- `data/reports/ot_assessment_*.json`
+- `data/reports/audit.log`
+- `data/reports/decisions.log`
+
 ## Aviso importante
 Este projeto é para **assessment defensivo e autorizado**. Não executa exploit/pentest agressivo. Em OT real, rode apenas com autorização formal e janela de manutenção.

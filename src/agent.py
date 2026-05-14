@@ -25,7 +25,7 @@ def load_assets(path: str) -> List[Dict[str, Any]]:
         return json.load(f)
 
 
-def run(assets_path: str, policy_path: str, active_approved: bool) -> str:
+def run(assets_path: str, policy_path: str, active_approved: bool, try_active_check: bool) -> str:
     pe = PolicyEngine.from_file(policy_path)
     assets = load_assets(assets_path)
 
@@ -50,15 +50,16 @@ def run(assets_path: str, policy_path: str, active_approved: bool) -> str:
     observations = passive_discovery(in_scope_assets)
     append_audit(pe.policy, f"{datetime.utcnow().isoformat()} passive_discovery assets={len(in_scope_assets)}")
 
-    # Coleta ativa mínima opcional (ainda segura); só ocorre com aprovação e política compatível.
-    if active_approved:
+    # Coleta ativa mínima opcional (ainda segura); tenta executar quando solicitado.
+    if try_active_check:
         active_action = "safe_banner_check"
         d2 = pe.validate_action(active_action, active_approved)
         pe.log_decision(f"{datetime.utcnow().isoformat()} validate_action {active_action} {d2.allowed} {d2.reason}")
-        if d2.allowed:
-            for a in in_scope_assets:
-                _ = safe_banner_check(a)
-                append_audit(pe.policy, f"{datetime.utcnow().isoformat()} safe_banner_check asset={a.get('id')} simulated=true")
+        if not d2.allowed:
+            raise RuntimeError(f"blocked: {d2.reason}")
+        for a in in_scope_assets:
+            _ = safe_banner_check(a)
+            append_audit(pe.policy, f"{datetime.utcnow().isoformat()} safe_banner_check asset={a.get('id')} simulated=true")
 
     correlated = correlate_vulns(observations)
     prioritized = prioritize(correlated)
@@ -73,7 +74,8 @@ if __name__ == "__main__":
     parser.add_argument("--assets", required=True, help="Path to assets JSON")
     parser.add_argument("--policy", required=True, help="Path to policy YAML")
     parser.add_argument("--active-approved", action="store_true", help="Allow minimal active checks")
+    parser.add_argument("--try-active-check", action="store_true", help="Try safe minimal active check flow")
     args = parser.parse_args()
 
-    path = run(args.assets, args.policy, args.active_approved)
+    path = run(args.assets, args.policy, args.active_approved, args.try_active_check)
     print(path)
