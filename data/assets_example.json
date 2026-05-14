@@ -1,0 +1,22 @@
+[
+  {
+    "id": "plc-01",
+    "ip": "10.10.1.10",
+    "vendor": "Siemens",
+    "product": "S7-1200",
+    "version": "4.4",
+    "zone": "cell-a",
+    "criticality": "high",
+    "exposed": true
+  },
+  {
+    "id": "hmi-01",
+    "ip": "10.10.1.20",
+    "vendor": "Generic",
+    "product": "Industrial-HMI",
+    "version": "2.1",
+    "zone": "cell-a",
+    "criticality": "medium",
+    "exposed": false
+  }
+]

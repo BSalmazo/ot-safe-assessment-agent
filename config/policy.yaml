@@ -1,0 +1,27 @@
+passive_only: true
+require_explicit_active_approval: true
+allowed_actions:
+  - passive_inventory_parse
+  - passive_log_parse
+  - safe_banner_check
+blocked_actions:
+  - aggressive_scan
+  - fuzzing
+  - exploit_attempt
+network:
+  max_concurrency: 1
+  min_delay_ms_between_requests: 800
+  timeout_ms: 1000
+scope:
+  allowed_subnets:
+    - 10.10.0.0/16
+  allowed_assets:
+    - plc-01
+    - hmi-01
+change_window:
+  enabled: false
+  start: "01:00"
+  end: "03:00"
+logging:
+  audit_log_file: data/reports/audit.log
+  decision_log_file: data/reports/decisions.log
