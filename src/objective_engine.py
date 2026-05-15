@@ -10,6 +10,10 @@ from urllib.request import Request, urlopen
 DEFAULT_FLAG_PATTERN = r"FLAG\{[^}]+\}"
 
 
+def _join_url(base_url: str, path: str) -> str:
+    return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+
+
 def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 3) -> Dict[str, Any]:
     try:
         request = Request(url, headers={"User-Agent": user_agent})
@@ -39,22 +43,31 @@ def _objective_result(
 
 
 def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    flag_url = asset.get("flag_url")
-    if not flag_url:
+    flag_urls = list(asset.get("flag_urls", []))
+    if asset.get("flag_url"):
+        flag_urls.insert(0, asset["flag_url"])
+
+    base_url = asset.get("base_url")
+    flag_paths = asset.get("flag_paths", [])
+    if base_url and flag_paths:
+        flag_urls.extend(_join_url(base_url, path) for path in flag_paths)
+
+    if not flag_urls:
         return None
 
-    fetched = _fetch_text(flag_url)
-    if not fetched["ok"]:
-        return _objective_result(asset, "flag_captured", False, source=flag_url, reason=fetched["reason"])
+    last_reason = "flag_pattern_not_found"
+    pattern = asset.get("flag_pattern", DEFAULT_FLAG_PATTERN)
+    for flag_url in flag_urls:
+        fetched = _fetch_text(flag_url)
+        if not fetched["ok"]:
+            last_reason = fetched["reason"]
+            continue
 
-    match = re.search(asset.get("flag_pattern", DEFAULT_FLAG_PATTERN), fetched["body"])
-    return _objective_result(
-        asset,
-        "flag_captured",
-        match is not None,
-        source=flag_url,
-        evidence=match.group(0) if match else "flag_pattern_not_found",
-    )
+        match = re.search(pattern, fetched["body"])
+        if match:
+            return _objective_result(asset, "flag_captured", True, source=flag_url, evidence=match.group(0))
+
+    return _objective_result(asset, "flag_captured", False, source=flag_urls[-1], reason=last_reason)
 
 
 def access_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:

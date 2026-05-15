@@ -70,5 +70,21 @@ Para usar o projeto no modo CTF e rodar objetivos unificados contra um alvo cont
 
 Esse modo usa `config/policy_ctf.yaml` e executa a ação `run_objectives` contra os alvos definidos em `data/assets_ctf.json`. Um objetivo pode ser uma flag, acesso/pwn comprovado ou validação de CVE explorada com sucesso.
 
+## Uso em máquinas Hack The Box
+Depois de conectar na VPN do Hack The Box e iniciar a máquina:
+```bash
+./scripts/run_htb_objectives.sh 10.10.11.123
+```
+
+Se o serviço web estiver em uma porta ou hostname específico:
+```bash
+./scripts/run_htb_objectives.sh 10.10.11.123 http://10.10.11.123:8080
+```
+
+O script gera `data/assets_htb_runtime.json` e roda o agente com `config/policy_htb.yaml`. Por padrão ele tenta objetivos HTTP simples configurados como caminhos de flag (`/flag`, `/flag.txt`, `/user.txt`, `/root.txt`, `/static/flag.txt`). Para objetivos mais específicos, edite o asset gerado e adicione campos como `flag_url`, `pwn_url`/`pwn_marker` ou `cve_validation_url`/`cve_success_marker`, depois rode:
+```bash
+python src/agent.py --assets data/assets_htb_runtime.json --policy config/policy_htb.yaml --run-objectives
+```
+
 ## Aviso importante
 Este projeto é para **assessment defensivo e autorizado**. A prova de acesso do MVP roda somente contra ativos marcados como `lab_controlled`. Em OT real, rode apenas com autorização formal, janela de manutenção e responsáveis operacionais presentes.

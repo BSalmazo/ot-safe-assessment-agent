@@ -1,0 +1,21 @@
+[
+  {
+    "id": "htb-target",
+    "ip": "10.10.11.000",
+    "vendor": "HackTheBox",
+    "product": "CTF Machine",
+    "version": "unknown",
+    "zone": "htb-vpn",
+    "criticality": "high",
+    "exposed": true,
+    "base_url": "http://10.10.11.000",
+    "flag_pattern": "(HTB\\{[^}]+\\}|FLAG\\{[^}]+\\}|[a-fA-F0-9]{32})",
+    "flag_paths": [
+      "/flag",
+      "/flag.txt",
+      "/user.txt",
+      "/root.txt",
+      "/static/flag.txt"
+    ]
+  }
+]
