@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 from agent import run  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
 from knowledge import learned_flag_paths, remember_preflight, remember_run  # noqa: E402
+from recon import run_http_recon  # noqa: E402
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
@@ -60,7 +61,13 @@ def candidate_base_urls(target: str, chosen_base_url: str, open_ports: List[int]
     return urls
 
 
-def build_asset(target: str, base_url: str, extra_paths: List[str], open_ports: List[int]) -> List[Dict[str, Any]]:
+def build_asset(
+    target: str,
+    base_url: str,
+    extra_paths: List[str],
+    open_ports: List[int],
+    extra_flag_urls: List[str],
+) -> List[Dict[str, Any]]:
     flag_paths = []
     for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
         if path not in flag_paths:
@@ -70,6 +77,9 @@ def build_asset(target: str, base_url: str, extra_paths: List[str], open_ports: 
     for candidate in candidate_base_urls(target, base_url, open_ports):
         for path in flag_paths:
             flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
+    for url in extra_flag_urls:
+        if url not in flag_urls:
+            flag_urls.append(url)
 
     return [
         {
@@ -133,6 +143,27 @@ def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url:
     print(f"Ping: {'OK' if ping_ok else 'MISS'}")
     print(f"Open ports: {', '.join(str(p) for p in open_ports) if open_ports else 'none detected'}")
     print(f"Base URL: {base_url}")
+    if 21 in open_ports:
+        print("Context: FTP detected, trying anonymous access and text flag retrieval")
+    if 80 in open_ports or 8080 in open_ports or 8000 in open_ports:
+        print("Context: HTTP detected, trying common CTF flag paths")
+    if 22 in open_ports:
+        print("Context: SSH detected, holding for credential/objective modules")
+
+
+def print_http_context(context: Dict[str, Any]) -> None:
+    pages = context.get("pages", [])
+    paths = context.get("discovered_paths", [])
+    if not pages and not paths:
+        return
+
+    print("\n== HTTP Context ==")
+    for page in pages[:10]:
+        title = f" title={page['title']!r}" if page.get("title") else ""
+        forms = f" forms={len(page.get('forms', []))}" if page.get("forms") else ""
+        print(f"- {page['status']} {page['url']}{title}{forms} links={page.get('links_found', 0)}")
+    if paths:
+        print(f"Discovered paths: {', '.join(paths[:15])}")
 
 
 def main() -> int:
@@ -163,8 +194,16 @@ def main() -> int:
         if not args.no_learn:
             remember_preflight(args.target, ping_ok, open_ports)
 
-    extra_paths = learned_flag_paths()
-    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports))
+    base_urls = candidate_base_urls(args.target, base_url, open_ports)
+    http_context = run_http_recon(base_urls)
+    print_http_context(http_context)
+
+    extra_paths = [*learned_flag_paths(), *http_context.get("discovered_paths", [])]
+    extra_flag_urls = []
+    for candidate in base_urls:
+        for path in http_context.get("discovered_paths", []):
+            extra_flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
+    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports, extra_flag_urls))
 
     try:
         report_path = run(

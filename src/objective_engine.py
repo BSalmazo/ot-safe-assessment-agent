@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ftplib
+import io
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -8,6 +10,7 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_FLAG_PATTERN = r"FLAG\{[^}]+\}"
+FTP_TEXT_CANDIDATES = ("flag", "user", "root", "readme", "note", "todo")
 
 
 def _join_url(base_url: str, path: str) -> str:
@@ -42,6 +45,10 @@ def _objective_result(
     }
 
 
+def _flag_pattern(asset: Dict[str, Any]) -> str:
+    return asset.get("flag_pattern", DEFAULT_FLAG_PATTERN)
+
+
 def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     flag_urls = list(asset.get("flag_urls", []))
     if asset.get("flag_url"):
@@ -56,7 +63,7 @@ def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
     last_reason = "flag_pattern_not_found"
-    pattern = asset.get("flag_pattern", DEFAULT_FLAG_PATTERN)
+    pattern = _flag_pattern(asset)
     for flag_url in flag_urls:
         fetched = _fetch_text(flag_url)
         if not fetched["ok"]:
@@ -111,11 +118,80 @@ def cve_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return result
 
 
+def ftp_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
+    target = asset.get("ip")
+    open_ports = asset.get("open_ports", [])
+    if not target or 21 not in open_ports:
+        return []
+
+    results: List[Dict[str, Any]] = []
+    try:
+        with ftplib.FTP() as ftp:
+            ftp.connect(target, 21, timeout=5)
+            welcome = ftp.getwelcome()
+            ftp.login("anonymous", "anonymous@")
+            results.append(
+                _objective_result(
+                    asset,
+                    "access_proven",
+                    True,
+                    source=f"ftp://{target}/",
+                    evidence=f"anonymous_login:{welcome}",
+                )
+            )
+
+            try:
+                names = ftp.nlst()
+            except ftplib.Error:
+                names = []
+
+            for name in names[:50]:
+                lower_name = name.lower()
+                likely_text = lower_name.endswith(".txt") or any(token in lower_name for token in FTP_TEXT_CANDIDATES)
+                if not likely_text:
+                    continue
+
+                buffer = io.BytesIO()
+                try:
+                    ftp.retrbinary(f"RETR {name}", buffer.write, blocksize=8192)
+                except ftplib.Error:
+                    continue
+
+                body = buffer.getvalue()[:65536].decode("utf-8", errors="replace")
+                match = re.search(_flag_pattern(asset), body)
+                if match:
+                    results.append(
+                        _objective_result(
+                            asset,
+                            "flag_captured",
+                            True,
+                            source=f"ftp://{target}/{name}",
+                            evidence=match.group(0),
+                        )
+                    )
+                    break
+
+    except (OSError, ftplib.Error) as exc:
+        results.append(
+            _objective_result(
+                asset,
+                "access_proven",
+                False,
+                source=f"ftp://{target}/",
+                reason=f"ftp_anonymous_failed:{exc}",
+            )
+        )
+
+    return results
+
+
 def run_objectives(assets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     for asset in assets:
-        for objective in (capture_flag_objective, access_objective, cve_objective):
+        for objective in (ftp_objectives, capture_flag_objective, access_objective, cve_objective):
             result = objective(asset)
-            if result is not None:
+            if isinstance(result, list):
+                results.extend(result)
+            elif result is not None:
                 results.append(result)
     return results
