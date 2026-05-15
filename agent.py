@@ -39,18 +39,37 @@ ensure_runtime()
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agent import run  # noqa: E402
-from knowledge import learned_flag_paths, remember_run  # noqa: E402
+from connectivity import choose_base_url, run_preflight  # noqa: E402
+from knowledge import learned_flag_paths, remember_preflight, remember_run  # noqa: E402
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
 DEFAULT_FLAG_PATTERN = r"(HTB\{[^}]+\}|FLAG\{[^}]+\}|[a-fA-F0-9]{32})"
+HTTP_PORTS = [80, 8080, 8000, 5000, 3000, 8443, 443]
 
 
-def build_asset(target: str, base_url: str, extra_paths: List[str]) -> List[Dict[str, Any]]:
+def candidate_base_urls(target: str, chosen_base_url: str, open_ports: List[int]) -> List[str]:
+    urls = [chosen_base_url]
+    for port in open_ports:
+        if port not in HTTP_PORTS:
+            continue
+        scheme = "https" if port in {443, 8443} else "http"
+        url = f"{scheme}://{target}" if port in {80, 443} else f"{scheme}://{target}:{port}"
+        if url not in urls:
+            urls.append(url)
+    return urls
+
+
+def build_asset(target: str, base_url: str, extra_paths: List[str], open_ports: List[int]) -> List[Dict[str, Any]]:
     flag_paths = []
     for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
         if path not in flag_paths:
             flag_paths.append(path)
+
+    flag_urls = []
+    for candidate in candidate_base_urls(target, base_url, open_ports):
+        for path in flag_paths:
+            flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
 
     return [
         {
@@ -63,8 +82,10 @@ def build_asset(target: str, base_url: str, extra_paths: List[str]) -> List[Dict
             "criticality": "high",
             "exposed": True,
             "base_url": base_url,
+            "open_ports": open_ports,
             "flag_pattern": DEFAULT_FLAG_PATTERN,
             "flag_paths": flag_paths,
+            "flag_urls": flag_urls,
         }
     ]
 
@@ -106,17 +127,44 @@ def print_summary(report: Dict[str, Any], report_path: str) -> None:
         print(f"- [{status}] {kind} source={source} evidence={evidence}")
 
 
+def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url: str) -> None:
+    print("== Preflight ==")
+    print(f"Target: {target}")
+    print(f"Ping: {'OK' if ping_ok else 'MISS'}")
+    print(f"Open ports: {', '.join(str(p) for p in open_ports) if open_ports else 'none detected'}")
+    print(f"Base URL: {base_url}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="CTF/OT objective agent")
     parser.add_argument("target", help="Target IP or hostname, for example 10.129.58.3")
     parser.add_argument("--base-url", help="Base URL. Defaults to http://<target>")
     parser.add_argument("--policy", default="config/policy_htb.yaml", help="Policy file")
     parser.add_argument("--no-learn", action="store_true", help="Do not write this run to the local knowledge file")
+    parser.add_argument("--skip-preflight", action="store_true", help="Skip ping/common-port connectivity checks")
     args = parser.parse_args()
 
-    base_url = args.base_url or f"http://{args.target}"
+    open_ports: List[int] = []
+    ping_ok = False
+    if not args.skip_preflight:
+        preflight = run_preflight(args.target)
+        ping_ok = preflight.ping_ok
+        open_ports = preflight.open_ports
+        if not preflight.reachable:
+            print("ERROR: target is not reachable by ICMP ping or common TCP ports.", file=sys.stderr)
+            print("Check HTB VPN, machine status, target IP, and routing.", file=sys.stderr)
+            if not args.no_learn:
+                remember_preflight(args.target, ping_ok, open_ports)
+            return 2
+
+    base_url = args.base_url or choose_base_url(args.target, open_ports)
+    if not args.skip_preflight:
+        print_preflight(args.target, ping_ok, open_ports, base_url)
+        if not args.no_learn:
+            remember_preflight(args.target, ping_ok, open_ports)
+
     extra_paths = learned_flag_paths()
-    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths))
+    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports))
 
     try:
         report_path = run(

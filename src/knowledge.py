@@ -57,3 +57,17 @@ def remember_run(target: str, report: Dict[str, Any], path: Path = KNOWLEDGE_PAT
     with open(path, "a", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def remember_preflight(target: str, ping_ok: bool, open_ports: List[int], path: Path = KNOWLEDGE_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {
+        "remembered_at_utc": datetime.utcnow().isoformat(),
+        "target": target,
+        "event_type": "preflight",
+        "ping_ok": ping_ok,
+        "open_ports": open_ports,
+        "reachable": ping_ok or bool(open_ports),
+    }
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
