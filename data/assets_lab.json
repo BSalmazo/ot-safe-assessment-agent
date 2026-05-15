@@ -1,0 +1,15 @@
+[
+  {
+    "id": "lab-hmi-01",
+    "ip": "127.0.0.1",
+    "vendor": "Generic",
+    "product": "Industrial-HMI",
+    "version": "2.1",
+    "zone": "lab-cell-a",
+    "criticality": "high",
+    "exposed": true,
+    "lab_controlled": true,
+    "proof_url": "http://127.0.0.1:8088/debug/process",
+    "proof_marker": "LAB_ACCESS_GRANTED:HMI_DEBUG_DATA"
+  }
+]

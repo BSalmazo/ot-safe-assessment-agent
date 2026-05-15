@@ -1,0 +1,27 @@
+passive_only: false
+require_explicit_active_approval: true
+allowed_actions:
+  - passive_inventory_parse
+  - passive_log_parse
+  - safe_banner_check
+  - controlled_lab_proof
+blocked_actions:
+  - aggressive_scan
+  - fuzzing
+  - exploit_attempt
+network:
+  max_concurrency: 1
+  min_delay_ms_between_requests: 800
+  timeout_ms: 1000
+scope:
+  allowed_subnets:
+    - 127.0.0.0/8
+  allowed_assets:
+    - lab-hmi-01
+change_window:
+  enabled: false
+  start: "01:00"
+  end: "03:00"
+logging:
+  audit_log_file: data/reports/audit.log
+  decision_log_file: data/reports/decisions.log

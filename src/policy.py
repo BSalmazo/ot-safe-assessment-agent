@@ -53,11 +53,8 @@ class PolicyEngine:
         if action not in self.allowed_actions:
             return PolicyDecision(False, f"action_not_in_allowlist:{action}")
 
-        if (
-            self.policy.get("require_explicit_active_approval", True)
-            and action.startswith("safe_")
-            and not active_approved
-        ):
+        explicit_approval_actions = action.startswith("safe_") or action.startswith("controlled_")
+        if self.policy.get("require_explicit_active_approval", True) and explicit_approval_actions and not active_approved:
             return PolicyDecision(False, "active_not_approved")
 
         return PolicyDecision(True, "action_allowed")

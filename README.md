@@ -51,5 +51,16 @@ Saídas principais:
 - `data/reports/audit.log`
 - `data/reports/decisions.log`
 
+## Demo de prova controlada em lab
+Para ver a etapa de prova de acesso funcionando contra um HMI simulado:
+```bash
+./scripts/demo_lab_proof.sh
+```
+
+O script sobe um serviço local em `127.0.0.1:8088`, tenta executar a prova sem aprovação explícita e depois roda a prova aprovada. O relatório deve mostrar:
+- `proof_level: L4`
+- `access_proven: true`
+- `evidence_type: lab_marker_read`
+
 ## Aviso importante
-Este projeto é para **assessment defensivo e autorizado**. Não executa exploit/pentest agressivo. Em OT real, rode apenas com autorização formal e janela de manutenção.
+Este projeto é para **assessment defensivo e autorizado**. A prova de acesso do MVP roda somente contra ativos marcados como `lab_controlled`. Em OT real, rode apenas com autorização formal, janela de manutenção e responsáveis operacionais presentes.

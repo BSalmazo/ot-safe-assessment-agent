@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
@@ -9,6 +10,7 @@ from typing import Any, Dict, List
 from collectors import passive_discovery, safe_banner_check
 from correlation import correlate_vulns
 from policy import PolicyEngine
+from proof_engine import run_lab_proofs
 from report import write_report
 from risk import prioritize
 
@@ -25,7 +27,13 @@ def load_assets(path: str) -> List[Dict[str, Any]]:
         return json.load(f)
 
 
-def run(assets_path: str, policy_path: str, active_approved: bool, try_active_check: bool) -> str:
+def run(
+    assets_path: str,
+    policy_path: str,
+    active_approved: bool,
+    try_active_check: bool,
+    run_proof: bool,
+) -> str:
     pe = PolicyEngine.from_file(policy_path)
     assets = load_assets(assets_path)
 
@@ -61,9 +69,23 @@ def run(assets_path: str, policy_path: str, active_approved: bool, try_active_ch
             _ = safe_banner_check(a)
             append_audit(pe.policy, f"{datetime.utcnow().isoformat()} safe_banner_check asset={a.get('id')} simulated=true")
 
+    proofs: List[Dict[str, Any]] = []
+    if run_proof:
+        proof_action = "controlled_lab_proof"
+        d3 = pe.validate_action(proof_action, active_approved)
+        pe.log_decision(f"{datetime.utcnow().isoformat()} validate_action {proof_action} {d3.allowed} {d3.reason}")
+        if not d3.allowed:
+            raise RuntimeError(f"blocked: {d3.reason}")
+        proofs = run_lab_proofs(in_scope_assets)
+        for proof in proofs:
+            append_audit(
+                pe.policy,
+                f"{datetime.utcnow().isoformat()} controlled_lab_proof asset={proof.get('asset_id')} access_proven={proof.get('access_proven')}",
+            )
+
     correlated = correlate_vulns(observations)
     prioritized = prioritize(correlated)
-    report_path = write_report(prioritized)
+    report_path = write_report(prioritized, proofs)
 
     append_audit(pe.policy, f"{datetime.utcnow().isoformat()} report_generated path={report_path}")
     return report_path
@@ -75,7 +97,13 @@ if __name__ == "__main__":
     parser.add_argument("--policy", required=True, help="Path to policy YAML")
     parser.add_argument("--active-approved", action="store_true", help="Allow minimal active checks")
     parser.add_argument("--try-active-check", action="store_true", help="Try safe minimal active check flow")
+    parser.add_argument("--run-proof", action="store_true", help="Run controlled proof flow for lab-marked assets")
     args = parser.parse_args()
 
-    path = run(args.assets, args.policy, args.active_approved, args.try_active_check)
+    try:
+        path = run(args.assets, args.policy, args.active_approved, args.try_active_check, args.run_proof)
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+
     print(path)

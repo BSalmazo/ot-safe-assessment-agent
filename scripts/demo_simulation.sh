@@ -22,8 +22,8 @@ python src/agent.py --assets data/assets_example.json --policy config/policy_sim
 echo "[3/3] Coleta ativa minima com aprovacao explicita (simulada)"
 python src/agent.py --assets data/assets_example.json --policy config/policy_simulated_active.yaml --try-active-check --active-approved
 
-echo "\nRelatorios gerados:"
+printf "\nRelatorios gerados:\n"
 ls -1 data/reports/ot_assessment_*.json
 
-echo "\nUltimas decisoes de politica:"
+printf "\nUltimas decisoes de politica:\n"
 tail -n 10 data/reports/decisions.log
