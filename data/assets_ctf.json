@@ -9,6 +9,11 @@
     "criticality": "high",
     "exposed": true,
     "flag_url": "http://127.0.0.1:8088/flag",
-    "flag_pattern": "FLAG\\{[^}]+\\}"
+    "flag_pattern": "FLAG\\{[^}]+\\}",
+    "pwn_url": "http://127.0.0.1:8088/pwn",
+    "pwn_marker": "LAB_ACCESS_GRANTED:HMI_DEBUG_DATA",
+    "target_cve": "CVE-2021-0001",
+    "cve_validation_url": "http://127.0.0.1:8088/cve/CVE-2021-0001",
+    "cve_success_marker": "CVE-2021-0001:EXPLOITED"
   }
 ]

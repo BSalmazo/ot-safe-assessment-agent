@@ -4,6 +4,7 @@ require_explicit_active_approval: false
 allowed_actions:
   - passive_inventory_parse
   - capture_flag
+  - run_objectives
 blocked_actions: []
 network:
   max_concurrency: 1

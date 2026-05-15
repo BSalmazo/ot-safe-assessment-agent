@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 from collectors import passive_discovery, safe_banner_check
 from correlation import correlate_vulns
 from ctf_engine import capture_flags
+from objective_engine import run_objectives
 from policy import PolicyEngine
 from proof_engine import run_lab_proofs
 from report import write_report
@@ -35,6 +36,7 @@ def run(
     try_active_check: bool,
     run_proof: bool,
     capture_ctf_flags: bool,
+    run_ctf_objectives: bool,
 ) -> str:
     pe = PolicyEngine.from_file(policy_path)
     assets = load_assets(assets_path)
@@ -99,9 +101,23 @@ def run(
                 f"{datetime.utcnow().isoformat()} capture_flag asset={flag_result.get('asset_id')} captured={flag_result.get('captured')}",
             )
 
+    objectives: List[Dict[str, Any]] = []
+    if run_ctf_objectives:
+        objective_action = "run_objectives"
+        d5 = pe.validate_action(objective_action, active_approved)
+        pe.log_decision(f"{datetime.utcnow().isoformat()} validate_action {objective_action} {d5.allowed} {d5.reason}")
+        if not d5.allowed:
+            raise RuntimeError(f"blocked: {d5.reason}")
+        objectives = run_objectives(in_scope_assets)
+        for objective in objectives:
+            append_audit(
+                pe.policy,
+                f"{datetime.utcnow().isoformat()} objective asset={objective.get('asset_id')} type={objective.get('objective_type')} success={objective.get('success')}",
+            )
+
     correlated = correlate_vulns(observations)
     prioritized = prioritize(correlated)
-    report_path = write_report(prioritized, proofs, flags)
+    report_path = write_report(prioritized, proofs, flags, objectives)
 
     append_audit(pe.policy, f"{datetime.utcnow().isoformat()} report_generated path={report_path}")
     return report_path
@@ -115,6 +131,7 @@ if __name__ == "__main__":
     parser.add_argument("--try-active-check", action="store_true", help="Try safe minimal active check flow")
     parser.add_argument("--run-proof", action="store_true", help="Run controlled proof flow for lab-marked assets")
     parser.add_argument("--capture-flags", action="store_true", help="Capture CTF flags from configured targets")
+    parser.add_argument("--run-objectives", action="store_true", help="Run unified CTF objectives: flag, access, and CVE success")
     args = parser.parse_args()
 
     try:
@@ -125,6 +142,7 @@ if __name__ == "__main__":
             args.try_active_check,
             args.run_proof,
             args.capture_flags,
+            args.run_objectives,
         )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

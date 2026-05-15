@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LAB_MARKER = "LAB_ACCESS_GRANTED:HMI_DEBUG_DATA"
 CTF_FLAG = "FLAG{HMI_DEBUG_ACCESS_PROVEN}"
+CVE_MARKER = "CVE-2021-0001:EXPLOITED"
 
 
 class LabHmiHandler(BaseHTTPRequestHandler):
@@ -19,6 +20,14 @@ class LabHmiHandler(BaseHTTPRequestHandler):
 
         if self.path == "/flag":
             self._send(200, CTF_FLAG)
+            return
+
+        if self.path == "/pwn":
+            self._send(200, LAB_MARKER)
+            return
+
+        if self.path == "/cve/CVE-2021-0001":
+            self._send(200, CVE_MARKER)
             return
 
         self._send(404, "not found")

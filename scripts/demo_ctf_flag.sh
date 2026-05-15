@@ -19,11 +19,11 @@ trap 'kill "$LAB_PID" >/dev/null 2>&1 || true' EXIT
 
 sleep 1
 
-echo "[CTF] Capturando flag do alvo controlado"
+echo "[CTF] Rodando objetivos unificados: flag, pwn/acesso e CVE"
 REPORT_PATH="$(python src/agent.py \
   --assets data/assets_ctf.json \
   --policy config/policy_ctf.yaml \
-  --capture-flags)"
+  --run-objectives)"
 
 echo
 echo "Relatorio: $REPORT_PATH"
