@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 def write_report(
     prioritized: List[Dict[str, Any]],
     proofs: Optional[List[Dict[str, Any]]] = None,
+    flags: Optional[List[Dict[str, Any]]] = None,
     output_dir: str = "data/reports",
 ) -> str:
     Path(output_dir).mkdir(parents=True, exist_ok=True)
@@ -21,9 +22,10 @@ def write_report(
         "high_priority": len([x for x in prioritized if x.get("risk_score", 0) >= 8]),
         "planned_window": len([x for x in prioritized if x.get("recommended_action") == "janela_planejada"]),
         "access_proven": len([x for x in (proofs or []) if x.get("access_proven") is True]),
+        "flags_captured": len([x for x in (flags or []) if x.get("captured") is True]),
     }
 
-    payload = {"summary": summary, "findings": prioritized, "proofs": proofs or []}
+    payload = {"summary": summary, "findings": prioritized, "proofs": proofs or [], "flags": flags or []}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
 

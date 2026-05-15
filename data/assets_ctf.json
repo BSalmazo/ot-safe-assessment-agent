@@ -1,0 +1,14 @@
+[
+  {
+    "id": "ctf-hmi-01",
+    "ip": "127.0.0.1",
+    "vendor": "Generic",
+    "product": "Industrial-HMI",
+    "version": "2.1",
+    "zone": "ctf-lab",
+    "criticality": "high",
+    "exposed": true,
+    "flag_url": "http://127.0.0.1:8088/flag",
+    "flag_pattern": "FLAG\\{[^}]+\\}"
+  }
+]

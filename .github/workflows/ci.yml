@@ -27,6 +27,7 @@ jobs:
         run: |
           python src/agent.py --assets data/assets_example.json --policy config/policy.yaml
           ./scripts/demo_lab_proof.sh
+          ./scripts/demo_ctf_flag.sh
 
       - name: Validate report output exists
         run: |

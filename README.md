@@ -62,5 +62,13 @@ O script sobe um serviço local em `127.0.0.1:8088`, tenta executar a prova sem 
 - `access_proven: true`
 - `evidence_type: lab_marker_read`
 
+## Demo CTF: capturar flag
+Para usar o projeto no modo CTF e capturar uma flag de um alvo controlado:
+```bash
+./scripts/demo_ctf_flag.sh
+```
+
+Esse modo usa `config/policy_ctf.yaml` e executa a ação `capture_flag` diretamente contra os alvos definidos em `data/assets_ctf.json`.
+
 ## Aviso importante
 Este projeto é para **assessment defensivo e autorizado**. A prova de acesso do MVP roda somente contra ativos marcados como `lab_controlled`. Em OT real, rode apenas com autorização formal, janela de manutenção e responsáveis operacionais presentes.

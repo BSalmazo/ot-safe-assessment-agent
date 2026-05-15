@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 LAB_MARKER = "LAB_ACCESS_GRANTED:HMI_DEBUG_DATA"
+CTF_FLAG = "FLAG{HMI_DEBUG_ACCESS_PROVEN}"
 
 
 class LabHmiHandler(BaseHTTPRequestHandler):
@@ -14,6 +15,10 @@ class LabHmiHandler(BaseHTTPRequestHandler):
 
         if self.path == "/debug/process":
             self._send(200, LAB_MARKER)
+            return
+
+        if self.path == "/flag":
+            self._send(200, CTF_FLAG)
             return
 
         self._send(404, "not found")

@@ -1,0 +1,23 @@
+mode: ctf
+passive_only: false
+require_explicit_active_approval: false
+allowed_actions:
+  - passive_inventory_parse
+  - capture_flag
+blocked_actions: []
+network:
+  max_concurrency: 1
+  min_delay_ms_between_requests: 0
+  timeout_ms: 3000
+scope:
+  allowed_subnets:
+    - 127.0.0.0/8
+  allowed_assets:
+    - ctf-hmi-01
+change_window:
+  enabled: false
+  start: "00:00"
+  end: "23:59"
+logging:
+  audit_log_file: data/reports/audit.log
+  decision_log_file: data/reports/decisions.log

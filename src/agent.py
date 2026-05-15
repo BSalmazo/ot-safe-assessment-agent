@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 from collectors import passive_discovery, safe_banner_check
 from correlation import correlate_vulns
+from ctf_engine import capture_flags
 from policy import PolicyEngine
 from proof_engine import run_lab_proofs
 from report import write_report
@@ -33,6 +34,7 @@ def run(
     active_approved: bool,
     try_active_check: bool,
     run_proof: bool,
+    capture_ctf_flags: bool,
 ) -> str:
     pe = PolicyEngine.from_file(policy_path)
     assets = load_assets(assets_path)
@@ -83,9 +85,23 @@ def run(
                 f"{datetime.utcnow().isoformat()} controlled_lab_proof asset={proof.get('asset_id')} access_proven={proof.get('access_proven')}",
             )
 
+    flags: List[Dict[str, Any]] = []
+    if capture_ctf_flags:
+        ctf_action = "capture_flag"
+        d4 = pe.validate_action(ctf_action, active_approved)
+        pe.log_decision(f"{datetime.utcnow().isoformat()} validate_action {ctf_action} {d4.allowed} {d4.reason}")
+        if not d4.allowed:
+            raise RuntimeError(f"blocked: {d4.reason}")
+        flags = capture_flags(in_scope_assets)
+        for flag_result in flags:
+            append_audit(
+                pe.policy,
+                f"{datetime.utcnow().isoformat()} capture_flag asset={flag_result.get('asset_id')} captured={flag_result.get('captured')}",
+            )
+
     correlated = correlate_vulns(observations)
     prioritized = prioritize(correlated)
-    report_path = write_report(prioritized, proofs)
+    report_path = write_report(prioritized, proofs, flags)
 
     append_audit(pe.policy, f"{datetime.utcnow().isoformat()} report_generated path={report_path}")
     return report_path
@@ -98,10 +114,18 @@ if __name__ == "__main__":
     parser.add_argument("--active-approved", action="store_true", help="Allow minimal active checks")
     parser.add_argument("--try-active-check", action="store_true", help="Try safe minimal active check flow")
     parser.add_argument("--run-proof", action="store_true", help="Run controlled proof flow for lab-marked assets")
+    parser.add_argument("--capture-flags", action="store_true", help="Capture CTF flags from configured targets")
     args = parser.parse_args()
 
     try:
-        path = run(args.assets, args.policy, args.active_approved, args.try_active_check, args.run_proof)
+        path = run(
+            args.assets,
+            args.policy,
+            args.active_approved,
+            args.try_active_check,
+            args.run_proof,
+            args.capture_flags,
+        )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(1)
