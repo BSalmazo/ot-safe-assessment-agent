@@ -73,15 +73,17 @@ Esse modo usa `config/policy_ctf.yaml` e executa a ação `run_objectives` contr
 ## Uso em máquinas Hack The Box
 Depois de conectar na VPN do Hack The Box e iniciar a máquina:
 ```bash
-./scripts/run_htb_objectives.sh 10.10.11.123
+./agent.py 10.10.11.123
 ```
 
 Se o serviço web estiver em uma porta ou hostname específico:
 ```bash
-./scripts/run_htb_objectives.sh 10.10.11.123 http://10.10.11.123:8080
+./agent.py 10.10.11.123 --base-url http://10.10.11.123:8080
 ```
 
-O script gera `data/assets_htb_runtime.json` e roda o agente com `config/policy_htb.yaml`. Por padrão ele tenta objetivos HTTP simples configurados como caminhos de flag (`/flag`, `/flag.txt`, `/user.txt`, `/root.txt`, `/static/flag.txt`). Para objetivos mais específicos, edite o asset gerado e adicione campos como `flag_url`, `pwn_url`/`pwn_marker` ou `cve_validation_url`/`cve_success_marker`, depois rode:
+O agente imprime o resultado no terminal, gera um relatório JSON em `data/reports/` e registra aprendizado local em `data/knowledge/observations.jsonl`. Por padrão ele tenta objetivos HTTP simples configurados como caminhos de flag (`/flag`, `/flag.txt`, `/user.txt`, `/root.txt`, `/static/flag.txt`) e reutiliza caminhos que já funcionaram em execuções anteriores.
+
+Para objetivos mais específicos, ainda é possível editar um asset manualmente e rodar o core:
 ```bash
 python src/agent.py --assets data/assets_htb_runtime.json --policy config/policy_htb.yaml --run-objectives
 ```

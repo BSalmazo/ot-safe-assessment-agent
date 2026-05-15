@@ -4,3 +4,5 @@ __pycache__/
 data/reports/*.json
 data/reports/*.log
 data/assets_htb_runtime.json
+data/assets_runtime.json
+data/knowledge/*.jsonl
