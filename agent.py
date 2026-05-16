@@ -113,6 +113,31 @@ def load_report(path: str) -> Dict[str, Any]:
         return json.load(f)
 
 
+def save_report(path: str, report: Dict[str, Any]) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+
+
+def add_runtime_context(
+    report_path: str,
+    target: str,
+    ping_ok: bool,
+    open_ports: List[int],
+    base_url: str,
+    http_context: Dict[str, Any],
+) -> Dict[str, Any]:
+    report = load_report(report_path)
+    report["runtime_context"] = {
+        "target": target,
+        "ping_ok": ping_ok,
+        "open_ports": open_ports,
+        "base_url": base_url,
+        "http": http_context,
+    }
+    save_report(report_path, report)
+    return report
+
+
 def print_summary(report: Dict[str, Any], report_path: str) -> None:
     summary = report.get("summary", {})
     objectives = report.get("objectives", [])
@@ -123,6 +148,8 @@ def print_summary(report: Dict[str, Any], report_path: str) -> None:
     print(f"Flags captured: {summary.get('flags_captured', 0)}")
     print(f"Access proven: {summary.get('access_proven', 0)}")
     print(f"CVEs exploited: {summary.get('cves_exploited', 0)}")
+    if summary.get("objectives_successful", 0) > 0:
+        print("Status: objective reached")
 
     if not objectives:
         print("\nNo objectives configured or attempted.")
@@ -219,7 +246,7 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    report = load_report(report_path)
+    report = add_runtime_context(report_path, args.target, ping_ok, open_ports, base_url, http_context)
     if not args.no_learn:
         remember_run(args.target, report)
     print_summary(report, report_path)
