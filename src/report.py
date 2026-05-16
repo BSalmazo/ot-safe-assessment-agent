@@ -30,6 +30,12 @@ def write_report(
         "cves_exploited": len(
             [x for x in objectives_list if x.get("objective_type") == "cve_exploited" and x.get("success") is True]
         ),
+        "credentials_found": len(
+            [x for x in objectives_list if x.get("objective_type") == "credential_found" and x.get("success") is True]
+        ),
+        "flag_candidates": len(
+            [x for x in objectives_list if x.get("objective_type") == "flag_candidate" and x.get("success") is True]
+        ),
         "objectives_successful": len([x for x in objectives_list if x.get("success") is True]),
     }
 

@@ -45,7 +45,7 @@ from recon import run_http_recon  # noqa: E402
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
-DEFAULT_FLAG_PATTERN = r"(HTB\{[^}]+\}|FLAG\{[^}]+\}|[a-fA-F0-9]{32})"
+DEFAULT_FLAG_PATTERN = r"(HTB\{[^}]+\}|FLAG\{[^}]+\})"
 HTTP_PORTS = [80, 8080, 8000, 5000, 3000, 8443, 443]
 
 
@@ -138,7 +138,7 @@ def add_runtime_context(
     return report
 
 
-def print_summary(report: Dict[str, Any], report_path: str) -> None:
+def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> None:
     summary = report.get("summary", {})
     objectives = report.get("objectives", [])
     successful = [objective for objective in objectives if objective.get("success") is True]
@@ -146,6 +146,16 @@ def print_summary(report: Dict[str, Any], report_path: str) -> None:
         objective.get("evidence")
         for objective in successful
         if objective.get("objective_type") == "flag_captured" and objective.get("evidence")
+    ]
+    candidates = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") == "flag_candidate" and objective.get("evidence")
+    ]
+    credentials = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") == "credential_found" and objective.get("evidence")
     ]
 
     print("\n== Result ==")
@@ -156,18 +166,33 @@ def print_summary(report: Dict[str, Any], report_path: str) -> None:
     else:
         print("Submit to HTB: not found yet")
 
-    print(f"Status: {'objective reached' if successful else 'not solved yet'}")
+    status = "flag captured" if submit_values else "candidate found" if candidates else "not solved yet"
+    print(f"Status: {status}")
     print(f"Report: {report_path}")
     print(
         "Counts: "
         f"flags={summary.get('flags_captured', 0)} "
+        f"candidates={summary.get('flag_candidates', 0)} "
+        f"creds={summary.get('credentials_found', 0)} "
         f"access={summary.get('access_proven', 0)} "
         f"cves={summary.get('cves_exploited', 0)} "
         f"success={summary.get('objectives_successful', 0)}"
     )
+    if credentials:
+        print("\nCredentials found:")
+        for credential in credentials:
+            print(f"- {credential.get('evidence')} from {credential.get('source')}")
+    if candidates:
+        print("\nCandidates (not auto-submit):")
+        for candidate in candidates:
+            print(f"- {candidate.get('evidence')} from {candidate.get('source')}")
 
     if not objectives:
         print("\nNo objectives configured or attempted.")
+        return
+
+    if not verbose:
+        print("\nRun with --verbose to see all attempts and recon details.")
         return
 
     print("\nAttempts:")
@@ -192,12 +217,15 @@ def print_learning_summary() -> None:
     print(f"Reused flag paths: {', '.join(learned_paths[:10]) if learned_paths else 'none yet'}")
 
 
-def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url: str) -> None:
+def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url: str, verbose: bool) -> None:
     print("== Preflight ==")
-    print(f"Target: {target}")
-    print(f"Ping: {'OK' if ping_ok else 'MISS'}")
-    print(f"Open ports: {', '.join(str(p) for p in open_ports) if open_ports else 'none detected'}")
-    print(f"Base URL: {base_url}")
+    print(
+        f"{target} reachable={'yes' if ping_ok or open_ports else 'no'} "
+        f"ports={','.join(str(p) for p in open_ports) if open_ports else 'none'} "
+        f"web={base_url}"
+    )
+    if not verbose:
+        return
     if 21 in open_ports:
         print("Context: FTP detected, trying anonymous access and text flag retrieval")
     if 80 in open_ports or 8080 in open_ports or 8000 in open_ports:
@@ -206,18 +234,18 @@ def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url:
         print("Context: SSH detected, holding for credential/objective modules")
 
 
-def print_http_context(context: Dict[str, Any]) -> None:
+def print_http_context(context: Dict[str, Any], verbose: bool) -> None:
     pages = context.get("pages", [])
     paths = context.get("discovered_paths", [])
     if not pages and not paths:
         return
 
     print("\n== HTTP Context ==")
-    for page in pages[:10]:
+    for page in pages[:10 if verbose else 3]:
         title = f" title={page['title']!r}" if page.get("title") else ""
         forms = f" forms={len(page.get('forms', []))}" if page.get("forms") else ""
         print(f"- {page['status']} {page['url']}{title}{forms} links={page.get('links_found', 0)}")
-    if paths:
+    if paths and verbose:
         print(f"Discovered paths: {', '.join(paths[:15])}")
 
 
@@ -228,6 +256,7 @@ def main() -> int:
     parser.add_argument("--policy", default="config/policy_htb.yaml", help="Policy file")
     parser.add_argument("--no-learn", action="store_true", help="Do not write this run to the local knowledge file")
     parser.add_argument("--skip-preflight", action="store_true", help="Skip ping/common-port connectivity checks")
+    parser.add_argument("--verbose", action="store_true", help="Print detailed recon and all attempts")
     args = parser.parse_args()
 
     open_ports: List[int] = []
@@ -245,13 +274,13 @@ def main() -> int:
 
     base_url = args.base_url or choose_base_url(args.target, open_ports)
     if not args.skip_preflight:
-        print_preflight(args.target, ping_ok, open_ports, base_url)
+        print_preflight(args.target, ping_ok, open_ports, base_url, args.verbose)
         if not args.no_learn:
             remember_preflight(args.target, ping_ok, open_ports)
 
     base_urls = candidate_base_urls(args.target, base_url, open_ports)
     http_context = run_http_recon(base_urls)
-    print_http_context(http_context)
+    print_http_context(http_context, args.verbose)
 
     extra_paths = [*learned_flag_paths(), *http_context.get("discovered_paths", [])]
     extra_flag_urls = []
@@ -277,7 +306,7 @@ def main() -> int:
     report = add_runtime_context(report_path, args.target, ping_ok, open_ports, base_url, http_context)
     if not args.no_learn:
         remember_run(args.target, report)
-    print_summary(report, report_path)
+    print_summary(report, report_path, args.verbose)
     if not args.no_learn:
         print_learning_summary()
     return 0
