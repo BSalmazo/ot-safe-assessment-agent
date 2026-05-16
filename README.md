@@ -83,6 +83,12 @@ Se o serviço web estiver em uma porta ou hostname específico:
 
 O agente imprime o resultado no terminal, gera um relatório JSON em `data/reports/` e registra aprendizado local em `data/knowledge/observations.jsonl`. Por padrão ele tenta objetivos HTTP simples configurados como caminhos de flag (`/flag`, `/flag.txt`, `/user.txt`, `/root.txt`, `/static/flag.txt`) e reutiliza caminhos que já funcionaram em execuções anteriores.
 
+As táticas são implementadas como módulos genéricos por comportamento, não por máquina específica. Exemplos atuais:
+- flag em caminhos HTTP comuns ou aprendidos
+- FTP anonymous e leitura de arquivos de texto
+- extração de credenciais em artefatos HTTP candidatos, como PCAPs, logs, backups e downloads
+- reutilização de credenciais encontradas contra serviços abertos, como FTP
+
 Antes de rodar os objetivos, ele executa um preflight:
 - ICMP ping para confirmar alcance básico.
 - Probe TCP em portas comuns.

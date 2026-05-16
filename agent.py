@@ -47,6 +47,21 @@ from recon import run_http_recon  # noqa: E402
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
 DEFAULT_FLAG_PATTERN = r"(HTB\{[^}]+\}|FLAG\{[^}]+\})"
 HTTP_PORTS = [80, 8080, 8000, 5000, 3000, 8443, 443]
+DEFAULT_ARTIFACT_PATHS = [
+    "/data/0",
+    "/data/1",
+    "/data/2",
+    "/data/3",
+    "/data/4",
+    "/data/5",
+    "/capture",
+    "/capture/0",
+    "/download",
+    "/download/0",
+    "/backup",
+    "/backup.pcap",
+    "/capture.pcap",
+]
 
 
 def candidate_base_urls(target: str, chosen_base_url: str, open_ports: List[int]) -> List[str]:
@@ -67,6 +82,7 @@ def build_asset(
     extra_paths: List[str],
     open_ports: List[int],
     extra_flag_urls: List[str],
+    artifact_paths: List[str],
 ) -> List[Dict[str, Any]]:
     flag_paths = []
     for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
@@ -80,6 +96,11 @@ def build_asset(
     for url in extra_flag_urls:
         if url not in flag_urls:
             flag_urls.append(url)
+
+    artifact_urls = []
+    for candidate in candidate_base_urls(target, base_url, open_ports):
+        for path in artifact_paths:
+            artifact_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
 
     return [
         {
@@ -96,6 +117,8 @@ def build_asset(
             "flag_pattern": DEFAULT_FLAG_PATTERN,
             "flag_paths": flag_paths,
             "flag_urls": flag_urls,
+            "artifact_paths": artifact_paths,
+            "artifact_urls": artifact_urls,
         }
     ]
 
@@ -283,11 +306,18 @@ def main() -> int:
     print_http_context(http_context, args.verbose)
 
     extra_paths = [*learned_flag_paths(), *http_context.get("discovered_paths", [])]
+    artifact_paths = []
+    for path in [*DEFAULT_ARTIFACT_PATHS, *http_context.get("discovered_paths", [])]:
+        lower_path = path.lower()
+        looks_artifact = any(token in lower_path for token in ("data", "capture", "download", "backup", "pcap", "log"))
+        if looks_artifact and path not in artifact_paths:
+            artifact_paths.append(path)
+
     extra_flag_urls = []
     for candidate in base_urls:
         for path in http_context.get("discovered_paths", []):
             extra_flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
-    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports, extra_flag_urls))
+    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports, extra_flag_urls, artifact_paths))
 
     try:
         report_path = run(
