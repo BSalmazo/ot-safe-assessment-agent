@@ -40,7 +40,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agent import run  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
-from knowledge import learned_flag_paths, remember_preflight, remember_run  # noqa: E402
+from knowledge import knowledge_summary, learned_flag_paths, remember_preflight, remember_run  # noqa: E402
 from recon import run_http_recon  # noqa: E402
 
 
@@ -141,27 +141,55 @@ def add_runtime_context(
 def print_summary(report: Dict[str, Any], report_path: str) -> None:
     summary = report.get("summary", {})
     objectives = report.get("objectives", [])
+    successful = [objective for objective in objectives if objective.get("success") is True]
+    submit_values = [
+        objective.get("evidence")
+        for objective in successful
+        if objective.get("objective_type") == "flag_captured" and objective.get("evidence")
+    ]
 
-    print("\n== Agent Result ==")
+    print("\n== Result ==")
+    if submit_values:
+        print("Submit to HTB:")
+        for value in submit_values:
+            print(value)
+    else:
+        print("Submit to HTB: not found yet")
+
+    print(f"Status: {'objective reached' if successful else 'not solved yet'}")
     print(f"Report: {report_path}")
-    print(f"Objectives successful: {summary.get('objectives_successful', 0)}")
-    print(f"Flags captured: {summary.get('flags_captured', 0)}")
-    print(f"Access proven: {summary.get('access_proven', 0)}")
-    print(f"CVEs exploited: {summary.get('cves_exploited', 0)}")
-    if summary.get("objectives_successful", 0) > 0:
-        print("Status: objective reached")
+    print(
+        "Counts: "
+        f"flags={summary.get('flags_captured', 0)} "
+        f"access={summary.get('access_proven', 0)} "
+        f"cves={summary.get('cves_exploited', 0)} "
+        f"success={summary.get('objectives_successful', 0)}"
+    )
 
     if not objectives:
         print("\nNo objectives configured or attempted.")
         return
 
-    print("\nObjectives:")
+    print("\nAttempts:")
     for objective in objectives:
         status = "OK" if objective.get("success") else "MISS"
         kind = objective.get("objective_type")
         source = objective.get("source") or "-"
         evidence = objective.get("evidence") or objective.get("reason") or "-"
         print(f"- [{status}] {kind} source={source} evidence={evidence}")
+
+
+def print_learning_summary() -> None:
+    summary = knowledge_summary()
+    learned_paths = summary.get("learned_flag_paths", [])
+    print("\n== Learning ==")
+    print(f"Memory file: {summary['path']}")
+    print(
+        "Entries: "
+        f"{summary['entries']} "
+        f"(success={summary['successful_objectives']}, failed={summary['failed_objectives']})"
+    )
+    print(f"Reused flag paths: {', '.join(learned_paths[:10]) if learned_paths else 'none yet'}")
 
 
 def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url: str) -> None:
@@ -250,6 +278,8 @@ def main() -> int:
     if not args.no_learn:
         remember_run(args.target, report)
     print_summary(report, report_path)
+    if not args.no_learn:
+        print_learning_summary()
     return 0
 
 

@@ -24,6 +24,19 @@ def _read_rows(path: Path = KNOWLEDGE_PATH) -> List[Dict[str, Any]]:
     return rows
 
 
+def knowledge_summary(path: Path = KNOWLEDGE_PATH) -> Dict[str, Any]:
+    rows = _read_rows(path)
+    successful = [row for row in rows if row.get("success") is True]
+    failed = [row for row in rows if row.get("success") is False]
+    return {
+        "path": str(path),
+        "entries": len(rows),
+        "successful_objectives": len(successful),
+        "failed_objectives": len(failed),
+        "learned_flag_paths": learned_flag_paths(path),
+    }
+
+
 def learned_flag_paths(path: Path = KNOWLEDGE_PATH) -> List[str]:
     paths: List[str] = []
     for row in _read_rows(path):
