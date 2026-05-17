@@ -118,6 +118,11 @@ def _is_high_confidence_flag(url: str, evidence: str) -> bool:
     return bool(re.fullmatch(HEX_FLAG_PATTERN, evidence) and any(name in path for name in ("user.txt", "root.txt", "flag.txt")))
 
 
+def _has_flag_context(url: str) -> bool:
+    path = urlparse(url).path.lower()
+    return any(name in path for name in ("user.txt", "root.txt", "local.txt", "proof.txt", "flag.txt")) or path.endswith("/flag")
+
+
 def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     flag_urls = list(asset.get("flag_urls", []))
     if asset.get("flag_url"):
@@ -139,7 +144,9 @@ def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             last_reason = fetched["reason"]
             continue
 
-        match = re.search(pattern, fetched["body"]) or re.search(HEX_FLAG_PATTERN, fetched["body"])
+        match = re.search(pattern, fetched["body"])
+        if not match and _has_flag_context(flag_url):
+            match = re.search(HEX_FLAG_PATTERN, fetched["body"])
         if match:
             evidence = match.group(0)
             return _flag_result(asset, flag_url, evidence, high_confidence=_is_high_confidence_flag(flag_url, evidence))

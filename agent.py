@@ -54,6 +54,7 @@ from state import (  # noqa: E402
     save_state,
 )
 from tactics import planned_tactics, serialize_plan  # noqa: E402
+from web_assessment import run_web_assessment  # noqa: E402
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
@@ -194,6 +195,59 @@ def save_report(path: str, report: Dict[str, Any]) -> None:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
 
+def refresh_report_summary(report: Dict[str, Any]) -> None:
+    objectives = report.get("objectives", [])
+    report["summary"].update(
+        {
+            "access_proven": len(
+                [x for x in objectives if x.get("objective_type") == "access_proven" and x.get("success") is True]
+            ),
+            "flags_captured": len(
+                [x for x in objectives if x.get("objective_type") == "flag_captured" and x.get("success") is True]
+            ),
+            "user_flags_captured": len(
+                [
+                    x
+                    for x in objectives
+                    if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "user"
+                ]
+            ),
+            "root_flags_captured": len(
+                [
+                    x
+                    for x in objectives
+                    if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "root"
+                ]
+            ),
+            "credentials_found": len(
+                [x for x in objectives if x.get("objective_type") == "credential_found" and x.get("success") is True]
+            ),
+            "flag_candidates": len(
+                [x for x in objectives if x.get("objective_type") == "flag_candidate" and x.get("success") is True]
+            ),
+            "web_findings": len(
+                [
+                    x
+                    for x in objectives
+                    if x.get("objective_type")
+                    in {
+                        "security_header_missing",
+                        "sensitive_path_exposed",
+                        "technology_disclosure",
+                        "technology_fingerprint",
+                        "vulnerability_signal",
+                    }
+                    and x.get("success") is True
+                ]
+            ),
+            "vulnerability_signals": len(
+                [x for x in objectives if x.get("objective_type") == "vulnerability_signal" and x.get("success") is True]
+            ),
+            "objectives_successful": len([x for x in objectives if x.get("success") is True]),
+        }
+    )
+
+
 def add_runtime_context(
     report_path: str,
     target: str,
@@ -272,10 +326,26 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         for objective in successful
         if objective.get("objective_type") == "access_proven" and objective.get("evidence")
     ]
+    authenticated_access = [
+        objective for objective in access if not str(objective.get("evidence", "")).startswith("anonymous_login:")
+    ]
     post_access = [
         objective
         for objective in successful
         if objective.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"} and objective.get("evidence")
+    ]
+    security_findings = [
+        objective
+        for objective in successful
+        if objective.get("objective_type")
+        in {
+            "security_header_missing",
+            "sensitive_path_exposed",
+            "technology_disclosure",
+            "technology_fingerprint",
+            "vulnerability_signal",
+        }
+        and objective.get("evidence")
     ]
 
     print("\n== Result ==")
@@ -285,10 +355,14 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         status = "user proof captured; privileged proof pending"
     elif generic_flags:
         status = "proof captured"
-    elif access:
+    elif authenticated_access:
         status = "access proven; flag/proof pending"
     elif credentials:
         status = "credentials found; access pending"
+    elif security_findings:
+        status = "security findings detected"
+    elif access:
+        status = "anonymous service access detected"
     else:
         status = "not solved yet"
     print(f"Status: {status}")
@@ -307,22 +381,33 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         f"root={len(root_flags)} "
         f"candidates={summary.get('flag_candidates', 0)} "
         f"credentials={summary.get('credentials_found', 0)} "
-        f"access={summary.get('access_proven', 0)}"
+        f"access={summary.get('access_proven', 0)} "
+        f"web_findings={summary.get('web_findings', 0)} "
+        f"vuln_signals={summary.get('vulnerability_signals', 0)}"
     )
 
-    print("\nProof values:")
-    if user_flags:
-        for objective in user_flags:
-            print(f"- user: {objective.get('evidence')} ({objective.get('source')})")
-    else:
-        print("- user: not found yet")
-    if root_flags:
-        for objective in root_flags:
-            print(f"- root/admin: {objective.get('evidence')} ({objective.get('source')})")
-    else:
-        print("- root/admin: not found yet")
-    for objective in generic_flags:
-        print(f"- generic: {objective.get('evidence')} ({objective.get('source')})")
+    if captured_flags:
+        print("\nProof values:")
+        if user_flags:
+            for objective in user_flags:
+                print(f"- user: {objective.get('evidence')} ({objective.get('source')})")
+        else:
+            print("- user: not found yet")
+        if root_flags:
+            for objective in root_flags:
+                print(f"- root/admin: {objective.get('evidence')} ({objective.get('source')})")
+        else:
+            print("- root/admin: not found yet")
+        for objective in generic_flags:
+            print(f"- generic: {objective.get('evidence')} ({objective.get('source')})")
+
+    if security_findings:
+        print("\nSecurity findings:")
+        for finding in security_findings[:10]:
+            severity = str(finding.get("severity") or "info").upper()
+            evidence = " ".join(str(finding.get("evidence") or "").split())[:180]
+            reason = f" - {finding.get('reason')}" if finding.get("reason") else ""
+            print(f"- [{severity}] {finding.get('objective_type')}: {evidence} ({finding.get('source')}){reason}")
 
     if credentials:
         print("\nCredentials:")
@@ -574,7 +659,7 @@ def main() -> int:
         )
     )
 
-    print_step(4, 5, "Objectives", "running", "flags, credentials, FTP/HTTP artifacts")
+    print_step(4, 5, "Assessment", "running", "objectives, exposures, web checks")
     try:
         report_path = run(
             asset_path,
@@ -586,24 +671,29 @@ def main() -> int:
             run_ctf_objectives=True,
         )
     except RuntimeError as exc:
-        print_step(4, 5, "Objectives", "failed", str(exc))
+        print_step(4, 5, "Assessment", "failed", str(exc))
         print(f"ERROR: {exc}", file=sys.stderr)
         save_state(target_state)
         return 1
     except Exception as exc:
-        print_step(4, 5, "Objectives", "failed", f"{type(exc).__name__}: {exc}")
+        print_step(4, 5, "Assessment", "failed", f"{type(exc).__name__}: {exc}")
         print("ERROR: objective engine stopped unexpectedly; state was saved for debugging.", file=sys.stderr)
         save_state(target_state)
         return 1
 
     report = load_report(report_path)
+    web_findings = run_web_assessment(base_urls, display_target)
+    if web_findings:
+        report.setdefault("objectives", []).extend(web_findings)
+        refresh_report_summary(report)
+        save_report(report_path, report)
     summary = report.get("summary", {})
     print_step(
         4,
         5,
-        "Objectives",
+        "Assessment",
         "complete",
-        f"success={summary.get('objectives_successful', 0)} flags={summary.get('flags_captured', 0)}",
+        f"success={summary.get('objectives_successful', 0)} web_findings={summary.get('web_findings', 0)} flags={summary.get('flags_captured', 0)}",
     )
     merge_objectives(target_state, report.get("objectives", []))
     merge_credentials(target_state, report.get("objectives", []))
