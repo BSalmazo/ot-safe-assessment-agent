@@ -75,6 +75,30 @@ DEFAULT_ARTIFACT_PATHS = [
 ]
 
 
+def print_step(step: int, total: int, label: str, status: str, detail: str = "") -> None:
+    suffix = f" - {detail}" if detail else ""
+    print(f"[{step}/{total}] {label}: {status}{suffix}", flush=True)
+
+
+def format_ports(open_ports: List[int]) -> str:
+    return ", ".join(str(port) for port in open_ports) if open_ports else "none"
+
+
+def format_services(services: Dict[str, Any]) -> str:
+    if not services:
+        return "not fingerprinted"
+    service_summary = []
+    for port in sorted(services, key=lambda item: int(item)):
+        service = services[port]
+        label = service.get("name") or "unknown"
+        if service.get("product"):
+            label += f"/{service['product']}"
+        if service.get("version"):
+            label += f" {service['version']}"
+        service_summary.append(f"{port}:{label}")
+    return ", ".join(service_summary)
+
+
 def candidate_base_urls(target: str, chosen_base_url: str, open_ports: List[int]) -> List[str]:
     urls = [chosen_base_url]
     for port in open_ports:
@@ -200,23 +224,21 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
 
     print("\n== Result ==")
     if submit_values:
-        print("Submit to HTB:")
+        print("HTB submit:")
         for value in submit_values:
             print(value)
     else:
-        print("Submit to HTB: not found yet")
+        print("HTB submit: not found yet")
 
     status = "flag captured" if submit_values else "candidate found" if candidates else "not solved yet"
     print(f"Status: {status}")
     print(f"Report: {report_path}")
     print(
-        "Counts: "
+        "Evidence: "
         f"flags={summary.get('flags_captured', 0)} "
         f"candidates={summary.get('flag_candidates', 0)} "
-        f"creds={summary.get('credentials_found', 0)} "
-        f"access={summary.get('access_proven', 0)} "
-        f"cves={summary.get('cves_exploited', 0)} "
-        f"success={summary.get('objectives_successful', 0)}"
+        f"credentials={summary.get('credentials_found', 0)} "
+        f"access={summary.get('access_proven', 0)}"
     )
     if credentials:
         print("\nCredentials found:")
@@ -232,7 +254,7 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         return
 
     if not verbose:
-        print("\nRun with --verbose to see all attempts and recon details.")
+        print("\nUse --verbose for all attempts and recon details.")
         return
 
     print("\nAttempts:")
@@ -248,16 +270,15 @@ def print_learning_summary() -> None:
     summary = knowledge_summary()
     learned_paths = summary.get("learned_flag_paths", [])
     print("\n== Learning ==")
-    print(f"Memory file: {summary['path']}")
     print(
-        "Entries: "
+        f"Memory: {summary['path']} | "
         f"{summary['entries']} "
         f"(success={summary['successful_objectives']}, failed={summary['failed_objectives']})"
     )
-    print(f"Reused flag paths: {', '.join(learned_paths[:10]) if learned_paths else 'none yet'}")
+    print(f"Reusable paths: {', '.join(learned_paths[:10]) if learned_paths else 'none yet'}")
 
 
-def print_preflight(
+def print_target_status(
     target: str,
     ping_ok: bool,
     open_ports: List[int],
@@ -265,23 +286,12 @@ def print_preflight(
     services: Dict[str, Any],
     verbose: bool,
 ) -> None:
-    print("== Preflight ==")
-    print(
-        f"{target} reachable={'yes' if ping_ok or open_ports else 'no'} "
-        f"ports={','.join(str(p) for p in open_ports) if open_ports else 'none'} "
-        f"web={base_url}"
-    )
-    if services:
-        service_summary = []
-        for port in sorted(services, key=lambda item: int(item)):
-            service = services[port]
-            label = service.get("name") or "unknown"
-            if service.get("product"):
-                label += f"/{service['product']}"
-            if service.get("version"):
-                label += f" {service['version']}"
-            service_summary.append(f"{port}:{label}")
-        print(f"Services: {', '.join(service_summary)}")
+    print("\n== Target ==")
+    print(f"Destination: {target}")
+    print(f"Status: {'connected' if ping_ok or open_ports else 'unreachable'}")
+    print(f"Open ports: {format_ports(open_ports)}")
+    print(f"Web: {base_url}")
+    print(f"Services: {format_services(services)}")
     if not verbose:
         return
     if 21 in open_ports:
@@ -299,11 +309,17 @@ def print_http_context(context: Dict[str, Any], verbose: bool) -> None:
         return
 
     print("\n== HTTP Context ==")
-    for page in pages[:10 if verbose else 3]:
+    if not verbose:
+        first_page = pages[0] if pages else {}
+        title = f" title={first_page['title']!r}" if first_page.get("title") else ""
+        print(f"Pages: {len(pages)} | Paths: {len(paths)}{title}")
+        return
+
+    for page in pages[:10]:
         title = f" title={page['title']!r}" if page.get("title") else ""
         forms = f" forms={len(page.get('forms', []))}" if page.get("forms") else ""
         print(f"- {page['status']} {page['url']}{title}{forms} links={page.get('links_found', 0)}")
-    if paths and verbose:
+    if paths:
         print(f"Discovered paths: {', '.join(paths[:15])}")
 
 
@@ -311,10 +327,12 @@ def print_plan(plan: List[Dict[str, Any]], verbose: bool) -> None:
     if not plan:
         return
     print("\n== Plan ==")
+    if not verbose:
+        phases = sorted({tactic["phase"] for tactic in plan})
+        print(f"Queued tactics: {len(plan)} ({', '.join(phases)})")
+        return
     for tactic in plan[:5 if not verbose else len(plan)]:
         print(f"- {tactic['phase']}: {tactic['name']}")
-    if not verbose and len(plan) > 5:
-        print(f"- ... {len(plan) - 5} more tactics hidden")
 
 
 def main() -> int:
@@ -329,9 +347,13 @@ def main() -> int:
 
     target_state = load_state(args.target)
 
+    print("== Agent ==", flush=True)
+    print(f"Destination: {args.target}", flush=True)
+
     open_ports: List[int] = []
     ping_ok = False
     if not args.skip_preflight:
+        print_step(1, 5, "Connectivity", "checking VPN route and common ports")
         preflight = run_preflight(args.target)
         ping_ok = preflight.ping_ok
         open_ports = preflight.open_ports
@@ -348,13 +370,24 @@ def main() -> int:
             {"ping_ok": ping_ok, "open_ports": open_ports},
         )
         if not preflight.reachable:
+            print_step(1, 5, "Connectivity", "failed", "target did not answer ping or common TCP probes")
             print("ERROR: target is not reachable by ICMP ping or common TCP ports.", file=sys.stderr)
             print("Check HTB VPN, machine status, target IP, and routing.", file=sys.stderr)
             if not args.no_learn:
                 remember_preflight(args.target, ping_ok, open_ports)
                 save_state(target_state)
             return 2
+        print_step(
+            1,
+            5,
+            "Connectivity",
+            "OK",
+            f"ping={'yes' if ping_ok else 'no'} ports={format_ports(open_ports)}",
+        )
+    else:
+        print_step(1, 5, "Connectivity", "skipped")
 
+    print_step(2, 5, "Fingerprint", "running nmap service detection")
     nmap_result = service_fingerprint(args.target, open_ports)
     if nmap_result.get("available"):
         merge_ports(target_state, nmap_result.get("ports", []))
@@ -366,6 +399,13 @@ def main() -> int:
             "success",
             {"ports": nmap_result.get("ports", []), "args": nmap_result.get("args", [])},
         )
+        print_step(
+            2,
+            5,
+            "Fingerprint",
+            "OK",
+            f"services={len(nmap_result.get('services', {}))}",
+        )
     else:
         add_tactic_event(
             target_state,
@@ -374,18 +414,20 @@ def main() -> int:
             "skipped",
             {"reason": "nmap_not_available_or_failed", "args": nmap_result.get("args", [])},
         )
+        print_step(2, 5, "Fingerprint", "skipped", "nmap unavailable or scan failed")
 
     open_ports = sorted(set(open_ports) | set(target_state.get("ports", [])))
     base_url = args.base_url or choose_base_url(args.target, open_ports)
     services = target_state.get("services", {})
     initial_plan = serialize_plan(planned_tactics(target_state))
     if not args.skip_preflight:
-        print_preflight(args.target, ping_ok, open_ports, base_url, services, args.verbose)
+        print_target_status(args.target, ping_ok, open_ports, base_url, services, args.verbose)
         if not args.no_learn:
             remember_preflight(args.target, ping_ok, open_ports)
     print_plan(initial_plan, args.verbose)
 
     base_urls = candidate_base_urls(args.target, base_url, open_ports)
+    print_step(3, 5, "HTTP recon", "running", ", ".join(base_urls[:3]))
     http_context = run_http_recon(base_urls)
     target_state["http"] = http_context
     add_tactic_event(
@@ -394,6 +436,13 @@ def main() -> int:
         "enumeration",
         "success" if http_context.get("pages") or http_context.get("discovered_paths") else "miss",
         {"pages": len(http_context.get("pages", [])), "paths": len(http_context.get("discovered_paths", []))},
+    )
+    print_step(
+        3,
+        5,
+        "HTTP recon",
+        "OK" if http_context.get("pages") or http_context.get("discovered_paths") else "miss",
+        f"pages={len(http_context.get('pages', []))} paths={len(http_context.get('discovered_paths', []))}",
     )
     print_http_context(http_context, args.verbose)
 
@@ -411,6 +460,7 @@ def main() -> int:
             extra_flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
     asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports, extra_flag_urls, artifact_paths))
 
+    print_step(4, 5, "Objectives", "running", "flags, credentials, FTP/HTTP artifacts")
     try:
         report_path = run(
             asset_path,
@@ -422,11 +472,25 @@ def main() -> int:
             run_ctf_objectives=True,
         )
     except RuntimeError as exc:
+        print_step(4, 5, "Objectives", "failed", str(exc))
         print(f"ERROR: {exc}", file=sys.stderr)
+        save_state(target_state)
+        return 1
+    except Exception as exc:
+        print_step(4, 5, "Objectives", "failed", f"{type(exc).__name__}: {exc}")
+        print("ERROR: objective engine stopped unexpectedly; state was saved for debugging.", file=sys.stderr)
         save_state(target_state)
         return 1
 
     report = load_report(report_path)
+    summary = report.get("summary", {})
+    print_step(
+        4,
+        5,
+        "Objectives",
+        "complete",
+        f"success={summary.get('objectives_successful', 0)} flags={summary.get('flags_captured', 0)}",
+    )
     merge_objectives(target_state, report.get("objectives", []))
     merge_credentials(target_state, report.get("objectives", []))
     target_state.setdefault("reports", []).append(report_path)
@@ -444,7 +508,10 @@ def main() -> int:
         state_path,
     )
     if not args.no_learn:
+        print_step(5, 5, "Learning", "updating local memory")
         remember_run(args.target, report)
+    else:
+        print_step(5, 5, "Learning", "skipped")
     print_summary(report, report_path, args.verbose)
     if not args.no_learn:
         print_learning_summary()

@@ -39,8 +39,14 @@ def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 3
         request = Request(url, headers={"User-Agent": user_agent})
         with urlopen(request, timeout=timeout) as response:
             return {"ok": True, "body": response.read().decode("utf-8", errors="replace")}
+    except TimeoutError:
+        return {"ok": False, "reason": "timeout"}
+    except HTTPError as exc:
+        return {"ok": False, "reason": f"http_error:{exc.code}"}
     except URLError as exc:
         return {"ok": False, "reason": f"connection_failed:{exc.reason}"}
+    except OSError as exc:
+        return {"ok": False, "reason": f"connection_failed:{exc}"}
 
 
 def _fetch_bytes(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 5) -> Dict[str, Any]:
@@ -48,10 +54,14 @@ def _fetch_bytes(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 
         request = Request(url, headers={"User-Agent": user_agent})
         with urlopen(request, timeout=timeout) as response:
             return {"ok": True, "body": response.read(2_000_000), "status": response.status, "url": response.geturl()}
+    except TimeoutError:
+        return {"ok": False, "reason": "timeout"}
     except HTTPError as exc:
         return {"ok": False, "reason": f"http_error:{exc.code}"}
     except URLError as exc:
         return {"ok": False, "reason": f"connection_failed:{exc.reason}"}
+    except OSError as exc:
+        return {"ok": False, "reason": f"connection_failed:{exc}"}
 
 
 def _objective_result(
