@@ -41,7 +41,18 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 from agent import run  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
 from knowledge import knowledge_summary, learned_flag_paths, remember_preflight, remember_run  # noqa: E402
+from nmap_scan import service_fingerprint  # noqa: E402
 from recon import run_http_recon  # noqa: E402
+from state import (  # noqa: E402
+    add_tactic_event,
+    load_state,
+    merge_credentials,
+    merge_objectives,
+    merge_ports,
+    merge_services,
+    save_state,
+)
+from tactics import planned_tactics, serialize_plan  # noqa: E402
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
@@ -148,6 +159,9 @@ def add_runtime_context(
     open_ports: List[int],
     base_url: str,
     http_context: Dict[str, Any],
+    services: Dict[str, Any],
+    plan: List[Dict[str, Any]],
+    state_path: str,
 ) -> Dict[str, Any]:
     report = load_report(report_path)
     report["runtime_context"] = {
@@ -155,7 +169,10 @@ def add_runtime_context(
         "ping_ok": ping_ok,
         "open_ports": open_ports,
         "base_url": base_url,
+        "services": services,
         "http": http_context,
+        "plan": plan,
+        "state_path": state_path,
     }
     save_report(report_path, report)
     return report
@@ -240,13 +257,31 @@ def print_learning_summary() -> None:
     print(f"Reused flag paths: {', '.join(learned_paths[:10]) if learned_paths else 'none yet'}")
 
 
-def print_preflight(target: str, ping_ok: bool, open_ports: List[int], base_url: str, verbose: bool) -> None:
+def print_preflight(
+    target: str,
+    ping_ok: bool,
+    open_ports: List[int],
+    base_url: str,
+    services: Dict[str, Any],
+    verbose: bool,
+) -> None:
     print("== Preflight ==")
     print(
         f"{target} reachable={'yes' if ping_ok or open_ports else 'no'} "
         f"ports={','.join(str(p) for p in open_ports) if open_ports else 'none'} "
         f"web={base_url}"
     )
+    if services:
+        service_summary = []
+        for port in sorted(services, key=lambda item: int(item)):
+            service = services[port]
+            label = service.get("name") or "unknown"
+            if service.get("product"):
+                label += f"/{service['product']}"
+            if service.get("version"):
+                label += f" {service['version']}"
+            service_summary.append(f"{port}:{label}")
+        print(f"Services: {', '.join(service_summary)}")
     if not verbose:
         return
     if 21 in open_ports:
@@ -272,6 +307,16 @@ def print_http_context(context: Dict[str, Any], verbose: bool) -> None:
         print(f"Discovered paths: {', '.join(paths[:15])}")
 
 
+def print_plan(plan: List[Dict[str, Any]], verbose: bool) -> None:
+    if not plan:
+        return
+    print("\n== Plan ==")
+    for tactic in plan[:5 if not verbose else len(plan)]:
+        print(f"- {tactic['phase']}: {tactic['name']}")
+    if not verbose and len(plan) > 5:
+        print(f"- ... {len(plan) - 5} more tactics hidden")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="CTF/OT objective agent")
     parser.add_argument("target", help="Target IP or hostname, for example 10.129.58.3")
@@ -282,27 +327,74 @@ def main() -> int:
     parser.add_argument("--verbose", action="store_true", help="Print detailed recon and all attempts")
     args = parser.parse_args()
 
+    target_state = load_state(args.target)
+
     open_ports: List[int] = []
     ping_ok = False
     if not args.skip_preflight:
         preflight = run_preflight(args.target)
         ping_ok = preflight.ping_ok
         open_ports = preflight.open_ports
+        target_state["connectivity"] = {
+            "ping_ok": ping_ok,
+            "open_ports": open_ports,
+        }
+        merge_ports(target_state, open_ports)
+        add_tactic_event(
+            target_state,
+            "preflight_connectivity",
+            "connectivity",
+            "success" if preflight.reachable else "failed",
+            {"ping_ok": ping_ok, "open_ports": open_ports},
+        )
         if not preflight.reachable:
             print("ERROR: target is not reachable by ICMP ping or common TCP ports.", file=sys.stderr)
             print("Check HTB VPN, machine status, target IP, and routing.", file=sys.stderr)
             if not args.no_learn:
                 remember_preflight(args.target, ping_ok, open_ports)
+                save_state(target_state)
             return 2
 
+    nmap_result = service_fingerprint(args.target, open_ports)
+    if nmap_result.get("available"):
+        merge_ports(target_state, nmap_result.get("ports", []))
+        merge_services(target_state, nmap_result.get("services", {}))
+        add_tactic_event(
+            target_state,
+            "nmap_service_fingerprint",
+            "fingerprint",
+            "success",
+            {"ports": nmap_result.get("ports", []), "args": nmap_result.get("args", [])},
+        )
+    else:
+        add_tactic_event(
+            target_state,
+            "nmap_service_fingerprint",
+            "fingerprint",
+            "skipped",
+            {"reason": "nmap_not_available_or_failed", "args": nmap_result.get("args", [])},
+        )
+
+    open_ports = sorted(set(open_ports) | set(target_state.get("ports", [])))
     base_url = args.base_url or choose_base_url(args.target, open_ports)
+    services = target_state.get("services", {})
+    initial_plan = serialize_plan(planned_tactics(target_state))
     if not args.skip_preflight:
-        print_preflight(args.target, ping_ok, open_ports, base_url, args.verbose)
+        print_preflight(args.target, ping_ok, open_ports, base_url, services, args.verbose)
         if not args.no_learn:
             remember_preflight(args.target, ping_ok, open_ports)
+    print_plan(initial_plan, args.verbose)
 
     base_urls = candidate_base_urls(args.target, base_url, open_ports)
     http_context = run_http_recon(base_urls)
+    target_state["http"] = http_context
+    add_tactic_event(
+        target_state,
+        "http_recon",
+        "enumeration",
+        "success" if http_context.get("pages") or http_context.get("discovered_paths") else "miss",
+        {"pages": len(http_context.get("pages", [])), "paths": len(http_context.get("discovered_paths", []))},
+    )
     print_http_context(http_context, args.verbose)
 
     extra_paths = [*learned_flag_paths(), *http_context.get("discovered_paths", [])]
@@ -331,9 +423,26 @@ def main() -> int:
         )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        save_state(target_state)
         return 1
 
-    report = add_runtime_context(report_path, args.target, ping_ok, open_ports, base_url, http_context)
+    report = load_report(report_path)
+    merge_objectives(target_state, report.get("objectives", []))
+    merge_credentials(target_state, report.get("objectives", []))
+    target_state.setdefault("reports", []).append(report_path)
+    final_plan = serialize_plan(planned_tactics(target_state))
+    state_path = save_state(target_state)
+    report = add_runtime_context(
+        report_path,
+        args.target,
+        ping_ok,
+        open_ports,
+        base_url,
+        http_context,
+        services,
+        final_plan,
+        state_path,
+    )
     if not args.no_learn:
         remember_run(args.target, report)
     print_summary(report, report_path, args.verbose)

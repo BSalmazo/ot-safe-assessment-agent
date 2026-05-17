@@ -76,6 +76,11 @@ Depois de conectar na VPN do Hack The Box e iniciar a máquina:
 ./agent.py 10.10.11.123
 ```
 
+Para melhor fingerprint de serviços no Linux, instale também o Nmap:
+```bash
+sudo apt install -y nmap
+```
+
 Se o serviço web estiver em uma porta ou hostname específico:
 ```bash
 ./agent.py 10.10.11.123 --base-url http://10.10.11.123:8080
@@ -94,6 +99,15 @@ Antes de rodar os objetivos, ele executa um preflight:
 - Probe TCP em portas comuns.
 - Escolha automática de URLs candidatas quando encontra portas web.
 - Erro imediato se o alvo não responder por ping nem por portas comuns.
+
+O agente também mantém estado por alvo em `data/targets/<target>/state.json`. Esse arquivo guarda portas, serviços, contexto HTTP, credenciais, objetivos, táticas executadas e relatórios gerados. A execução segue um planner simples baseado em táticas:
+- `preflight_connectivity`
+- `nmap_service_fingerprint`
+- `http_recon`
+- `ftp_anonymous_enum`
+- `artifact_credential_extraction`
+- `credential_reuse`
+- `flag_validation`
 
 Para objetivos mais específicos, ainda é possível editar um asset manualmente e rodar o core:
 ```bash

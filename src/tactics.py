@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List
+
+
+Condition = Callable[[Dict[str, Any]], bool]
+
+
+@dataclass(frozen=True)
+class Tactic:
+    name: str
+    phase: str
+    description: str
+    condition: Condition
+    priority: int
+    outputs: List[str]
+
+
+def _has_ports(state: Dict[str, Any]) -> bool:
+    return bool(state.get("ports"))
+
+
+def _has_http(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    service_names = {str(v.get("name", "")).lower() for v in services.values()}
+    return bool(ports & {80, 443, 8080, 8000, 5000, 8443, 3000}) or any("http" in name for name in service_names)
+
+
+def _has_ftp(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    return 21 in ports or any(str(v.get("name", "")).lower() == "ftp" for v in services.values())
+
+
+def _has_artifact_paths(state: Dict[str, Any]) -> bool:
+    paths = state.get("http", {}).get("discovered_paths", [])
+    return any(any(token in path.lower() for token in ("data", "capture", "download", "backup", "pcap", "log")) for path in paths)
+
+
+def _has_credentials(state: Dict[str, Any]) -> bool:
+    return bool(state.get("credentials"))
+
+
+TACTICS: List[Tactic] = [
+    Tactic(
+        name="preflight_connectivity",
+        phase="connectivity",
+        description="Validate target reachability and common open ports.",
+        condition=lambda state: not state.get("connectivity"),
+        priority=10,
+        outputs=["ping_ok", "open_ports"],
+    ),
+    Tactic(
+        name="nmap_service_fingerprint",
+        phase="fingerprint",
+        description="Use Nmap service/version detection against known open ports.",
+        condition=_has_ports,
+        priority=20,
+        outputs=["services", "versions"],
+    ),
+    Tactic(
+        name="http_recon",
+        phase="enumeration",
+        description="Map web pages, forms, links, and candidate artifact paths.",
+        condition=_has_http,
+        priority=30,
+        outputs=["pages", "forms", "paths", "artifacts"],
+    ),
+    Tactic(
+        name="ftp_anonymous_enum",
+        phase="enumeration",
+        description="Try FTP anonymous access and inspect text files for objectives.",
+        condition=_has_ftp,
+        priority=40,
+        outputs=["anonymous_access", "files", "flags"],
+    ),
+    Tactic(
+        name="artifact_credential_extraction",
+        phase="credential_access",
+        description="Download candidate artifacts and extract cleartext credentials.",
+        condition=lambda state: _has_http(state) and (_has_artifact_paths(state) or _has_ftp(state)),
+        priority=50,
+        outputs=["credentials"],
+    ),
+    Tactic(
+        name="credential_reuse",
+        phase="initial_access",
+        description="Reuse discovered credentials against open services.",
+        condition=_has_credentials,
+        priority=60,
+        outputs=["access"],
+    ),
+    Tactic(
+        name="flag_validation",
+        phase="objective",
+        description="Separate real flags from low-confidence candidates.",
+        condition=lambda state: bool(state.get("objectives")),
+        priority=70,
+        outputs=["flag_captured", "flag_candidate"],
+    ),
+]
+
+
+def planned_tactics(state: Dict[str, Any]) -> List[Tactic]:
+    return sorted([tactic for tactic in TACTICS if tactic.condition(state)], key=lambda tactic: tactic.priority)
+
+
+def serialize_plan(plan: List[Tactic]) -> List[Dict[str, Any]]:
+    return [
+        {
+            "name": tactic.name,
+            "phase": tactic.phase,
+            "description": tactic.description,
+            "outputs": tactic.outputs,
+            "priority": tactic.priority,
+        }
+        for tactic in plan
+    ]
