@@ -43,6 +43,13 @@ def _has_credentials(state: Dict[str, Any]) -> bool:
     return bool(state.get("credentials"))
 
 
+def _has_ssh_and_credentials(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    has_ssh = 22 in ports or any(str(v.get("name", "")).lower() == "ssh" for v in services.values())
+    return has_ssh and _has_credentials(state)
+
+
 TACTICS: List[Tactic] = [
     Tactic(
         name="preflight_connectivity",
@@ -91,6 +98,14 @@ TACTICS: List[Tactic] = [
         condition=_has_credentials,
         priority=60,
         outputs=["access"],
+    ),
+    Tactic(
+        name="ssh_post_access_enumeration",
+        phase="post_access",
+        description="Use discovered SSH credentials for controlled local enumeration and proof discovery.",
+        condition=_has_ssh_and_credentials,
+        priority=65,
+        outputs=["user_proof", "root_proof", "privilege_escalation_signal"],
     ),
     Tactic(
         name="flag_validation",

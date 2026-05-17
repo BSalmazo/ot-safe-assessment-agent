@@ -1,0 +1,26 @@
+mode: controlled_assessment
+passive_only: false
+require_explicit_active_approval: false
+allowed_actions:
+  - passive_inventory_parse
+  - run_objectives
+blocked_actions: []
+network:
+  max_concurrency: 1
+  min_delay_ms_between_requests: 0
+  timeout_ms: 3000
+scope:
+  allow_hostnames: true
+  allowed_subnets:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 127.0.0.0/8
+    - 10.129.0.0/16
+change_window:
+  enabled: false
+  start: "00:00"
+  end: "23:59"
+logging:
+  audit_log_file: data/reports/audit.log
+  decision_log_file: data/reports/decisions.log

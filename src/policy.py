@@ -37,7 +37,12 @@ class PolicyEngine:
             return PolicyDecision(False, f"asset_not_allowed:{asset_id}")
 
         if ip and self.allowed_subnets:
-            ip_obj = ip_address(ip)
+            try:
+                ip_obj = ip_address(ip)
+            except ValueError:
+                if self.policy.get("scope", {}).get("allow_hostnames", False):
+                    return PolicyDecision(True, "hostname_in_scope")
+                return PolicyDecision(False, f"hostname_not_allowed:{ip}")
             if not any(ip_obj in net for net in self.allowed_subnets):
                 return PolicyDecision(False, f"ip_out_of_scope:{ip}")
 

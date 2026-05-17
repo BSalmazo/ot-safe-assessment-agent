@@ -47,6 +47,14 @@ def write_report(
         "credentials_found": len(
             [x for x in objectives_list if x.get("objective_type") == "credential_found" and x.get("success") is True]
         ),
+        "post_access_signals": len(
+            [
+                x
+                for x in objectives_list
+                if x.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"}
+                and x.get("success") is True
+            ]
+        ),
         "flag_candidates": len(
             [x for x in objectives_list if x.get("objective_type") == "flag_candidate" and x.get("success") is True]
         ),

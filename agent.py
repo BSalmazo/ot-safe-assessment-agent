@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 ROOT_DIR = Path(__file__).resolve().parent
 VENV_PYTHON = ROOT_DIR / ".venv" / "bin" / "python"
@@ -75,6 +76,21 @@ DEFAULT_ARTIFACT_PATHS = [
 ]
 
 
+def normalize_target(raw_target: str, explicit_base_url: str | None) -> Dict[str, str]:
+    parsed = urlparse(raw_target)
+    if parsed.scheme in {"http", "https"} and parsed.hostname:
+        return {
+            "display": raw_target.rstrip("/"),
+            "host": parsed.hostname,
+            "base_url": explicit_base_url or raw_target.rstrip("/"),
+        }
+    return {
+        "display": raw_target,
+        "host": raw_target,
+        "base_url": explicit_base_url or "",
+    }
+
+
 def print_step(step: int, total: int, label: str, status: str, detail: str = "") -> None:
     suffix = f" - {detail}" if detail else ""
     print(f"[{step}/{total}] {label}: {status}{suffix}", flush=True)
@@ -118,6 +134,7 @@ def build_asset(
     open_ports: List[int],
     extra_flag_urls: List[str],
     artifact_paths: List[str],
+    credentials: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     flag_paths = []
     for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
@@ -141,10 +158,10 @@ def build_asset(
         {
             "id": "ctf-target",
             "ip": target,
-            "vendor": "HackTheBox",
-            "product": "CTF Machine",
+            "vendor": "controlled-lab",
+            "product": "Assessment Target",
             "version": "unknown",
-            "zone": "htb-vpn",
+            "zone": "authorized-scope",
             "criticality": "high",
             "exposed": True,
             "base_url": base_url,
@@ -154,6 +171,7 @@ def build_asset(
             "flag_urls": flag_urls,
             "artifact_paths": artifact_paths,
             "artifact_urls": artifact_urls,
+            "credentials": credentials,
         }
     ]
 
@@ -254,6 +272,11 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         for objective in successful
         if objective.get("objective_type") == "access_proven" and objective.get("evidence")
     ]
+    post_access = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"} and objective.get("evidence")
+    ]
 
     print("\n== Result ==")
     if root_flags:
@@ -309,6 +332,12 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         print("\nAccess proof:")
         for item in access:
             print(f"- {item.get('evidence')} via {item.get('source')}")
+    if post_access:
+        print("\nPost-access signals:")
+        for item in post_access[:5]:
+            label = "privilege signal" if item.get("objective_type") == "privilege_escalation_signal" else "enumeration"
+            evidence = " ".join(str(item.get("evidence", "")).split())[:220]
+            print(f"- {label}: {evidence}")
     if candidates:
         print("\nCandidates (not confirmed flags):")
         for candidate in candidates:
@@ -406,25 +435,30 @@ def print_plan(plan: List[Dict[str, Any]], verbose: bool) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="CTF/OT objective agent")
-    parser.add_argument("target", help="Target IP or hostname, for example 10.129.58.3")
+    parser = argparse.ArgumentParser(description="Controlled vulnerability/objective agent")
+    parser.add_argument("target", help="Target IP, hostname, or URL, for example 10.129.58.3 or https://example.com")
     parser.add_argument("--base-url", help="Base URL. Defaults to http://<target>")
-    parser.add_argument("--policy", default="config/policy_htb.yaml", help="Policy file")
+    parser.add_argument("--policy", default="config/policy_controlled.yaml", help="Policy file")
     parser.add_argument("--no-learn", action="store_true", help="Do not write this run to the local knowledge file")
     parser.add_argument("--skip-preflight", action="store_true", help="Skip ping/common-port connectivity checks")
     parser.add_argument("--verbose", action="store_true", help="Print detailed recon and all attempts")
     args = parser.parse_args()
 
-    target_state = load_state(args.target)
+    normalized = normalize_target(args.target, args.base_url)
+    display_target = normalized["display"]
+    target_host = normalized["host"]
+    explicit_base_url = normalized["base_url"]
+
+    target_state = load_state(display_target)
 
     print("== Agent ==", flush=True)
-    print(f"Destination: {args.target}", flush=True)
+    print(f"Destination: {display_target}", flush=True)
 
     open_ports: List[int] = []
     ping_ok = False
     if not args.skip_preflight:
         print_step(1, 5, "Connectivity", "checking VPN route and common ports")
-        preflight = run_preflight(args.target)
+        preflight = run_preflight(target_host)
         ping_ok = preflight.ping_ok
         open_ports = preflight.open_ports
         target_state["connectivity"] = {
@@ -444,7 +478,7 @@ def main() -> int:
             print("ERROR: target is not reachable by ICMP ping or common TCP ports.", file=sys.stderr)
             print("Check HTB VPN, machine status, target IP, and routing.", file=sys.stderr)
             if not args.no_learn:
-                remember_preflight(args.target, ping_ok, open_ports)
+                remember_preflight(display_target, ping_ok, open_ports)
                 save_state(target_state)
             return 2
         print_step(
@@ -458,7 +492,7 @@ def main() -> int:
         print_step(1, 5, "Connectivity", "skipped")
 
     print_step(2, 5, "Fingerprint", "running nmap service detection")
-    nmap_result = service_fingerprint(args.target, open_ports)
+    nmap_result = service_fingerprint(target_host, open_ports)
     if nmap_result.get("available"):
         merge_ports(target_state, nmap_result.get("ports", []))
         merge_services(target_state, nmap_result.get("services", {}))
@@ -487,16 +521,16 @@ def main() -> int:
         print_step(2, 5, "Fingerprint", "skipped", "nmap unavailable or scan failed")
 
     open_ports = sorted(set(open_ports) | set(target_state.get("ports", [])))
-    base_url = args.base_url or choose_base_url(args.target, open_ports)
+    base_url = explicit_base_url or choose_base_url(target_host, open_ports)
     services = target_state.get("services", {})
     initial_plan = serialize_plan(planned_tactics(target_state))
     if not args.skip_preflight:
-        print_target_status(args.target, ping_ok, open_ports, base_url, services, args.verbose)
+        print_target_status(display_target, ping_ok, open_ports, base_url, services, args.verbose)
         if not args.no_learn:
-            remember_preflight(args.target, ping_ok, open_ports)
+            remember_preflight(display_target, ping_ok, open_ports)
     print_plan(initial_plan, args.verbose)
 
-    base_urls = candidate_base_urls(args.target, base_url, open_ports)
+    base_urls = candidate_base_urls(target_host, base_url, open_ports)
     print_step(3, 5, "HTTP recon", "running", ", ".join(base_urls[:3]))
     http_context = run_http_recon(base_urls)
     target_state["http"] = http_context
@@ -528,7 +562,17 @@ def main() -> int:
     for candidate in base_urls:
         for path in http_context.get("discovered_paths", []):
             extra_flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
-    asset_path = write_runtime_asset(build_asset(args.target, base_url, extra_paths, open_ports, extra_flag_urls, artifact_paths))
+    asset_path = write_runtime_asset(
+        build_asset(
+            target_host,
+            base_url,
+            extra_paths,
+            open_ports,
+            extra_flag_urls,
+            artifact_paths,
+            target_state.get("credentials", []),
+        )
+    )
 
     print_step(4, 5, "Objectives", "running", "flags, credentials, FTP/HTTP artifacts")
     try:
@@ -568,7 +612,7 @@ def main() -> int:
     state_path = save_state(target_state)
     report = add_runtime_context(
         report_path,
-        args.target,
+        display_target,
         ping_ok,
         open_ports,
         base_url,
@@ -579,7 +623,7 @@ def main() -> int:
     )
     if not args.no_learn:
         print_step(5, 5, "Learning", "updating local memory")
-        remember_run(args.target, report)
+        remember_run(display_target, report)
     else:
         print_step(5, 5, "Learning", "skipped")
     print_summary(report, report_path, args.verbose)
