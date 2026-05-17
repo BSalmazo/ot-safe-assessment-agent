@@ -149,10 +149,20 @@ github_arch() {
   esac
 }
 
+github_arch_regex() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo "(amd64|x86_64)" ;;
+    aarch64|arm64) echo "(arm64|aarch64)" ;;
+    armv7l|armv7) echo "(armv7|armv7l)" ;;
+    *) uname -m ;;
+  esac
+}
+
 install_release_tool() {
   local name="$1"
   local repo="$2"
   local arch
+  local arch_regex
   local api_url
   local download_url
   local tmp_dir
@@ -160,15 +170,16 @@ install_release_tool() {
   local candidate
 
   arch="$(github_arch)"
+  arch_regex="$(github_arch_regex)"
   api_url="https://api.github.com/repos/$repo/releases/latest"
   tmp_dir="$(mktemp -d)"
   archive="$tmp_dir/release"
 
   download_url="$(
     curl -fsSL "$api_url" \
-      | jq -r --arg arch "$arch" '
+      | jq -r --arg arch "$arch_regex" '
           .assets[]
-          | select(.name | test("linux.*" + $arch + "|" + $arch + ".*linux"; "i"))
+          | select(.name | test("linux.*" + $arch + "|" + $arch + ".*linux|_" + $arch + "\\.deb"; "i"))
           | select(.name | test("\\.(zip|tar\\.gz|tgz)$"; "i"))
           | .browser_download_url
         ' \
@@ -269,16 +280,23 @@ install_searchsploit_fallback() {
   fi
 
   local exploitdb_dir="$HOME/.local/share/exploitdb"
+  local exploitdb_repo="https://gitlab.com/exploit-database/exploitdb.git"
   local searchsploit_path=""
   ensure_local_bin
 
   if [ -d "$exploitdb_dir/.git" ]; then
-    print_status "Atualizando ExploitDB fallback..."
-    git -C "$exploitdb_dir" pull --ff-only >/dev/null 2>&1 || true
+    if ! git -C "$exploitdb_dir" remote get-url origin 2>/dev/null | grep -q 'gitlab.com/exploit-database/exploitdb'; then
+      print_status "ExploitDB antigo detectado. Recriando fallback pelo GitLab oficial..."
+      rm -rf "$exploitdb_dir"
+      git clone --depth 1 "$exploitdb_repo" "$exploitdb_dir" >/dev/null 2>&1 || true
+    else
+      print_status "Atualizando ExploitDB fallback..."
+      git -C "$exploitdb_dir" pull --ff-only >/dev/null 2>&1 || true
+    fi
   else
     print_status "Clonando ExploitDB fallback..."
     mkdir -p "$(dirname "$exploitdb_dir")"
-    git clone --depth 1 https://github.com/offensive-security/exploitdb.git "$exploitdb_dir" >/dev/null 2>&1 || true
+    git clone --depth 1 "$exploitdb_repo" "$exploitdb_dir" >/dev/null 2>&1 || true
   fi
 
   if [ -f "$exploitdb_dir/searchsploit" ]; then
