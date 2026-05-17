@@ -1,0 +1,143 @@
+version: 1
+purpose: "External tool catalog for CTF/lab pentest orchestration. The agent should orchestrate these tools and parse outputs instead of reimplementing them."
+
+core_flow:
+  - connectivity
+  - port_discovery
+  - service_fingerprint
+  - service_enumeration
+  - web_discovery
+  - vulnerability_correlation
+  - objective_attempts
+  - post_access_enumeration
+  - learning_update
+
+tools:
+  nmap:
+    phase: service_fingerprint
+    priority: critical
+    install_hint: "apt install nmap"
+    outputs: [xml, grepable, normal]
+    agent_use: "Discover open ports, service names, versions, and safe NSE script hints."
+  autorecon:
+    phase: recon_orchestration
+    priority: high
+    install_hint: "pipx install git+https://github.com/Tib3rius/AutoRecon.git"
+    outputs: [results_directory, command_log, per_service_scans]
+    agent_use: "Reference/orchestrator for mature service enumeration flow; useful as an optional deep recon mode."
+  seclists:
+    phase: wordlists
+    priority: high
+    install_hint: "apt install seclists or clone https://github.com/danielmiessler/SecLists"
+    outputs: [wordlists]
+    agent_use: "Standard wordlists for content, credentials, DNS, usernames, and discovery."
+  ffuf:
+    phase: web_discovery
+    priority: high
+    install_hint: "apt install ffuf or go install github.com/ffuf/ffuf/v2@latest"
+    outputs: [json, text]
+    agent_use: "Fast content, vhost, and parameter fuzzing in CTF/lab mode."
+  feroxbuster:
+    phase: web_discovery
+    priority: high
+    install_hint: "apt install feroxbuster or download release"
+    outputs: [json, text]
+    agent_use: "Recursive web content discovery and link extraction."
+  httpx:
+    phase: http_probe
+    priority: medium
+    install_hint: "go install github.com/projectdiscovery/httpx/cmd/httpx@latest"
+    outputs: [json, text]
+    agent_use: "Probe HTTP status, title, redirects, content metadata, and HTTP/HTTPS fallback."
+  whatweb:
+    phase: web_fingerprint
+    priority: medium
+    install_hint: "apt install whatweb"
+    outputs: [json, text]
+    agent_use: "Fingerprint web technologies to select templates and exploit lookups."
+  nuclei:
+    phase: vulnerability_detection
+    priority: high
+    install_hint: "go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+    outputs: [jsonl, sarif, text]
+    agent_use: "Run curated templates for CVEs, exposures, misconfigurations, panels, and default credentials."
+  searchsploit:
+    phase: exploit_lookup
+    priority: medium
+    install_hint: "apt install exploitdb"
+    outputs: [json, text]
+    agent_use: "Offline exploit lookup by product/version/CVE; PoCs must be reviewed before execution."
+  linpeas:
+    phase: post_access_linux
+    priority: high
+    install_hint: "PEASS-ng release artifact"
+    outputs: [text, log]
+    agent_use: "Enumerate Linux privilege escalation vectors after authorized shell/access is obtained."
+  winpeas:
+    phase: post_access_windows
+    priority: high
+    install_hint: "PEASS-ng release artifact"
+    outputs: [text, log]
+    agent_use: "Enumerate Windows privilege escalation vectors after authorized shell/access is obtained."
+  gtfobins:
+    phase: post_access_linux_reference
+    priority: medium
+    install_hint: "online/offline reference"
+    outputs: [reference]
+    agent_use: "Map sudo/SUID/capability binaries to known escalation techniques."
+  lolbas:
+    phase: post_access_windows_reference
+    priority: medium
+    install_hint: "online/offline reference"
+    outputs: [reference]
+    agent_use: "Map Windows living-off-the-land binaries/scripts to useful post-access actions."
+  smbclient:
+    phase: smb_enumeration
+    priority: high
+    install_hint: "apt install smbclient"
+    outputs: [text]
+    agent_use: "List and retrieve readable SMB shares in CTF/lab mode."
+  smbmap:
+    phase: smb_enumeration
+    priority: high
+    install_hint: "apt install smbmap"
+    outputs: [text]
+    agent_use: "Enumerate SMB permissions and accessible shares."
+  enum4linux:
+    phase: smb_enumeration
+    priority: medium
+    install_hint: "apt install enum4linux"
+    outputs: [text]
+    agent_use: "Gather SMB/NetBIOS users, shares, groups, and domain hints."
+  snmpwalk:
+    phase: snmp_enumeration
+    priority: medium
+    install_hint: "apt install snmp"
+    outputs: [text]
+    agent_use: "Enumerate SNMP data when UDP/161 is discovered and community checks are allowed."
+  onesixtyone:
+    phase: snmp_enumeration
+    priority: medium
+    install_hint: "apt install onesixtyone"
+    outputs: [text]
+    agent_use: "Check common SNMP community strings in lab/CTF mode."
+  scada_scanner:
+    phase: ot_fingerprint
+    priority: optional
+    install_hint: "clone https://github.com/geeknik/scada-scanner/"
+    outputs: [json, text]
+    agent_use: "Optional OT/ICS protocol fingerprinting for lab ranges."
+
+references:
+  cai: "https://github.com/aliasrobotics/CAI"
+  autorecon: "https://github.com/Tib3rius/AutoRecon"
+  hacktricks: "https://hacktricks.wiki/"
+  payloads_all_the_things: "https://github.com/swisskyrepo/PayloadsAllTheThings"
+  seclists: "https://github.com/danielmiessler/SecLists"
+  nuclei_templates: "https://github.com/projectdiscovery/nuclei-templates"
+  exploitdb_searchsploit: "https://www.exploit-db.com/searchsploit"
+  peass_ng: "https://github.com/peass-ng/PEASS-ng"
+  gtfobins: "https://gtfobins.github.io/"
+  lolbas: "https://lolbas-project.github.io/"
+  awesome_ics_security: "https://github.com/hslatman/awesome-industrial-control-system-security"
+  awesome_industrial_protocols: "https://github.com/Orange-Cyberdefense/awesome-industrial-protocols"
