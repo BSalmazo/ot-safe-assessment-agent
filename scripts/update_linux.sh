@@ -3,40 +3,321 @@ set -euo pipefail
 
 REPO_URL="https://github.com/BSalmazo/ot-safe-assessment-agent.git"
 CACHE_DIR="$HOME/.cache/ot-safe-assessment-agent"
-DEST_DIR="${1:-$PWD}"
+DEFAULT_DEST="$HOME/Desktop/folder"
+DEST_DIR="${1:-${AGENT_DEST_DIR:-$DEFAULT_DEST}}"
+LOCAL_BIN="$HOME/.local/bin"
+GO_BIN="$HOME/go/bin"
 
-if [ ! -d "$CACHE_DIR/.git" ]; then
-  git clone "$REPO_URL" "$CACHE_DIR"
-else
-  git -C "$CACHE_DIR" pull origin main
-fi
+APT_BASE_PACKAGES=(
+  git
+  python3
+  python3-venv
+  python3-pip
+  rsync
+  nmap
+  curl
+  ftp
+  netcat-openbsd
+  ca-certificates
+  unzip
+  jq
+  file
+  golang-go
+)
 
-if command -v apt-get >/dev/null 2>&1; then
-  if [ -f "$CACHE_DIR/system-packages.txt" ]; then
-    sudo apt-get update
-    xargs -a "$CACHE_DIR/system-packages.txt" sudo apt-get install -y
+APT_OPTIONAL_PACKAGES=(
+  smbclient
+  smbmap
+  enum4linux
+  snmp
+  onesixtyone
+  whatweb
+  gobuster
+  feroxbuster
+  ffuf
+  exploitdb
+  seclists
+  pipx
+)
+
+GO_TOOLS=(
+  "ffuf=github.com/ffuf/ffuf/v2@latest"
+  "nuclei=github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+  "httpx=github.com/projectdiscovery/httpx/cmd/httpx@latest"
+)
+
+RELEASE_TOOLS=(
+  "ffuf=ffuf/ffuf"
+  "nuclei=projectdiscovery/nuclei"
+  "httpx=projectdiscovery/httpx"
+)
+
+print_status() {
+  printf '[update] %s\n' "$1"
+}
+
+ensure_repo() {
+  if [ ! -d "$CACHE_DIR/.git" ]; then
+    print_status "Clonando repositorio..."
+    git clone "$REPO_URL" "$CACHE_DIR"
+  else
+    print_status "Atualizando repositorio..."
+    git -C "$CACHE_DIR" pull origin main
   fi
-else
-  echo "Aviso: apt-get nao encontrado. Instale manualmente os pacotes de system-packages.txt se necessario."
-fi
+}
 
-rsync -av --delete \
-  --exclude ".git" \
-  --exclude ".venv" \
-  --exclude "data/reports" \
-  --exclude "data/knowledge/*.jsonl" \
-  --exclude "data/targets" \
-  "$CACHE_DIR/" \
-  "$DEST_DIR/"
+apt_install_required() {
+  if ! command -v apt-get >/dev/null 2>&1; then
+    print_status "apt-get nao encontrado. Pulando pacotes de sistema."
+    return
+  fi
 
-cd "$DEST_DIR"
-python3 -m venv .venv
-.venv/bin/python -m pip --disable-pip-version-check install -q -r requirements.txt
-chmod +x ./agent.py
+  print_status "Atualizando indice APT..."
+  sudo apt-get update
 
-clear
-echo "Agent atualizado."
-echo "Dependencias do sistema e Python verificadas."
-echo
-echo "Rode agora:"
-echo "./agent.py <IP_DA_MAQUINA_HTB>"
+  print_status "Instalando dependencias base..."
+  sudo apt-get install -y "${APT_BASE_PACKAGES[@]}"
+}
+
+apt_install_optional() {
+  if ! command -v apt-get >/dev/null 2>&1; then
+    return
+  fi
+
+  print_status "Instalando ferramentas opcionais disponiveis via APT..."
+  for package in "${APT_OPTIONAL_PACKAGES[@]}"; do
+    if dpkg -s "$package" >/dev/null 2>&1; then
+      printf '  ok      %s\n' "$package"
+      continue
+    fi
+
+    if apt-cache show "$package" >/dev/null 2>&1; then
+      if sudo apt-get install -y "$package" >/dev/null 2>&1; then
+        printf '  install %s\n' "$package"
+      else
+        printf '  skip    %s (install failed)\n' "$package"
+      fi
+    else
+      printf '  skip    %s (not in apt repo)\n' "$package"
+    fi
+  done
+}
+
+ensure_local_bin() {
+  mkdir -p "$LOCAL_BIN"
+  case ":$PATH:" in
+    *":$LOCAL_BIN:"*) ;;
+    *)
+      if [ -f "$HOME/.bashrc" ] && ! grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc"; then
+        printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME/.bashrc"
+      fi
+      ;;
+  esac
+}
+
+install_go_tools() {
+  if ! command -v go >/dev/null 2>&1; then
+    print_status "Go nao encontrado. Pulando ferramentas Go."
+    return
+  fi
+
+  ensure_local_bin
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+
+  print_status "Instalando/atualizando ferramentas Go..."
+  for item in "${GO_TOOLS[@]}"; do
+    name="${item%%=*}"
+    module="${item#*=}"
+    if go install "$module" >/dev/null 2>&1; then
+      if [ -x "$GO_BIN/$name" ]; then
+        ln -sf "$GO_BIN/$name" "$LOCAL_BIN/$name"
+      fi
+      printf '  ok      %s\n' "$name"
+    else
+      printf '  skip    %s (go install failed)\n' "$name"
+    fi
+  done
+}
+
+github_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo "amd64" ;;
+    aarch64|arm64) echo "arm64" ;;
+    *) uname -m ;;
+  esac
+}
+
+install_release_tool() {
+  local name="$1"
+  local repo="$2"
+  local arch
+  local api_url
+  local download_url
+  local tmp_dir
+  local archive
+  local candidate
+
+  arch="$(github_arch)"
+  api_url="https://api.github.com/repos/$repo/releases/latest"
+  tmp_dir="$(mktemp -d)"
+  archive="$tmp_dir/release"
+
+  download_url="$(
+    curl -fsSL "$api_url" \
+      | jq -r --arg arch "$arch" '
+          .assets[]
+          | select(.name | test("linux.*" + $arch + "|" + $arch + ".*linux"; "i"))
+          | select(.name | test("\\.(zip|tar\\.gz|tgz)$"; "i"))
+          | .browser_download_url
+        ' \
+      | head -n 1
+  )"
+
+  if [ -z "$download_url" ] || [ "$download_url" = "null" ]; then
+    rm -rf "$tmp_dir"
+    printf '  skip    %s (release asset not found)\\n' "$name"
+    return
+  fi
+
+  if ! curl -fsSL "$download_url" -o "$archive"; then
+    rm -rf "$tmp_dir"
+    printf '  skip    %s (release download failed)\\n' "$name"
+    return
+  fi
+
+  if file "$archive" | grep -qi zip; then
+    unzip -q "$archive" -d "$tmp_dir/extract" || true
+  else
+    mkdir -p "$tmp_dir/extract"
+    tar -xzf "$archive" -C "$tmp_dir/extract" || true
+  fi
+
+  candidate="$(find "$tmp_dir/extract" -type f -name "$name" -perm -u+x | head -n 1)"
+  if [ -z "$candidate" ]; then
+    candidate="$(find "$tmp_dir/extract" -type f -name "$name" | head -n 1)"
+  fi
+
+  if [ -n "$candidate" ]; then
+    install -m 0755 "$candidate" "$LOCAL_BIN/$name"
+    printf '  ok      %s\\n' "$name"
+  else
+    printf '  skip    %s (binary not found in release)\\n' "$name"
+  fi
+
+  rm -rf "$tmp_dir"
+}
+
+install_release_tools() {
+  if ! command -v jq >/dev/null 2>&1 || ! command -v file >/dev/null 2>&1; then
+    print_status "jq/file nao encontrados. Pulando fallback por GitHub releases."
+    return
+  fi
+
+  ensure_local_bin
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+
+  print_status "Garantindo ferramentas via GitHub releases..."
+  for item in "${RELEASE_TOOLS[@]}"; do
+    name="${item%%=*}"
+    repo="${item#*=}"
+    if command -v "$name" >/dev/null 2>&1; then
+      printf '  ok      %s\\n' "$name"
+      continue
+    fi
+    install_release_tool "$name" "$repo"
+  done
+}
+
+ensure_seclists_fallback() {
+  local seclists_dir="$HOME/.local/share/seclists"
+  if [ -d /usr/share/seclists ]; then
+    print_status "SecLists disponivel em /usr/share/seclists"
+    return
+  fi
+
+  if [ -d "$seclists_dir/.git" ]; then
+    print_status "Atualizando SecLists fallback..."
+    git -C "$seclists_dir" pull --ff-only >/dev/null 2>&1 || true
+  else
+    print_status "Clonando SecLists fallback..."
+    mkdir -p "$(dirname "$seclists_dir")"
+    git clone --depth 1 https://github.com/danielmiessler/SecLists.git "$seclists_dir" >/dev/null 2>&1 || true
+  fi
+}
+
+update_tool_databases() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+
+  if command -v nuclei >/dev/null 2>&1; then
+    print_status "Atualizando templates do nuclei..."
+    nuclei -update-templates >/dev/null 2>&1 || true
+  fi
+
+  if command -v searchsploit >/dev/null 2>&1; then
+    print_status "Atualizando Exploit-DB/SearchSploit..."
+    searchsploit -u >/dev/null 2>&1 || true
+  fi
+}
+
+sync_project() {
+  print_status "Sincronizando agente em $DEST_DIR..."
+  mkdir -p "$DEST_DIR"
+  rsync -av --delete \
+    --exclude ".git" \
+    --exclude ".venv" \
+    --exclude "data/reports" \
+    --exclude "data/knowledge/*.jsonl" \
+    --exclude "data/targets" \
+    "$CACHE_DIR/" \
+    "$DEST_DIR/" >/dev/null
+}
+
+setup_python() {
+  print_status "Preparando ambiente Python..."
+  cd "$DEST_DIR"
+  python3 -m venv .venv
+  .venv/bin/python -m pip --disable-pip-version-check install -q -r requirements.txt
+  chmod +x ./agent.py
+  if [ -f ./update ]; then
+    chmod +x ./update
+  fi
+}
+
+print_tool_summary() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  tools=(nmap ffuf feroxbuster gobuster httpx nuclei whatweb searchsploit smbclient smbmap enum4linux snmpwalk onesixtyone)
+
+  echo
+  echo "Ferramentas:"
+  for tool in "${tools[@]}"; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      printf '  [OK]   %s\n' "$tool"
+    else
+      printf '  [MISS] %s\n' "$tool"
+    fi
+  done
+}
+
+main() {
+  ensure_repo
+  apt_install_required
+  apt_install_optional
+  install_go_tools
+  install_release_tools
+  ensure_seclists_fallback
+  update_tool_databases
+  sync_project
+  setup_python
+
+  clear
+  echo "Agent atualizado."
+  echo "Destino: $DEST_DIR"
+  echo "Dependencias do sistema, Python e ferramentas verificadas."
+  print_tool_summary
+  echo
+  echo "Rode agora:"
+  echo "cd $DEST_DIR"
+  echo "./agent.py <IP_DA_MAQUINA_HTB>"
+}
+
+main "$@"
