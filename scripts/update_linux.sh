@@ -29,6 +29,7 @@ APT_OPTIONAL_PACKAGES=(
   smbclient
   smbmap
   enum4linux
+  enum4linux-ng
   snmp
   onesixtyone
   whatweb
@@ -48,6 +49,7 @@ GO_TOOLS=(
 
 RELEASE_TOOLS=(
   "ffuf=ffuf/ffuf"
+  "feroxbuster=epi052/feroxbuster"
   "nuclei=projectdiscovery/nuclei"
   "httpx=projectdiscovery/httpx"
 )
@@ -245,6 +247,69 @@ ensure_seclists_fallback() {
   fi
 }
 
+install_searchsploit_fallback() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  if command -v searchsploit >/dev/null 2>&1; then
+    print_status "SearchSploit disponivel"
+    return
+  fi
+
+  local exploitdb_dir="$HOME/.local/share/exploitdb"
+  ensure_local_bin
+
+  if [ -d "$exploitdb_dir/.git" ]; then
+    print_status "Atualizando ExploitDB fallback..."
+    git -C "$exploitdb_dir" pull --ff-only >/dev/null 2>&1 || true
+  else
+    print_status "Clonando ExploitDB fallback..."
+    mkdir -p "$(dirname "$exploitdb_dir")"
+    git clone --depth 1 https://github.com/offensive-security/exploitdb.git "$exploitdb_dir" >/dev/null 2>&1 || true
+  fi
+
+  if [ -x "$exploitdb_dir/searchsploit" ] || [ -f "$exploitdb_dir/searchsploit" ]; then
+    chmod +x "$exploitdb_dir/searchsploit"
+    ln -sf "$exploitdb_dir/searchsploit" "$LOCAL_BIN/searchsploit"
+    if [ -f "$exploitdb_dir/.searchsploit_rc" ] && [ ! -f "$HOME/.searchsploit_rc" ]; then
+      cp "$exploitdb_dir/.searchsploit_rc" "$HOME/.searchsploit_rc"
+    fi
+  fi
+}
+
+install_enum4linux_fallback() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  if command -v enum4linux >/dev/null 2>&1; then
+    print_status "enum4linux disponivel"
+    return
+  fi
+
+  local enum_dir="$HOME/.local/share/enum4linux-ng"
+  ensure_local_bin
+
+  if command -v enum4linux-ng >/dev/null 2>&1; then
+    ln -sf "$(command -v enum4linux-ng)" "$LOCAL_BIN/enum4linux"
+    print_status "enum4linux-ng disponivel como enum4linux"
+    return
+  fi
+
+  if [ -d "$enum_dir/.git" ]; then
+    print_status "Atualizando enum4linux-ng fallback..."
+    git -C "$enum_dir" pull --ff-only >/dev/null 2>&1 || true
+  else
+    print_status "Clonando enum4linux-ng fallback..."
+    mkdir -p "$(dirname "$enum_dir")"
+    git clone --depth 1 https://github.com/cddmp/enum4linux-ng.git "$enum_dir" >/dev/null 2>&1 || true
+  fi
+
+  if [ -f "$enum_dir/enum4linux-ng.py" ]; then
+    cat > "$LOCAL_BIN/enum4linux-ng" <<EOF_ENUM
+#!/usr/bin/env bash
+python3 "$enum_dir/enum4linux-ng.py" "\$@"
+EOF_ENUM
+    chmod +x "$LOCAL_BIN/enum4linux-ng"
+    ln -sf "$LOCAL_BIN/enum4linux-ng" "$LOCAL_BIN/enum4linux"
+  fi
+}
+
 update_tool_databases() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
 
@@ -305,6 +370,8 @@ main() {
   install_go_tools
   install_release_tools
   ensure_seclists_fallback
+  install_searchsploit_fallback
+  install_enum4linux_fallback
   update_tool_databases
   sync_project
   setup_python
