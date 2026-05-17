@@ -194,6 +194,20 @@ install_release_tool() {
     tar -xzf "$archive" -C "$tmp_dir/extract" || true
   fi
 
+  if [ "$name" = "feroxbuster" ]; then
+    local deb_candidate
+    deb_candidate="$(find "$tmp_dir/extract" -type f -name "*.deb" | head -n 1)"
+    if [ -n "$deb_candidate" ] && command -v dpkg >/dev/null 2>&1; then
+      if sudo dpkg -i "$deb_candidate" >/dev/null 2>&1 || sudo apt-get install -f -y >/dev/null 2>&1; then
+        if command -v feroxbuster >/dev/null 2>&1; then
+          printf '  ok      %s\\n' "$name"
+          rm -rf "$tmp_dir"
+          return
+        fi
+      fi
+    fi
+  fi
+
   candidate="$(find "$tmp_dir/extract" -type f -name "$name" -perm -u+x | head -n 1)"
   if [ -z "$candidate" ]; then
     candidate="$(find "$tmp_dir/extract" -type f -name "$name" | head -n 1)"
@@ -255,6 +269,7 @@ install_searchsploit_fallback() {
   fi
 
   local exploitdb_dir="$HOME/.local/share/exploitdb"
+  local searchsploit_path=""
   ensure_local_bin
 
   if [ -d "$exploitdb_dir/.git" ]; then
@@ -266,12 +281,41 @@ install_searchsploit_fallback() {
     git clone --depth 1 https://github.com/offensive-security/exploitdb.git "$exploitdb_dir" >/dev/null 2>&1 || true
   fi
 
-  if [ -x "$exploitdb_dir/searchsploit" ] || [ -f "$exploitdb_dir/searchsploit" ]; then
-    chmod +x "$exploitdb_dir/searchsploit"
-    ln -sf "$exploitdb_dir/searchsploit" "$LOCAL_BIN/searchsploit"
-    if [ -f "$exploitdb_dir/.searchsploit_rc" ] && [ ! -f "$HOME/.searchsploit_rc" ]; then
-      cp "$exploitdb_dir/.searchsploit_rc" "$HOME/.searchsploit_rc"
+  if [ -f "$exploitdb_dir/searchsploit" ]; then
+    searchsploit_path="$exploitdb_dir/searchsploit"
+  else
+    searchsploit_path="$(find "$exploitdb_dir" -maxdepth 3 -type f -name searchsploit | head -n 1)"
+  fi
+
+  if [ -n "$searchsploit_path" ]; then
+    chmod +x "$searchsploit_path"
+    ln -sf "$searchsploit_path" "$LOCAL_BIN/searchsploit"
+    cat > "$HOME/.searchsploit_rc" <<EOF_SEARCHSPLOIT
+files_array+=(
+  "$exploitdb_dir/files_exploits.csv"
+  "$exploitdb_dir/files_shellcodes.csv"
+)
+path_array+=(
+  "$exploitdb_dir/exploits/"
+  "$exploitdb_dir/shellcodes/"
+)
+name_array+=(
+  "Exploit"
+  "Shellcode"
+)
+git_array+=(
+  "$exploitdb_dir/.git/"
+)
+package_array+=(
+  "git"
+)
+EOF_SEARCHSPLOIT
+    export PATH="$LOCAL_BIN:$PATH"
+    if command -v searchsploit >/dev/null 2>&1; then
+      print_status "SearchSploit instalado via fallback"
     fi
+  else
+    print_status "SearchSploit fallback nao encontrou binario"
   fi
 }
 
