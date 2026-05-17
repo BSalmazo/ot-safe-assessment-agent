@@ -81,6 +81,8 @@ Para melhor fingerprint de serviços no Linux, instale também o Nmap:
 sudo apt install -y nmap
 ```
 
+As dependências de sistema ficam em `system-packages.txt`, e as dependências Python ficam em `requirements.txt`. Na VM Linux, o script recomendado de atualização é `scripts/update_linux.sh`; ele atualiza o repositório, instala pacotes apt, atualiza o `.venv` e deixa `agent.py` pronto para execução.
+
 Se o serviço web estiver em uma porta ou hostname específico:
 ```bash
 ./agent.py 10.10.11.123 --base-url http://10.10.11.123:8080
