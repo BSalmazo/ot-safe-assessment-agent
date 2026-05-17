@@ -202,15 +202,43 @@ def add_runtime_context(
     return report
 
 
+def objective_source_scope(objective: Dict[str, Any]) -> str:
+    if objective.get("flag_scope"):
+        return str(objective["flag_scope"])
+    source = (objective.get("source") or "").lower()
+    if "root.txt" in source or "/root/" in source or "proof.txt" in source:
+        return "root"
+    if "user.txt" in source or "/home/" in source or "local.txt" in source:
+        return "user"
+    if "flag.txt" in source or source.endswith("/flag"):
+        return "generic"
+    return "unknown"
+
+
+def dedupe_objectives(objectives: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    deduped = []
+    seen = set()
+    for objective in objectives:
+        key = (objective.get("objective_type"), objective.get("source"), objective.get("evidence"))
+        if key in seen:
+            continue
+        deduped.append(objective)
+        seen.add(key)
+    return deduped
+
+
 def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> None:
     summary = report.get("summary", {})
-    objectives = report.get("objectives", [])
+    objectives = dedupe_objectives(report.get("objectives", []))
     successful = [objective for objective in objectives if objective.get("success") is True]
-    submit_values = [
-        objective.get("evidence")
+    captured_flags = [
+        objective
         for objective in successful
         if objective.get("objective_type") == "flag_captured" and objective.get("evidence")
     ]
+    user_flags = [objective for objective in captured_flags if objective_source_scope(objective) == "user"]
+    root_flags = [objective for objective in captured_flags if objective_source_scope(objective) == "root"]
+    generic_flags = [objective for objective in captured_flags if objective_source_scope(objective) in {"generic", "unknown"}]
     candidates = [
         objective
         for objective in successful
@@ -221,33 +249,75 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         for objective in successful
         if objective.get("objective_type") == "credential_found" and objective.get("evidence")
     ]
+    access = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") == "access_proven" and objective.get("evidence")
+    ]
 
     print("\n== Result ==")
-    if submit_values:
-        print("HTB submit:")
-        for value in submit_values:
-            print(value)
+    if root_flags:
+        status = "privileged proof captured"
+    elif user_flags:
+        status = "user proof captured; privileged proof pending"
+    elif generic_flags:
+        status = "proof captured"
+    elif access:
+        status = "access proven; flag/proof pending"
+    elif credentials:
+        status = "credentials found; access pending"
     else:
-        print("HTB submit: not found yet")
-
-    status = "flag captured" if submit_values else "candidate found" if candidates else "not solved yet"
+        status = "not solved yet"
     print(f"Status: {status}")
+    print(
+        "Objective progress: "
+        f"access={'yes' if access else 'no'} "
+        f"user={'yes' if user_flags else 'no'} "
+        f"root/admin={'yes' if root_flags else 'no'} "
+        f"generic={'yes' if generic_flags else 'no'}"
+    )
     print(f"Report: {report_path}")
     print(
         "Evidence: "
         f"flags={summary.get('flags_captured', 0)} "
+        f"user={len(user_flags)} "
+        f"root={len(root_flags)} "
         f"candidates={summary.get('flag_candidates', 0)} "
         f"credentials={summary.get('credentials_found', 0)} "
         f"access={summary.get('access_proven', 0)}"
     )
+
+    print("\nProof values:")
+    if user_flags:
+        for objective in user_flags:
+            print(f"- user: {objective.get('evidence')} ({objective.get('source')})")
+    else:
+        print("- user: not found yet")
+    if root_flags:
+        for objective in root_flags:
+            print(f"- root/admin: {objective.get('evidence')} ({objective.get('source')})")
+    else:
+        print("- root/admin: not found yet")
+    for objective in generic_flags:
+        print(f"- generic: {objective.get('evidence')} ({objective.get('source')})")
+
     if credentials:
-        print("\nCredentials found:")
+        print("\nCredentials:")
         for credential in credentials:
             print(f"- {credential.get('evidence')} from {credential.get('source')}")
+    if access:
+        print("\nAccess proof:")
+        for item in access:
+            print(f"- {item.get('evidence')} via {item.get('source')}")
     if candidates:
-        print("\nCandidates (not auto-submit):")
+        print("\nCandidates (not confirmed flags):")
         for candidate in candidates:
             print(f"- {candidate.get('evidence')} from {candidate.get('source')}")
+
+    if user_flags and not root_flags:
+        print("\nNext objective: privileged/root proof still missing.")
+    elif not captured_flags and credentials:
+        print("\nNext objective: credentials found; continue with service login and post-access enumeration.")
 
     if not objectives:
         print("\nNo objectives configured or attempted.")

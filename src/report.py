@@ -27,6 +27,20 @@ def write_report(
         + len([x for x in objectives_list if x.get("objective_type") == "access_proven" and x.get("success") is True]),
         "flags_captured": len([x for x in (flags or []) if x.get("captured") is True])
         + len([x for x in objectives_list if x.get("objective_type") == "flag_captured" and x.get("success") is True]),
+        "user_flags_captured": len(
+            [
+                x
+                for x in objectives_list
+                if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "user"
+            ]
+        ),
+        "root_flags_captured": len(
+            [
+                x
+                for x in objectives_list
+                if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "root"
+            ]
+        ),
         "cves_exploited": len(
             [x for x in objectives_list if x.get("objective_type") == "cve_exploited" and x.get("success") is True]
         ),

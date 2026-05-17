@@ -83,6 +83,24 @@ def _objective_result(
     }
 
 
+def _flag_scope(source: Optional[str]) -> str:
+    path = urlparse(source or "").path.lower()
+    if "root.txt" in path or "/root/" in path or "proof.txt" in path:
+        return "root"
+    if "user.txt" in path or "/home/" in path or "local.txt" in path:
+        return "user"
+    if "flag.txt" in path or path.endswith("/flag"):
+        return "generic"
+    return "unknown"
+
+
+def _flag_result(asset: Dict[str, Any], source: str, evidence: str, high_confidence: bool = True) -> Dict[str, Any]:
+    objective_type = "flag_captured" if high_confidence else "flag_candidate"
+    result = _objective_result(asset, objective_type, True, source=source, evidence=evidence)
+    result["flag_scope"] = _flag_scope(source)
+    return result
+
+
 def _flag_pattern(asset: Dict[str, Any]) -> str:
     return asset.get("flag_pattern", DEFAULT_FLAG_PATTERN)
 
@@ -118,8 +136,7 @@ def capture_flag_objective(asset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         match = re.search(pattern, fetched["body"]) or re.search(HEX_FLAG_PATTERN, fetched["body"])
         if match:
             evidence = match.group(0)
-            objective_type = "flag_captured" if _is_high_confidence_flag(flag_url, evidence) else "flag_candidate"
-            return _objective_result(asset, objective_type, True, source=flag_url, evidence=evidence)
+            return _flag_result(asset, flag_url, evidence, high_confidence=_is_high_confidence_flag(flag_url, evidence))
 
     return _objective_result(asset, "flag_captured", False, source=flag_urls[-1], reason=last_reason)
 
@@ -207,16 +224,7 @@ def ftp_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
                 body = buffer.getvalue()[:65536].decode("utf-8", errors="replace")
                 match = re.search(_flag_pattern(asset), body)
                 if match:
-                    results.append(
-                        _objective_result(
-                            asset,
-                            "flag_captured",
-                            True,
-                            source=f"ftp://{target}/{name}",
-                            evidence=match.group(0),
-                        )
-                    )
-                    break
+                    results.append(_flag_result(asset, f"ftp://{target}/{name}", match.group(0)))
 
     except (OSError, ftplib.Error) as exc:
         results.append(
@@ -306,7 +314,7 @@ def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]
                     )
                 )
 
-                for name in ("user.txt", "root.txt", "flag.txt"):
+                for name in ("user.txt", "root.txt", "local.txt", "proof.txt", "flag.txt"):
                     buffer = io.BytesIO()
                     try:
                         ftp.retrbinary(f"RETR {name}", buffer.write, blocksize=8192)
@@ -315,16 +323,7 @@ def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]
                     body = buffer.getvalue()[:65536].decode("utf-8", errors="replace")
                     match = re.search(HEX_FLAG_PATTERN, body) or re.search(_flag_pattern(asset), body)
                     if match:
-                        results.append(
-                            _objective_result(
-                                asset,
-                                "flag_captured",
-                                True,
-                                source=f"ftp://{target}/{name}",
-                                evidence=match.group(0),
-                            )
-                        )
-                        break
+                        results.append(_flag_result(asset, f"ftp://{target}/{name}", match.group(0)))
         except (OSError, ftplib.Error) as exc:
             results.append(
                 _objective_result(
