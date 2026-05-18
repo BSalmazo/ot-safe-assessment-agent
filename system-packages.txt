@@ -18,6 +18,8 @@ john
 hashid
 hashcat
 python3-impacket
+rustc
+cargo
 pipx
 sshpass
 whois

@@ -29,6 +29,8 @@ APT_BASE_PACKAGES=(
   hashid
   hashcat
   python3-impacket
+  rustc
+  cargo
 )
 
 APT_OPTIONAL_PACKAGES=(
