@@ -135,6 +135,37 @@ def _analysis_schema() -> Dict[str, Any]:
     }
 
 
+def _auto_analysis_schema() -> Dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "status": {"type": "string"},
+            "verdict": {"type": "string"},
+            "executive_summary": {"type": "string"},
+            "attack_path": {"type": "array", "items": {"type": "string"}},
+            "proof_obtained": {"type": "array", "items": {"type": "string"}},
+            "business_impact": {"type": "string"},
+            "what_was_tried": {"type": "array", "items": {"type": "string"}},
+            "stop_reason": {"type": "string"},
+            "blockers_or_gaps": {"type": "array", "items": {"type": "string"}},
+            "remediation": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": [
+            "status",
+            "verdict",
+            "executive_summary",
+            "attack_path",
+            "proof_obtained",
+            "business_impact",
+            "what_was_tried",
+            "stop_reason",
+            "blockers_or_gaps",
+            "remediation",
+        ],
+    }
+
+
 def analyze_with_openai(
     context: Dict[str, Any],
     model: str | None = None,
@@ -160,15 +191,27 @@ def analyze_with_openai(
     selected_model = model or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
     client = OpenAI(api_key=api_key, timeout=timeout)
     schema = _analysis_schema()
-    prompt = (
-        "You are the reasoning brain for an authorized security assessment agent. "
-        "Analyze only the JSON facts provided. Do not invent vulnerabilities. "
-        "Separate confirmed findings from reconnaissance and noise. "
-        "Recommend only non-destructive next modules from available_safe_modules. "
-        "If exploitation would be required, describe it as a next step only; do not provide destructive instructions. "
-        "Return concise JSON matching the schema.\n\n"
-        f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
-    )
+    auto_mode = bool(context.get("auto"))
+    if auto_mode:
+        schema = _auto_analysis_schema()
+        prompt = (
+            "You are the final analyst for an autonomous authorized security assessment. "
+            "The auto executor has already run follow-up actions, so do not recommend next modules or next actions. "
+            "Return a final operator-facing conclusion: verdict, attack path, proof obtained, impact, what was tried, "
+            "why the agent stopped, blockers/gaps, and remediation. "
+            "Use only the JSON facts provided. Be concise and concrete.\n\n"
+            f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
+        )
+    else:
+        prompt = (
+            "You are the reasoning brain for an authorized security assessment agent. "
+            "Analyze only the JSON facts provided. Do not invent vulnerabilities. "
+            "Separate confirmed findings from reconnaissance and noise. "
+            "Recommend only non-destructive next modules from available_safe_modules. "
+            "If exploitation would be required, describe it as a next step only; do not provide destructive instructions. "
+            "Return concise JSON matching the schema.\n\n"
+            f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
+        )
 
     try:
         response = client.responses.create(
@@ -183,7 +226,7 @@ def analyze_with_openai(
             text={
                 "format": {
                     "type": "json_schema",
-                    "name": "assessment_brain_analysis",
+                    "name": "auto_assessment_conclusion" if auto_mode else "assessment_brain_analysis",
                     "strict": True,
                     "schema": schema,
                 }

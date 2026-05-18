@@ -132,8 +132,36 @@ def print_brain_summary(analysis: Dict[str, Any]) -> None:
 
     print(f"Model: {analysis.get('model')}")
     print(f"Status: {analysis.get('status')}")
+    if analysis.get("verdict"):
+        print(f"Verdict: {analysis['verdict']}")
     if analysis.get("executive_summary"):
         print(f"Summary: {analysis['executive_summary']}")
+
+    if analysis.get("attack_path"):
+        print("\nAttack path:")
+        for item in analysis.get("attack_path", [])[:6]:
+            print(f"- {item}")
+
+    if analysis.get("proof_obtained"):
+        print("\nProof obtained:")
+        for item in analysis.get("proof_obtained", [])[:6]:
+            print(f"- {item}")
+
+    if analysis.get("business_impact"):
+        print(f"\nImpact: {analysis['business_impact']}")
+
+    if analysis.get("stop_reason"):
+        print(f"Stop reason: {analysis['stop_reason']}")
+
+    if analysis.get("blockers_or_gaps"):
+        print("\nGaps:")
+        for item in analysis.get("blockers_or_gaps", [])[:5]:
+            print(f"- {item}")
+
+    if analysis.get("remediation"):
+        print("\nRemediation:")
+        for item in analysis.get("remediation", [])[:6]:
+            print(f"- {item}")
 
     findings = analysis.get("confirmed_findings") or []
     if findings:
