@@ -23,6 +23,12 @@ APT_BASE_PACKAGES=(
   jq
   file
   golang-go
+  ldap-utils
+  sqlmap
+  john
+  hashid
+  hashcat
+  python3-impacket
 )
 
 APT_OPTIONAL_PACKAGES=(
@@ -39,12 +45,16 @@ APT_OPTIONAL_PACKAGES=(
   exploitdb
   seclists
   pipx
+  sshpass
+  whois
+  dnsutils
 )
 
 GO_TOOLS=(
   "ffuf=github.com/ffuf/ffuf/v2@latest"
   "nuclei=github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
   "httpx=github.com/projectdiscovery/httpx/cmd/httpx@latest"
+  "interactsh-client=github.com/projectdiscovery/interactsh/cmd/interactsh-client@latest"
 )
 
 RELEASE_TOOLS=(
@@ -52,6 +62,22 @@ RELEASE_TOOLS=(
   "feroxbuster=epi052/feroxbuster"
   "nuclei=projectdiscovery/nuclei"
   "httpx=projectdiscovery/httpx"
+)
+
+PIPX_TOOLS=(
+  "jwt_tool=git+https://github.com/ticarpi/jwt_tool"
+  "certipy=certipy-ad"
+  "netexec=git+https://github.com/Pennyw0rth/NetExec"
+  "bloodhound-python=bloodhound"
+)
+
+REFERENCE_REPOS=(
+  "PayloadsAllTheThings=https://github.com/swisskyrepo/PayloadsAllTheThings.git"
+  "InternalAllTheThings=https://github.com/swisskyrepo/InternalAllTheThings.git"
+  "HackTricks=https://github.com/HackTricks-wiki/hacktricks.git"
+  "ICS-Pentesting-Tools=https://github.com/kh4sh3i/ICS-Pentesting-Tools.git"
+  "ICS-Security-Tools=https://github.com/ITI/ICS-Security-Tools.git"
+  "awesome-industrial-protocols=https://github.com/Orange-Cyberdefense/awesome-industrial-protocols.git"
 )
 
 print_status() {
@@ -234,6 +260,94 @@ install_release_tool() {
   rm -rf "$tmp_dir"
 }
 
+install_pipx_tools() {
+  if ! command -v pipx >/dev/null 2>&1; then
+    print_status "pipx nao encontrado. Pulando ferramentas Python/AD opcionais."
+    return
+  fi
+
+  ensure_local_bin
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  python3 -m pipx ensurepath >/dev/null 2>&1 || true
+
+  print_status "Instalando/atualizando ferramentas via pipx..."
+  for item in "${PIPX_TOOLS[@]}"; do
+    name="${item%%=*}"
+    spec="${item#*=}"
+    if command -v "$name" >/dev/null 2>&1; then
+      pipx upgrade "$name" >/dev/null 2>&1 || true
+      printf '  ok      %s\n' "$name"
+      continue
+    fi
+    if pipx install "$spec" >/dev/null 2>&1; then
+      if [ "$name" = "netexec" ] && command -v nxc >/dev/null 2>&1; then
+        ln -sf "$(command -v nxc)" "$LOCAL_BIN/netexec"
+      fi
+      printf '  ok      %s\n' "$name"
+    else
+      printf '  skip    %s (pipx install failed)\n' "$name"
+    fi
+  done
+}
+
+normalize_tool_aliases() {
+  ensure_local_bin
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  if ! command -v netexec >/dev/null 2>&1 && command -v nxc >/dev/null 2>&1; then
+    ln -sf "$(command -v nxc)" "$LOCAL_BIN/netexec"
+  fi
+}
+
+
+ensure_reference_repos() {
+  local refs_dir="$HOME/.local/share/ot-agent-references"
+  mkdir -p "$refs_dir"
+  print_status "Atualizando repositorios de referencia/metodologia..."
+  for item in "${REFERENCE_REPOS[@]}"; do
+    name="${item%%=*}"
+    repo="${item#*=}"
+    dest="$refs_dir/$name"
+    if [ -d "$dest/.git" ]; then
+      git -C "$dest" pull --ff-only >/dev/null 2>&1 || true
+      printf '  ok      %s\n' "$name"
+    else
+      if git clone --depth 1 --filter=blob:none "$repo" "$dest" >/dev/null 2>&1; then
+        printf '  ok      %s\n' "$name"
+      else
+        printf '  skip    %s (clone failed)\n' "$name"
+      fi
+    fi
+  done
+}
+
+install_ot_tool_wrappers() {
+  ensure_local_bin
+  local refs_dir="$HOME/.local/share/ot-agent-references"
+  local ics_tools="$refs_dir/ICS-Pentesting-Tools"
+
+  if [ -d "$ics_tools" ]; then
+    local plcscan
+    plcscan="$(find "$ics_tools" -type f -iname '*plcscan*' | head -n 1)"
+    if [ -n "$plcscan" ]; then
+      cat > "$LOCAL_BIN/plcscan" <<EOF_PLCSCAN
+#!/usr/bin/env bash
+python3 "$plcscan" "\$@"
+EOF_PLCSCAN
+      chmod +x "$LOCAL_BIN/plcscan"
+    fi
+
+    local s7scan
+    s7scan="$(find "$ics_tools" -type f \( -iname '*s7scan*' -o -iname '*s7*scan*.py' \) | head -n 1)"
+    if [ -n "$s7scan" ]; then
+      cat > "$LOCAL_BIN/s7scan" <<EOF_S7SCAN
+#!/usr/bin/env bash
+python3 "$s7scan" "\$@"
+EOF_S7SCAN
+      chmod +x "$LOCAL_BIN/s7scan"
+    fi
+  fi
+}
+
 install_release_tools() {
   if ! command -v jq >/dev/null 2>&1 || ! command -v file >/dev/null 2>&1; then
     print_status "jq/file nao encontrados. Pulando fallback por GitHub releases."
@@ -412,7 +526,11 @@ setup_python() {
 
 print_tool_summary() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
-  tools=(nmap ffuf feroxbuster gobuster httpx nuclei whatweb searchsploit smbclient smbmap enum4linux snmpwalk onesixtyone)
+  tools=(
+    nmap ffuf feroxbuster gobuster httpx nuclei interactsh-client whatweb searchsploit
+    smbclient smbmap enum4linux snmpwalk onesixtyone ldapsearch sqlmap jwt_tool certipy netexec bloodhound-python
+    john hashid hashcat plcscan s7scan
+  )
 
   echo
   echo "Ferramentas:"
@@ -431,6 +549,10 @@ main() {
   apt_install_optional
   install_go_tools
   install_release_tools
+  install_pipx_tools
+  normalize_tool_aliases
+  ensure_reference_repos
+  install_ot_tool_wrappers
   ensure_seclists_fallback
   install_searchsploit_fallback
   install_enum4linux_fallback

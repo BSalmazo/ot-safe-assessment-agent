@@ -83,6 +83,8 @@ sudo apt install -y nmap
 
 As dependências de sistema ficam em `system-packages.txt`, e as dependências Python ficam em `requirements.txt`. Na VM Linux, o script recomendado de atualização é `scripts/update_linux.sh`; ele atualiza o repositório, instala pacotes apt, atualiza o `.venv` e deixa `agent.py` pronto para execução.
 
+O `update` também tenta instalar ferramentas auxiliares por família: web (`ffuf`, `feroxbuster`, `gobuster`, `httpx`, `nuclei`, `whatweb`, `sqlmap`), internal/AD (`smbclient`, `smbmap`, `enum4linux`, `ldapsearch`, `certipy`, `netexec`, `bloodhound-python`), credenciais (`john`, `hashid`, `hashcat`, `searchsploit`) e referências OT/ICS em `~/.local/share/ot-agent-references`. Algumas ferramentas podem aparecer como `MISS` se o pacote não existir para a arquitetura/distribuição da VM ou se a instalação via `pipx` falhar; nesses casos o agente degrada para os módulos disponíveis.
+
 Se o serviço web estiver em uma porta ou hostname específico:
 ```bash
 ./agent.py 10.10.11.123 --base-url http://10.10.11.123:8080

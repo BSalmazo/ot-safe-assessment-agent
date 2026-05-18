@@ -12,3 +12,13 @@ unzip
 jq
 golang-go
 file
+ldap-utils
+sqlmap
+john
+hashid
+hashcat
+python3-impacket
+pipx
+sshpass
+whois
+dnsutils
