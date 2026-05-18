@@ -90,6 +90,34 @@ Se o serviço web estiver em uma porta ou hostname específico:
 
 O agente imprime o resultado no terminal, gera um relatório JSON em `data/reports/` e registra aprendizado local em `data/knowledge/observations.jsonl`. Por padrão ele tenta objetivos HTTP simples configurados como caminhos de flag (`/flag`, `/flag.txt`, `/user.txt`, `/root.txt`, `/static/flag.txt`) e reutiliza caminhos que já funcionaram em execuções anteriores.
 
+## Modo Brain com OpenAI
+O agente funciona offline por padrão. Para adicionar uma camada de raciocínio com OpenAI, exporte sua chave somente no terminal da VM:
+```bash
+export OPENAI_API_KEY="sua_chave_aqui"
+```
+
+Depois rode:
+```bash
+./agent.py https://www.exemplo-autorizado.com --brain
+```
+
+Nesse modo, os módulos locais continuam coletando os fatos. A OpenAI recebe um resumo compacto do relatório e devolve:
+- achados confirmados
+- reconhecimento útil
+- ruído ou falso positivo
+- próximos módulos seguros recomendados
+- melhor próximo passo
+
+Por padrão, credenciais e flags descobertas são redigidas antes de enviar o contexto para a OpenAI. Em laboratório/CTF, se quiser permitir envio desses valores para melhorar a análise:
+```bash
+./agent.py 10.10.11.123 --brain --brain-share-secrets
+```
+
+Também é possível escolher o modelo:
+```bash
+./agent.py https://www.exemplo-autorizado.com --brain --brain-model gpt-4o-mini
+```
+
 As táticas são implementadas como módulos genéricos por comportamento, não por máquina específica. Exemplos atuais:
 - flag em caminhos HTTP comuns ou aprendidos
 - FTP anonymous e leitura de arquivos de texto

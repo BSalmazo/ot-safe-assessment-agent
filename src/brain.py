@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Dict, List
+
+
+SAFE_MODULES = [
+    "http_recon",
+    "web_exposure_checks",
+    "wordpress_passive_enum",
+    "rest_api_auth_check",
+    "ftp_anonymous_probe",
+    "dns_baseline",
+    "service_fingerprint",
+    "credential_artifact_review",
+    "ssh_credential_validation",
+    "ctf_objective_checks",
+]
+
+
+def _clean_text(value: Any, limit: int = 260) -> str:
+    text = " ".join(str(value or "").split())
+    return text[:limit]
+
+
+def _redact_evidence(item: Dict[str, Any], share_secrets: bool) -> str:
+    evidence = str(item.get("evidence") or "")
+    kind = str(item.get("objective_type") or "")
+    if share_secrets:
+        return _clean_text(evidence)
+    if kind in {"credential_found", "flag_captured", "flag_candidate"}:
+        return "[redacted]"
+    if ":" in evidence and kind == "access_proven" and not evidence.startswith("anonymous_login:"):
+        return "[redacted]"
+    return _clean_text(evidence)
+
+
+def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> Dict[str, Any]:
+    runtime = report.get("runtime_context", {})
+    objectives = report.get("objectives", [])
+    successful = [item for item in objectives if item.get("success") is True]
+    failed = [item for item in objectives if item.get("success") is False]
+
+    def compact(items: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+        compacted = []
+        for item in items[:limit]:
+            compacted.append(
+                {
+                    "type": item.get("objective_type"),
+                    "severity": item.get("severity") or "info",
+                    "source": _clean_text(item.get("source"), 180),
+                    "evidence": _redact_evidence(item, share_secrets),
+                    "reason": _clean_text(item.get("reason"), 220),
+                    "flag_scope": item.get("flag_scope"),
+                }
+            )
+        return compacted
+
+    http = runtime.get("http") or {}
+    pages = http.get("pages") or []
+    first_page = pages[0] if pages else {}
+
+    return {
+        "target": runtime.get("target"),
+        "base_url": runtime.get("base_url"),
+        "ping_ok": runtime.get("ping_ok"),
+        "open_ports": runtime.get("open_ports") or [],
+        "services": runtime.get("services") or {},
+        "http_summary": {
+            "pages": len(pages),
+            "paths": len(http.get("discovered_paths") or []),
+            "first_title": first_page.get("title"),
+            "sample_paths": (http.get("discovered_paths") or [])[:20],
+        },
+        "summary": report.get("summary") or {},
+        "successful_observations": compact(successful, 30),
+        "failed_observations": compact(failed, 12),
+        "available_safe_modules": SAFE_MODULES,
+    }
+
+
+def _analysis_schema() -> Dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "status": {"type": "string"},
+            "executive_summary": {"type": "string"},
+            "confirmed_findings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "severity": {"type": "string"},
+                        "title": {"type": "string"},
+                        "evidence": {"type": "string"},
+                        "why_it_matters": {"type": "string"},
+                    },
+                    "required": ["severity", "title", "evidence", "why_it_matters"],
+                },
+            },
+            "useful_recon": {"type": "array", "items": {"type": "string"}},
+            "noise_or_low_value": {"type": "array", "items": {"type": "string"}},
+            "recommended_next_modules": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "module": {"type": "string"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["module", "reason"],
+                },
+            },
+            "next_best_action": {"type": "string"},
+            "operator_notes": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": [
+            "status",
+            "executive_summary",
+            "confirmed_findings",
+            "useful_recon",
+            "noise_or_low_value",
+            "recommended_next_modules",
+            "next_best_action",
+            "operator_notes",
+        ],
+    }
+
+
+def analyze_with_openai(
+    context: Dict[str, Any],
+    model: str | None = None,
+    timeout: float = 45.0,
+) -> Dict[str, Any]:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        return {
+            "enabled": False,
+            "status": "skipped",
+            "error": "OPENAI_API_KEY is not set",
+        }
+
+    try:
+        from openai import OpenAI
+    except ImportError:
+        return {
+            "enabled": False,
+            "status": "skipped",
+            "error": "openai package is not installed",
+        }
+
+    selected_model = model or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
+    client = OpenAI(api_key=api_key, timeout=timeout)
+    schema = _analysis_schema()
+    prompt = (
+        "You are the reasoning brain for an authorized security assessment agent. "
+        "Analyze only the JSON facts provided. Do not invent vulnerabilities. "
+        "Separate confirmed findings from reconnaissance and noise. "
+        "Recommend only non-destructive next modules from available_safe_modules. "
+        "If exploitation would be required, describe it as a next step only; do not provide destructive instructions. "
+        "Return concise JSON matching the schema.\n\n"
+        f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
+    )
+
+    try:
+        response = client.responses.create(
+            model=selected_model,
+            input=[
+                {
+                    "role": "system",
+                    "content": "You triage authorized cyber assessment results and produce concise structured JSON.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "assessment_brain_analysis",
+                    "strict": True,
+                    "schema": schema,
+                }
+            },
+            max_output_tokens=1200,
+        )
+        parsed = json.loads(response.output_text)
+        parsed["enabled"] = True
+        parsed["model"] = selected_model
+        return parsed
+    except Exception as exc:
+        return {
+            "enabled": False,
+            "status": "error",
+            "model": selected_model,
+            "error": f"{type(exc).__name__}: {exc}",
+        }

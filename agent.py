@@ -40,6 +40,7 @@ ensure_runtime()
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agent import run  # noqa: E402
+from brain import analyze_with_openai, build_brain_context  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
 from knowledge import knowledge_summary, learned_flag_paths, remember_preflight, remember_run  # noqa: E402
 from nmap_scan import service_fingerprint  # noqa: E402
@@ -95,6 +96,36 @@ def normalize_target(raw_target: str, explicit_base_url: str | None) -> Dict[str
 def print_step(step: int, total: int, label: str, status: str, detail: str = "") -> None:
     suffix = f" - {detail}" if detail else ""
     print(f"[{step}/{total}] {label}: {status}{suffix}", flush=True)
+
+
+def print_brain_summary(analysis: Dict[str, Any]) -> None:
+    print("\n== Brain ==")
+    if not analysis.get("enabled"):
+        print(f"Status: {analysis.get('status', 'skipped')}")
+        if analysis.get("error"):
+            print(f"Reason: {analysis['error']}")
+        return
+
+    print(f"Model: {analysis.get('model')}")
+    print(f"Status: {analysis.get('status')}")
+    if analysis.get("executive_summary"):
+        print(f"Summary: {analysis['executive_summary']}")
+
+    findings = analysis.get("confirmed_findings") or []
+    if findings:
+        print("\nConfirmed:")
+        for finding in findings[:5]:
+            severity = str(finding.get("severity") or "info").upper()
+            print(f"- [{severity}] {finding.get('title')}: {finding.get('evidence')}")
+
+    modules = analysis.get("recommended_next_modules") or []
+    if modules:
+        print("\nNext modules:")
+        for item in modules[:5]:
+            print(f"- {item.get('module')}: {item.get('reason')}")
+
+    if analysis.get("next_best_action"):
+        print(f"\nNext best action: {analysis['next_best_action']}")
 
 
 def format_ports(open_ports: List[int]) -> str:
@@ -527,7 +558,15 @@ def main() -> int:
     parser.add_argument("--no-learn", action="store_true", help="Do not write this run to the local knowledge file")
     parser.add_argument("--skip-preflight", action="store_true", help="Skip ping/common-port connectivity checks")
     parser.add_argument("--verbose", action="store_true", help="Print detailed recon and all attempts")
+    parser.add_argument("--brain", action="store_true", help="Use OpenAI as a reasoning layer after local collection")
+    parser.add_argument("--brain-model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), help="OpenAI model for --brain")
+    parser.add_argument(
+        "--brain-share-secrets",
+        action="store_true",
+        help="Allow the brain context to include discovered credentials/flags instead of redacting them",
+    )
     args = parser.parse_args()
+    total_steps = 6 if args.brain else 5
 
     normalized = normalize_target(args.target, args.base_url)
     display_target = normalized["display"]
@@ -542,7 +581,7 @@ def main() -> int:
     open_ports: List[int] = []
     ping_ok = False
     if not args.skip_preflight:
-        print_step(1, 5, "Connectivity", "checking VPN route and common ports")
+        print_step(1, total_steps, "Connectivity", "checking VPN route and common ports")
         preflight = run_preflight(target_host)
         ping_ok = preflight.ping_ok
         open_ports = preflight.open_ports
@@ -559,7 +598,7 @@ def main() -> int:
             {"ping_ok": ping_ok, "open_ports": open_ports},
         )
         if not preflight.reachable:
-            print_step(1, 5, "Connectivity", "failed", "target did not answer ping or common TCP probes")
+            print_step(1, total_steps, "Connectivity", "failed", "target did not answer ping or common TCP probes")
             print("ERROR: target is not reachable by ICMP ping or common TCP ports.", file=sys.stderr)
             print("Check HTB VPN, machine status, target IP, and routing.", file=sys.stderr)
             if not args.no_learn:
@@ -568,15 +607,15 @@ def main() -> int:
             return 2
         print_step(
             1,
-            5,
+            total_steps,
             "Connectivity",
             "OK",
             f"ping={'yes' if ping_ok else 'no'} ports={format_ports(open_ports)}",
         )
     else:
-        print_step(1, 5, "Connectivity", "skipped")
+        print_step(1, total_steps, "Connectivity", "skipped")
 
-    print_step(2, 5, "Fingerprint", "running nmap service detection")
+    print_step(2, total_steps, "Fingerprint", "running nmap service detection")
     nmap_result = service_fingerprint(target_host, open_ports)
     if nmap_result.get("available"):
         merge_ports(target_state, nmap_result.get("ports", []))
@@ -590,7 +629,7 @@ def main() -> int:
         )
         print_step(
             2,
-            5,
+            total_steps,
             "Fingerprint",
             "OK",
             f"services={len(nmap_result.get('services', {}))}",
@@ -603,7 +642,7 @@ def main() -> int:
             "skipped",
             {"reason": "nmap_not_available_or_failed", "args": nmap_result.get("args", [])},
         )
-        print_step(2, 5, "Fingerprint", "skipped", "nmap unavailable or scan failed")
+        print_step(2, total_steps, "Fingerprint", "skipped", "nmap unavailable or scan failed")
 
     open_ports = sorted(set(open_ports) | set(target_state.get("ports", [])))
     base_url = explicit_base_url or choose_base_url(target_host, open_ports)
@@ -616,7 +655,7 @@ def main() -> int:
     print_plan(initial_plan, args.verbose)
 
     base_urls = candidate_base_urls(target_host, base_url, open_ports)
-    print_step(3, 5, "HTTP recon", "running", ", ".join(base_urls[:3]))
+    print_step(3, total_steps, "HTTP recon", "running", ", ".join(base_urls[:3]))
     http_context = run_http_recon(base_urls)
     target_state["http"] = http_context
     add_tactic_event(
@@ -628,7 +667,7 @@ def main() -> int:
     )
     print_step(
         3,
-        5,
+        total_steps,
         "HTTP recon",
         "OK" if http_context.get("pages") or http_context.get("discovered_paths") else "miss",
         f"pages={len(http_context.get('pages', []))} paths={len(http_context.get('discovered_paths', []))}",
@@ -659,7 +698,7 @@ def main() -> int:
         )
     )
 
-    print_step(4, 5, "Assessment", "running", "objectives, exposures, web checks")
+    print_step(4, total_steps, "Assessment", "running", "objectives, exposures, web checks")
     try:
         report_path = run(
             asset_path,
@@ -671,12 +710,12 @@ def main() -> int:
             run_ctf_objectives=True,
         )
     except RuntimeError as exc:
-        print_step(4, 5, "Assessment", "failed", str(exc))
+        print_step(4, total_steps, "Assessment", "failed", str(exc))
         print(f"ERROR: {exc}", file=sys.stderr)
         save_state(target_state)
         return 1
     except Exception as exc:
-        print_step(4, 5, "Assessment", "failed", f"{type(exc).__name__}: {exc}")
+        print_step(4, total_steps, "Assessment", "failed", f"{type(exc).__name__}: {exc}")
         print("ERROR: objective engine stopped unexpectedly; state was saved for debugging.", file=sys.stderr)
         save_state(target_state)
         return 1
@@ -690,7 +729,7 @@ def main() -> int:
     summary = report.get("summary", {})
     print_step(
         4,
-        5,
+        total_steps,
         "Assessment",
         "complete",
         f"success={summary.get('objectives_successful', 0)} web_findings={summary.get('web_findings', 0)} flags={summary.get('flags_captured', 0)}",
@@ -711,12 +750,47 @@ def main() -> int:
         final_plan,
         state_path,
     )
+    if args.brain:
+        print_step(5, total_steps, "Brain", "analyzing", args.brain_model)
+        brain_context = build_brain_context(report, share_secrets=args.brain_share_secrets)
+        brain_analysis = analyze_with_openai(brain_context, model=args.brain_model)
+        report["brain_context"] = brain_context
+        report["brain_analysis"] = brain_analysis
+        save_report(report_path, report)
+        if brain_analysis.get("enabled"):
+            add_tactic_event(
+                target_state,
+                "openai_brain_analysis",
+                "reasoning",
+                "success",
+                {"model": brain_analysis.get("model"), "status": brain_analysis.get("status")},
+            )
+        else:
+            add_tactic_event(
+                target_state,
+                "openai_brain_analysis",
+                "reasoning",
+                "skipped",
+                {"status": brain_analysis.get("status"), "error": brain_analysis.get("error")},
+            )
+        state_path = save_state(target_state)
+        report["runtime_context"]["state_path"] = state_path
+        save_report(report_path, report)
+        print_step(
+            5,
+            total_steps,
+            "Brain",
+            "complete" if brain_analysis.get("enabled") else "skipped",
+            brain_analysis.get("status") or brain_analysis.get("error", ""),
+        )
     if not args.no_learn:
-        print_step(5, 5, "Learning", "updating local memory")
+        print_step(total_steps, total_steps, "Learning", "updating local memory")
         remember_run(display_target, report)
     else:
-        print_step(5, 5, "Learning", "skipped")
+        print_step(total_steps, total_steps, "Learning", "skipped")
     print_summary(report, report_path, args.verbose)
+    if args.brain:
+        print_brain_summary(report.get("brain_analysis") or {})
     if not args.no_learn:
         print_learning_summary()
     return 0
