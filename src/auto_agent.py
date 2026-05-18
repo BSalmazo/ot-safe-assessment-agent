@@ -217,6 +217,85 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+
+def _source_for(report: Dict[str, Any], objective_type: str, contains: str | None = None) -> str | None:
+    for item in report.get("objectives", []):
+        if item.get("objective_type") != objective_type or not item.get("success"):
+            continue
+        source = str(item.get("source") or "")
+        evidence = str(item.get("evidence") or "")
+        reason = str(item.get("reason") or "")
+        haystack = f"{source} {evidence} {reason}".lower()
+        if contains is None or contains.lower() in haystack:
+            return source or evidence
+    return None
+
+
+def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, Any]:
+    summary = _summary(report)
+    paths = _discovered_paths(report)
+    attack_path: List[str] = []
+    proof: List[str] = []
+    not_proven: List[str] = []
+    remediation: List[str] = []
+
+    if any(path in paths for path in ("/robots.txt", "/sitemap.xml")) or paths:
+        attack_path.append("Recon discovered high-signal paths from robots/sitemap/comments and text references.")
+
+    backup_source = _source_for(report, "sensitive_data_exposed", "backup") or _source_for(report, "credential_found")
+    if backup_source:
+        attack_path.append(f"Backup/artifact exposure discovered at {backup_source}.")
+        proof.append(f"Credential-like data was exposed via {backup_source}.")
+        remediation.append("Remove public backup/artifact files and rotate any exposed credentials.")
+
+    debug_source = _source_for(report, "sensitive_data_exposed", "debug")
+    if debug_source:
+        attack_path.append(f"Debug/config exposure discovered at {debug_source}.")
+        proof.append(f"Secret/token-like keys were exposed via {debug_source}.")
+        remediation.append("Disable public debug/config endpoints and block them at the edge.")
+
+    internal_source = _source_for(report, "sensitive_data_exposed", "internal")
+    if internal_source:
+        proof.append(f"Internal-looking API endpoint was publicly reachable at {internal_source}.")
+        remediation.append("Require authentication for internal API paths and remove them from public routing.")
+
+    cve_source = _source_for(report, "cve_exploited")
+    if cve_source:
+        attack_path.append(f"Controlled CVE validation succeeded at {cve_source}.")
+        proof.append("Simulated CVE-2021-41773 proof returned fake passwd-like data.")
+        remediation.append("Patch or remove vulnerable legacy services; add regression tests for traversal-style payloads.")
+
+    admin_source = _source_for(report, "sensitive_path_exposed", "admin")
+    if admin_source:
+        proof.append(f"Admin surface was discovered at {admin_source}.")
+        remediation.append("Restrict administrative surfaces with strong authentication and network/identity policy.")
+
+    if _has_objective(report, "access_hypothesis"):
+        not_proven.append("Credential reuse against the admin surface was identified as plausible but not validated by a real auth module.")
+    if not summary.get("access"):
+        not_proven.append("No real authenticated shell/session access was proven.")
+    if cve_source:
+        not_proven.append("The CVE proof is intentionally simulated lab data, not a real host file disclosure.")
+
+    if not remediation:
+        remediation.append("No specific remediation generated because no high-confidence issue was proven.")
+
+    if summary.get("cves_exploited"):
+        outcome = "Exploitable issue proven in controlled lab."
+    elif summary.get("credentials") or summary.get("web_findings"):
+        outcome = "Security risk confirmed; exploitation proof pending or not applicable."
+    else:
+        outcome = "No strong issue confirmed within the configured action budget."
+
+    return {
+        "outcome": outcome,
+        "attack_path": attack_path,
+        "proof": proof,
+        "not_proven": not_proven,
+        "stop_reason": stop_reason,
+        "remediation": remediation,
+    }
+
 def run_auto_loop(
     report: Dict[str, Any],
     target: str,
@@ -248,6 +327,7 @@ def run_auto_loop(
         "stop_reason": state.stop_reason,
         "steps": state.steps,
         "summary": _summary(state.report),
+        "narrative": build_auto_narrative(state.report, state.stop_reason),
     }
     if use_brain_summary:
         context = build_brain_context(state.report, share_secrets=False)

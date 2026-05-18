@@ -200,8 +200,11 @@ def print_compact_result(report: Dict[str, Any], report_path: str) -> None:
 def print_auto_conclusion(report: Dict[str, Any]) -> None:
     summary = report.get("summary", {})
     auto = report.get("auto") or {}
+    narrative = auto.get("narrative") or {}
     print("\n== Conclusion ==")
-    if summary.get("cves_exploited", 0):
+    if narrative.get("outcome"):
+        print(f"Outcome: {narrative['outcome']}")
+    elif summary.get("cves_exploited", 0):
         print("Outcome: exploitable issue proven in controlled lab.")
     elif summary.get("credentials_found", 0) or summary.get("web_findings", 0):
         print("Outcome: security risk confirmed; exploitation proof pending or not applicable.")
@@ -215,8 +218,11 @@ def print_auto_conclusion(report: Dict[str, Any]) -> None:
         f"cves_exploited={summary.get('cves_exploited', 0)} "
         f"access={summary.get('access_proven', 0)}"
     )
-    if auto:
-        print(f"Stop reason: {auto.get('stop_reason')}")
+    if narrative.get("attack_path"):
+        print("Attack path:")
+        for item in narrative["attack_path"][:8]:
+            print(f"- {item}")
+    elif auto:
         steps = auto.get("steps") or []
         if steps:
             print("Path:")
@@ -224,6 +230,23 @@ def print_auto_conclusion(report: Dict[str, Any]) -> None:
                 added = step.get("added")
                 suffix = f" added={added}" if added is not None else ""
                 print(f"- {step.get('action')}: {step.get('status')}{suffix}")
+
+    if narrative.get("proof"):
+        print("Proof:")
+        for item in narrative["proof"][:8]:
+            print(f"- {item}")
+
+    if narrative.get("not_proven"):
+        print("Not proven:")
+        for item in narrative["not_proven"][:8]:
+            print(f"- {item}")
+
+    print(f"Stop reason: {narrative.get('stop_reason') or auto.get('stop_reason')}")
+
+    if narrative.get("remediation"):
+        print("Remediation:")
+        for item in narrative["remediation"][:8]:
+            print(f"- {item}")
 
 
 def format_ports(open_ports: List[int]) -> str:

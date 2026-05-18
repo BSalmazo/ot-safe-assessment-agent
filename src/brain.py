@@ -65,7 +65,7 @@ def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> 
     pages = http.get("pages") or []
     first_page = pages[0] if pages else {}
 
-    return {
+    context = {
         "target": runtime.get("target"),
         "base_url": runtime.get("base_url"),
         "ping_ok": runtime.get("ping_ok"),
@@ -82,6 +82,9 @@ def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> 
         "failed_observations": compact(failed, 12),
         "available_safe_modules": SAFE_MODULES,
     }
+    if report.get("auto"):
+        context["auto"] = report["auto"]
+    return context
 
 
 def _analysis_schema() -> Dict[str, Any]:
