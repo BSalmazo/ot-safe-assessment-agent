@@ -123,6 +123,16 @@ O `nuclei` não roda por padrão porque pode demorar bastante. Para ativar manua
 ./agent.py https://www.exemplo-autorizado.com --nuclei
 ```
 
+Para pesquisar CVEs e referências de exploração a partir dos fingerprints encontrados, use:
+```bash
+./agent.py https://www.exemplo-autorizado.com --research
+```
+
+Esse modo consulta fontes online como NVD e, se instalado, usa `searchsploit` localmente. Use junto com o Brain para priorização:
+```bash
+./agent.py https://www.exemplo-autorizado.com --brain --research
+```
+
 Em domínios públicos, o agente prioriza assessment web e não executa objetivos orientados a CTF/flags por padrão. Para forçar esse modo em um hostname público controlado:
 ```bash
 ./agent.py https://ctf.example.com --ctf

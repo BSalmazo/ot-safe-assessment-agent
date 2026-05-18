@@ -14,6 +14,8 @@ SAFE_MODULES = [
     "dns_baseline",
     "service_fingerprint",
     "credential_artifact_review",
+    "cve_research",
+    "exploit_reference_review",
     "ssh_credential_validation",
     "ctf_objective_checks",
 ]
@@ -53,6 +55,8 @@ def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> 
                     "evidence": _redact_evidence(item, share_secrets),
                     "reason": _clean_text(item.get("reason"), 220),
                     "flag_scope": item.get("flag_scope"),
+                    "cve": item.get("cve"),
+                    "cvss_score": item.get("cvss_score"),
                 }
             )
         return compacted

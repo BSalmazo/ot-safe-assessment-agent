@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 from agent import run  # noqa: E402
 from brain import analyze_with_openai, build_brain_context  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
+from cve_research import run_cve_research  # noqa: E402
 from knowledge import knowledge_summary, learned_flag_paths, remember_preflight, remember_run  # noqa: E402
 from nmap_scan import service_fingerprint  # noqa: E402
 from recon import run_http_recon  # noqa: E402
@@ -66,6 +67,11 @@ WEB_FINDING_TYPES = {
     "technology_fingerprint",
     "vulnerability_signal",
     "sensitive_data_exposed",
+}
+
+RESEARCH_FINDING_TYPES = {
+    "cve_candidate",
+    "exploit_reference",
 }
 
 
@@ -293,6 +299,12 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
             "vulnerability_signals": len(
                 [x for x in objectives if x.get("objective_type") == "vulnerability_signal" and x.get("success") is True]
             ),
+            "cve_candidates": len(
+                [x for x in objectives if x.get("objective_type") == "cve_candidate" and x.get("success") is True]
+            ),
+            "exploit_references": len(
+                [x for x in objectives if x.get("objective_type") == "exploit_reference" and x.get("success") is True]
+            ),
             "objectives_successful": len([x for x in objectives if x.get("success") is True]),
         }
     )
@@ -310,7 +322,7 @@ def dedupe_report_objectives(report: Dict[str, Any]) -> None:
     deduped: List[Dict[str, Any]] = []
     seen = set()
     for objective in report.get("objectives", []):
-        if objective.get("objective_type") in WEB_FINDING_TYPES:
+        if objective.get("objective_type") in WEB_FINDING_TYPES | RESEARCH_FINDING_TYPES:
             key = (
                 objective.get("objective_type"),
                 canonical_objective_source(objective),
@@ -370,7 +382,7 @@ def dedupe_objectives(objectives: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     deduped = []
     seen = set()
     for objective in objectives:
-        if objective.get("objective_type") in WEB_FINDING_TYPES:
+        if objective.get("objective_type") in WEB_FINDING_TYPES | RESEARCH_FINDING_TYPES:
             key = (
                 objective.get("objective_type"),
                 canonical_objective_source(objective),
@@ -464,7 +476,8 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         f"credentials={summary.get('credentials_found', 0)} "
         f"access={summary.get('access_proven', 0)} "
         f"web_findings={summary.get('web_findings', 0)} "
-        f"vuln_signals={summary.get('vulnerability_signals', 0)}"
+        f"vuln_signals={summary.get('vulnerability_signals', 0)} "
+        f"cves={summary.get('cve_candidates', 0)}"
     )
 
     if captured_flags:
@@ -495,6 +508,17 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         print("\nCredentials:")
         for credential in credentials:
             print(f"- {credential.get('evidence')} from {credential.get('source')}")
+    cve_candidates = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") in {"cve_candidate", "exploit_reference"} and objective.get("evidence")
+    ]
+    if cve_candidates:
+        print("\nCVE / exploit research:")
+        for item in cve_candidates[:8]:
+            severity = str(item.get("severity") or "info").upper()
+            reason = f" - {item.get('reason')}" if item.get("reason") else ""
+            print(f"- [{severity}] {item.get('evidence')} ({item.get('source')}){reason}")
     if access:
         print("\nAccess proof:")
         for item in access:
@@ -613,6 +637,7 @@ def main() -> int:
     parser.add_argument("--brain", action="store_true", help="Use OpenAI as a reasoning layer after local collection")
     parser.add_argument("--brain-model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), help="OpenAI model for --brain")
     parser.add_argument("--nuclei", action="store_true", help="Run nuclei templates during web assessment. Disabled by default because it can be slow.")
+    parser.add_argument("--research", action="store_true", help="Research CVE/exploit candidates from discovered fingerprints using online/local sources")
     parser.add_argument("--ctf", action="store_true", help="Enable flag-oriented CTF objectives for public hostnames")
     parser.add_argument(
         "--brain-share-secrets",
@@ -791,6 +816,12 @@ def main() -> int:
         report.setdefault("objectives", []).extend(web_findings)
         dedupe_report_objectives(report)
         save_report(report_path, report)
+    if args.research:
+        research_findings = run_cve_research(report)
+        if research_findings:
+            report.setdefault("objectives", []).extend(research_findings)
+            dedupe_report_objectives(report)
+            save_report(report_path, report)
     summary = report.get("summary", {})
     print_step(
         4,
