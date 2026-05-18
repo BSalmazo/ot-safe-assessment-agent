@@ -293,8 +293,29 @@ install_pipx_tools() {
 normalize_tool_aliases() {
   ensure_local_bin
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+
   if ! command -v netexec >/dev/null 2>&1 && command -v nxc >/dev/null 2>&1; then
     ln -sf "$(command -v nxc)" "$LOCAL_BIN/netexec"
+  fi
+
+  if ! command -v jwt_tool >/dev/null 2>&1; then
+    if command -v jwt_tool.py >/dev/null 2>&1; then
+      ln -sf "$(command -v jwt_tool.py)" "$LOCAL_BIN/jwt_tool"
+    else
+      local jwt_candidate
+      jwt_candidate="$(find "$HOME/.local" -type f \( -name 'jwt_tool.py' -o -name 'jwt_tool' \) 2>/dev/null | head -n 1)"
+      if [ -n "$jwt_candidate" ]; then
+        cat > "$LOCAL_BIN/jwt_tool" <<EOF_JWT
+#!/usr/bin/env bash
+python3 "$jwt_candidate" "\$@"
+EOF_JWT
+        chmod +x "$LOCAL_BIN/jwt_tool"
+      fi
+    fi
+  fi
+
+  if ! command -v john >/dev/null 2>&1 && [ -x /usr/sbin/john ]; then
+    ln -sf /usr/sbin/john "$LOCAL_BIN/john"
   fi
 }
 
@@ -323,30 +344,43 @@ ensure_reference_repos() {
 install_ot_tool_wrappers() {
   ensure_local_bin
   local refs_dir="$HOME/.local/share/ot-agent-references"
-  local ics_tools="$refs_dir/ICS-Pentesting-Tools"
+  local search_roots=(
+    "$refs_dir/ICS-Pentesting-Tools"
+    "$refs_dir/ICS-Security-Tools"
+  )
+  local plcscan=""
+  local root
 
-  if [ -d "$ics_tools" ]; then
-    local plcscan
-    plcscan="$(find "$ics_tools" -type f -iname '*plcscan*' | head -n 1)"
-    if [ -n "$plcscan" ]; then
-      cat > "$LOCAL_BIN/plcscan" <<EOF_PLCSCAN
+  for root in "${search_roots[@]}"; do
+    if [ -d "$root" ]; then
+      plcscan="$(find "$root" -type f \( -iname 'plcscan.py' -o -iname '*plcscan*' \) 2>/dev/null | head -n 1)"
+      if [ -n "$plcscan" ]; then
+        break
+      fi
+    fi
+  done
+
+  if [ -n "$plcscan" ]; then
+    cat > "$LOCAL_BIN/plcscan" <<EOF_PLCSCAN
 #!/usr/bin/env bash
-python3 "$plcscan" "\$@"
+if command -v python2 >/dev/null 2>&1; then
+  exec python2 "$plcscan" "\$@"
+fi
+exec python3 "$plcscan" "\$@"
 EOF_PLCSCAN
-      chmod +x "$LOCAL_BIN/plcscan"
-    fi
+    chmod +x "$LOCAL_BIN/plcscan"
 
-    local s7scan
-    s7scan="$(find "$ics_tools" -type f \( -iname '*s7scan*' -o -iname '*s7*scan*.py' \) | head -n 1)"
-    if [ -n "$s7scan" ]; then
-      cat > "$LOCAL_BIN/s7scan" <<EOF_S7SCAN
+    cat > "$LOCAL_BIN/s7scan" <<EOF_S7SCAN
 #!/usr/bin/env bash
-python3 "$s7scan" "\$@"
+if command -v python2 >/dev/null 2>&1; then
+  exec python2 "$plcscan" --ports 102 "\$@"
+fi
+exec python3 "$plcscan" --ports 102 "\$@"
 EOF_S7SCAN
-      chmod +x "$LOCAL_BIN/s7scan"
-    fi
+    chmod +x "$LOCAL_BIN/s7scan"
   fi
 }
+
 
 install_release_tools() {
   if ! command -v jq >/dev/null 2>&1 || ! command -v file >/dev/null 2>&1; then
@@ -537,6 +571,12 @@ print_tool_summary() {
   for tool in "${tools[@]}"; do
     if command -v "$tool" >/dev/null 2>&1; then
       printf '  [OK]   %s\n' "$tool"
+    elif [ "$tool" = "netexec" ] && command -v nxc >/dev/null 2>&1; then
+      printf '  [OK]   %s (nxc)\n' "$tool"
+    elif [ "$tool" = "jwt_tool" ] && command -v jwt_tool.py >/dev/null 2>&1; then
+      printf '  [OK]   %s (jwt_tool.py)\n' "$tool"
+    elif [ "$tool" = "john" ] && [ -x /usr/sbin/john ]; then
+      printf '  [OK]   %s (/usr/sbin/john)\n' "$tool"
     else
       printf '  [MISS] %s\n' "$tool"
     fi
