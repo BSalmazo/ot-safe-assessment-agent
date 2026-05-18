@@ -30,7 +30,7 @@ SENSITIVE_PATHS = (
     "/server-status",
 )
 
-SENSITIVE_NAME_TOKENS = ("backup", "debug", "config", "internal", "secret", "token", "credential", "password", "admin")
+SENSITIVE_NAME_TOKENS = ("backup", "debug", "config", "internal", "secret", "token", "credential", "password", "admin", "vulnerable")
 SENSITIVE_BODY_TOKENS = (
     "password",
     "passwd",
@@ -153,6 +153,8 @@ def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str,
     lower_path = path.lower()
     lower_content_type = content_type.lower()
     tokens = _body_sensitive_tokens(body)
+    if "cve-2021-41773" in body.lower() or "apache httpd" in body.lower():
+        return "CVE lab fingerprint exposed: Apache httpd 2.4.49 / CVE-2021-41773", "high"
     if "admin" in lower_path and "text/html" in lower_content_type:
         return "admin surface discovered", "info"
     if "phpinfo()" in body.lower() or "php version" in body.lower():

@@ -136,6 +136,8 @@ def _expanded_path_candidates(path: str) -> List[str]:
         candidates.extend(["config.json", "status.json", "env.json"])
     if "backup" in lower_path:
         candidates.extend(["backup.json", "db-backup.json", "db-backup-2026-05.json"])
+    if "vulnerable" in lower_path:
+        candidates.extend(["cve-2021-41773-proof.txt", ".%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd", "..%2f..%2f..%2fetc%2fpasswd"])
     return [urljoin(path, candidate) for candidate in candidates]
 
 

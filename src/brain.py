@@ -201,3 +201,41 @@ def analyze_with_openai(
             "model": selected_model,
             "error": f"{type(exc).__name__}: {exc}",
         }
+
+
+def chat_with_openai(
+    context: Dict[str, Any],
+    question: str,
+    model: str | None = None,
+    timeout: float = 45.0,
+) -> str:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        return "OPENAI_API_KEY is not set."
+
+    try:
+        from openai import OpenAI
+    except ImportError:
+        return "openai package is not installed."
+
+    selected_model = model or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
+    client = OpenAI(api_key=api_key, timeout=timeout)
+    prompt = (
+        "You are the interactive brain for an authorized security assessment agent. "
+        "Answer based on the assessment JSON only unless the user asks for a general explanation. "
+        "Be concise, practical, and avoid destructive instructions. "
+        f"\n\nAssessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
+        f"\n\nUser question:\n{question}"
+    )
+    try:
+        response = client.responses.create(
+            model=selected_model,
+            input=[
+                {"role": "system", "content": "You help an operator interpret authorized assessment results."},
+                {"role": "user", "content": prompt},
+            ],
+            max_output_tokens=900,
+        )
+        return response.output_text.strip()
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"

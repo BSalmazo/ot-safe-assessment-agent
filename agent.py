@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import builtins
 import ipaddress
 import json
 import os
@@ -41,7 +42,7 @@ ensure_runtime()
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agent import run  # noqa: E402
-from brain import analyze_with_openai, build_brain_context  # noqa: E402
+from brain import analyze_with_openai, build_brain_context, chat_with_openai  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
 from cve_research import run_cve_research  # noqa: E402
 from knowledge import knowledge_summary, learned_flag_paths, remember_preflight, remember_run  # noqa: E402
@@ -78,6 +79,7 @@ RESEARCH_FINDING_TYPES = {
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
 DEFAULT_FLAG_PATTERN = r"(HTB\{[^}]+\}|FLAG\{[^}]+\})"
 HTTP_PORTS = [80, 8080, 8000, 5000, 3000, 8443, 443]
+QUIET_MODE = False
 DEFAULT_ARTIFACT_PATHS = [
     "/data/0",
     "/data/1",
@@ -111,12 +113,16 @@ def normalize_target(raw_target: str, explicit_base_url: str | None) -> Dict[str
 
 
 def print_step(step: int, total: int, label: str, status: str, detail: str = "") -> None:
+    if QUIET_MODE:
+        if step == 1 and status not in {"OK", "complete"}:
+            builtins.print("Running assessment...", flush=True)
+        return
     suffix = f" - {detail}" if detail else ""
     print(f"[{step}/{total}] {label}: {status}{suffix}", flush=True)
 
 
 def print_brain_summary(analysis: Dict[str, Any]) -> None:
-    print("\n== Brain ==")
+    print("\n== Brain Conclusion ==")
     if not analysis.get("enabled"):
         print(f"Status: {analysis.get('status', 'skipped')}")
         if analysis.get("error"):
@@ -143,6 +149,20 @@ def print_brain_summary(analysis: Dict[str, Any]) -> None:
 
     if analysis.get("next_best_action"):
         print(f"\nNext best action: {analysis['next_best_action']}")
+
+
+def print_compact_result(report: Dict[str, Any], report_path: str) -> None:
+    summary = report.get("summary", {})
+    print("\n== Result ==")
+    print(f"Report: {report_path}")
+    print(
+        "Evidence: "
+        f"credentials={summary.get('credentials_found', 0)} "
+        f"web_findings={summary.get('web_findings', 0)} "
+        f"cves={summary.get('cve_candidates', 0)} "
+        f"cves_exploited={summary.get('cves_exploited', 0)} "
+        f"access={summary.get('access_proven', 0)}"
+    )
 
 
 def format_ports(open_ports: List[int]) -> str:
@@ -304,6 +324,9 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
             ),
             "exploit_references": len(
                 [x for x in objectives if x.get("objective_type") == "exploit_reference" and x.get("success") is True]
+            ),
+            "cves_exploited": len(
+                [x for x in objectives if x.get("objective_type") == "cve_exploited" and x.get("success") is True]
             ),
             "objectives_successful": len([x for x in objectives if x.get("success") is True]),
         }
@@ -477,7 +500,8 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         f"access={summary.get('access_proven', 0)} "
         f"web_findings={summary.get('web_findings', 0)} "
         f"vuln_signals={summary.get('vulnerability_signals', 0)} "
-        f"cves={summary.get('cve_candidates', 0)}"
+        f"cves={summary.get('cve_candidates', 0)} "
+        f"cves_exploited={summary.get('cves_exploited', 0)}"
     )
 
     if captured_flags:
@@ -519,6 +543,15 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
             severity = str(item.get("severity") or "info").upper()
             reason = f" - {item.get('reason')}" if item.get("reason") else ""
             print(f"- [{severity}] {item.get('evidence')} ({item.get('source')}){reason}")
+    cve_exploits = [
+        objective
+        for objective in successful
+        if objective.get("objective_type") == "cve_exploited" and objective.get("evidence")
+    ]
+    if cve_exploits:
+        print("\nCVE validation:")
+        for item in cve_exploits[:5]:
+            print(f"- [OK] {item.get('cve')}: {item.get('evidence')} ({item.get('source')})")
     if access:
         print("\nAccess proof:")
         for item in access:
@@ -627,6 +660,7 @@ def print_plan(plan: List[Dict[str, Any]], verbose: bool) -> None:
 
 
 def main() -> int:
+    global QUIET_MODE
     parser = argparse.ArgumentParser(description="Controlled vulnerability/objective agent")
     parser.add_argument("target", help="Target IP, hostname, or URL, for example 10.129.58.3 or https://example.com")
     parser.add_argument("--base-url", help="Base URL. Defaults to http://<target>")
@@ -639,12 +673,15 @@ def main() -> int:
     parser.add_argument("--nuclei", action="store_true", help="Run nuclei templates during web assessment. Disabled by default because it can be slow.")
     parser.add_argument("--research", action="store_true", help="Research CVE/exploit candidates from discovered fingerprints using online/local sources")
     parser.add_argument("--ctf", action="store_true", help="Enable flag-oriented CTF objectives for public hostnames")
+    parser.add_argument("--quiet", action="store_true", help="Hide detailed logs and print only the final conclusion")
+    parser.add_argument("--chat", action="store_true", help="Start an interactive chat with the Brain after the assessment")
     parser.add_argument(
         "--brain-share-secrets",
         action="store_true",
         help="Allow the brain context to include discovered credentials/flags instead of redacting them",
     )
     args = parser.parse_args()
+    QUIET_MODE = args.quiet
     total_steps = 6 if args.brain else 5
 
     normalized = normalize_target(args.target, args.base_url)
@@ -656,8 +693,9 @@ def main() -> int:
     target_state = load_state(display_target)
     target_state["ctf_mode"] = run_ctf_checks
 
-    print("== Agent ==", flush=True)
-    print(f"Destination: {display_target}", flush=True)
+    if not args.quiet:
+        print("== Agent ==", flush=True)
+        print(f"Destination: {display_target}", flush=True)
 
     open_ports: List[int] = []
     ping_ok = False
@@ -730,10 +768,12 @@ def main() -> int:
     services = target_state.get("services", {})
     initial_plan = serialize_plan(planned_tactics(target_state))
     if not args.skip_preflight:
-        print_target_status(display_target, ping_ok, open_ports, base_url, services, args.verbose, run_ctf_checks)
+        if not args.quiet:
+            print_target_status(display_target, ping_ok, open_ports, base_url, services, args.verbose, run_ctf_checks)
         if not args.no_learn:
             remember_preflight(display_target, ping_ok, open_ports)
-    print_plan(initial_plan, args.verbose)
+    if not args.quiet:
+        print_plan(initial_plan, args.verbose)
 
     base_urls = candidate_base_urls(target_host, base_url, open_ports)
     print_step(3, total_steps, "HTTP recon", "running", ", ".join(base_urls[:3]))
@@ -753,7 +793,8 @@ def main() -> int:
         "OK" if http_context.get("pages") or http_context.get("discovered_paths") else "miss",
         f"pages={len(http_context.get('pages', []))} paths={len(http_context.get('discovered_paths', []))}",
     )
-    print_http_context(http_context, args.verbose)
+    if not args.quiet:
+        print_http_context(http_context, args.verbose)
 
     extra_paths = [*learned_flag_paths(), *http_context.get("discovered_paths", [])]
     artifact_paths = []
@@ -761,7 +802,20 @@ def main() -> int:
         lower_path = path.lower()
         looks_artifact = any(
             token in lower_path
-            for token in ("data", "capture", "download", "backup", "pcap", "log", "debug", "config", "internal", "status", "api/")
+            for token in (
+                "data",
+                "capture",
+                "download",
+                "backup",
+                "pcap",
+                "log",
+                "debug",
+                "config",
+                "internal",
+                "status",
+                "api/",
+                "vulnerable",
+            )
         )
         if looks_artifact and path not in artifact_paths:
             artifact_paths.append(path)
@@ -884,10 +938,27 @@ def main() -> int:
         remember_run(display_target, report)
     else:
         print_step(total_steps, total_steps, "Learning", "skipped")
-    print_summary(report, report_path, args.verbose)
+    if args.quiet:
+        print_compact_result(report, report_path)
+    else:
+        print_summary(report, report_path, args.verbose)
     if args.brain:
         print_brain_summary(report.get("brain_analysis") or {})
-    if not args.no_learn:
+    if args.chat:
+        brain_context = report.get("brain_context") or build_brain_context(report, share_secrets=args.brain_share_secrets)
+        print("\n== Chat ==")
+        print("Type 'exit' to finish.")
+        while True:
+            try:
+                question = input("> ").strip()
+            except EOFError:
+                break
+            if question.lower() in {"exit", "quit", "sair"}:
+                break
+            if not question:
+                continue
+            print(chat_with_openai(brain_context, question, model=args.brain_model))
+    if not args.no_learn and not args.quiet:
         print_learning_summary()
     return 0
 
