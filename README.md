@@ -133,6 +133,21 @@ Esse modo consulta fontes online como NVD e, se instalado, usa `searchsploit` lo
 ./agent.py https://www.exemplo-autorizado.com --brain --research
 ```
 
+Para deixar o agente seguir ações sozinho até encontrar prova forte, esgotar caminhos úteis ou bater no limite configurado:
+```bash
+./agent.py https://www.exemplo-autorizado.com --auto
+```
+
+O modo auto usa saída compacta, Brain e research por padrão. Para limitar o número de ações:
+```bash
+./agent.py https://www.exemplo-autorizado.com --auto --max-steps 8
+```
+
+Para conversar com o Brain depois da conclusão:
+```bash
+./agent.py https://www.exemplo-autorizado.com --auto --chat
+```
+
 Em domínios públicos, o agente prioriza assessment web e não executa objetivos orientados a CTF/flags por padrão. Para forçar esse modo em um hostname público controlado:
 ```bash
 ./agent.py https://ctf.example.com --ctf

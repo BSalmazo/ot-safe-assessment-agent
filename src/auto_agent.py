@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List
+from urllib.parse import urljoin, urlparse
+from urllib.request import Request, urlopen
+
+from brain import analyze_with_openai, build_brain_context
+from cve_research import run_cve_research
+from recon import run_http_recon
+from web_assessment import run_web_assessment
+
+
+@dataclass
+class AutoState:
+    target: str
+    base_urls: List[str]
+    report: Dict[str, Any]
+    include_nuclei: bool = False
+    max_steps: int = 8
+    steps: List[Dict[str, Any]] = field(default_factory=list)
+    completed_actions: set[str] = field(default_factory=set)
+    stop_reason: str = "max_steps_reached"
+
+
+def _fetch_url(url: str, timeout: int = 6) -> Dict[str, Any]:
+    try:
+        request = Request(url, headers={"User-Agent": "controlled-assessment-agent/auto"})
+        with urlopen(request, timeout=timeout) as response:
+            body = response.read(120000).decode("utf-8", errors="replace")
+            return {"ok": True, "status": response.status, "url": response.geturl(), "body_prefix": body[:1000]}
+    except Exception as exc:
+        return {"ok": False, "url": url, "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def _objective(
+    objective_type: str,
+    source: str,
+    evidence: str,
+    severity: str = "info",
+    reason: str | None = None,
+    extra: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    item = {
+        "asset_id": "auto-agent",
+        "objective_type": objective_type,
+        "success": True,
+        "source": source,
+        "evidence": evidence,
+        "severity": severity,
+        "reason": reason,
+    }
+    if extra:
+        item.update(extra)
+    return item
+
+
+def _summary(report: Dict[str, Any]) -> Dict[str, int]:
+    objectives = report.get("objectives", [])
+    return {
+        "credentials": len([x for x in objectives if x.get("objective_type") == "credential_found" and x.get("success")]),
+        "web_findings": len(
+            [
+                x
+                for x in objectives
+                if x.get("objective_type")
+                in {"sensitive_data_exposed", "sensitive_path_exposed", "security_header_missing", "technology_disclosure", "technology_fingerprint"}
+                and x.get("success")
+            ]
+        ),
+        "cves": len([x for x in objectives if x.get("objective_type") == "cve_candidate" and x.get("success")]),
+        "cves_exploited": len([x for x in objectives if x.get("objective_type") == "cve_exploited" and x.get("success")]),
+        "access": len([x for x in objectives if x.get("objective_type") == "access_proven" and x.get("success")]),
+    }
+
+
+def _append_unique(report: Dict[str, Any], items: List[Dict[str, Any]]) -> int:
+    objectives = report.setdefault("objectives", [])
+    seen = {(x.get("objective_type"), x.get("source"), x.get("evidence")) for x in objectives}
+    added = 0
+    for item in items:
+        key = (item.get("objective_type"), item.get("source"), item.get("evidence"))
+        if key in seen:
+            continue
+        objectives.append(item)
+        seen.add(key)
+        added += 1
+    report.setdefault("summary", {}).update(_summary(report))
+    return added
+
+
+def _discovered_paths(report: Dict[str, Any]) -> List[str]:
+    runtime = report.get("runtime_context") or {}
+    http = runtime.get("http") or {}
+    return list(http.get("discovered_paths") or [])
+
+
+def _has_path(report: Dict[str, Any], token: str) -> bool:
+    return any(token in path.lower() for path in _discovered_paths(report))
+
+
+def _has_objective(report: Dict[str, Any], objective_type: str) -> bool:
+    return any(item.get("objective_type") == objective_type and item.get("success") for item in report.get("objectives", []))
+
+
+def choose_next_action(state: AutoState) -> Dict[str, Any]:
+    report = state.report
+    paths = _discovered_paths(report)
+
+    if "http_recon" not in state.completed_actions:
+        return {"action": "http_recon", "reason": "Map links, robots, sitemap, comments, and path references."}
+    if "web_exposure_checks" not in state.completed_actions:
+        return {"action": "web_exposure_checks", "reason": "Classify exposed paths discovered during recon."}
+    if "cve_research" not in state.completed_actions:
+        return {"action": "cve_research", "reason": "Research CVEs from service and web fingerprints."}
+    if _has_path(report, "/vulnerable") and not _has_objective(report, "cve_exploited") and "validate_simulated_cve" not in state.completed_actions:
+        return {"action": "validate_simulated_cve", "reason": "A CVE lab surface was discovered and can be safely validated."}
+    if _has_objective(report, "credential_found") and "credential_artifact_review" not in state.completed_actions:
+        return {"action": "credential_artifact_review", "reason": "Credentials were found; assess impact and possible reuse surfaces."}
+    if paths and "targeted_fetch" not in state.completed_actions:
+        interesting = [p for p in paths if any(t in p.lower() for t in ("backup", "debug", "internal", "admin", "vulnerable"))]
+        return {"action": "targeted_fetch", "paths": interesting[:8], "reason": "Fetch high-signal paths to collect proof snippets."}
+    return {"action": "summarize_and_stop", "reason": "No additional safe high-value action remains."}
+
+
+def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
+    name = action.get("action")
+    before = _summary(state.report)
+    result: Dict[str, Any] = {"action": name, "reason": action.get("reason"), "status": "ok", "added": 0}
+
+    if name == "http_recon":
+        http = run_http_recon(state.base_urls)
+        state.report.setdefault("runtime_context", {})["http"] = http
+        result["pages"] = len(http.get("pages") or [])
+        result["paths"] = len(http.get("discovered_paths") or [])
+
+    elif name == "web_exposure_checks":
+        findings = run_web_assessment(state.base_urls, state.target, include_nuclei=state.include_nuclei, extra_paths=_discovered_paths(state.report))
+        result["added"] = _append_unique(state.report, findings)
+
+    elif name == "cve_research":
+        findings = run_cve_research(state.report)
+        result["added"] = _append_unique(state.report, findings)
+
+    elif name == "validate_simulated_cve":
+        checks = []
+        for base_url in state.base_urls:
+            checks.append(urljoin(base_url.rstrip("/") + "/", "vulnerable/cve-2021-41773-proof.txt"))
+            checks.append(urljoin(base_url.rstrip("/") + "/", "vulnerable/.%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd"))
+        proof_items = []
+        for url in checks:
+            fetched = _fetch_url(url)
+            if fetched.get("ok") and "SIMULATED CVE-2021-41773 PROOF" in fetched.get("body_prefix", ""):
+                proof_items.append(
+                    _objective(
+                        "cve_exploited",
+                        url,
+                        "simulated_cve_2021_41773_path_traversal_proof",
+                        severity="high",
+                        reason="Controlled lab proof returned fake passwd-like data.",
+                        extra={"cve": "CVE-2021-41773"},
+                    )
+                )
+                break
+        result["added"] = _append_unique(state.report, proof_items)
+        if not proof_items:
+            result["status"] = "miss"
+
+    elif name == "credential_artifact_review":
+        credentials = [x for x in state.report.get("objectives", []) if x.get("objective_type") == "credential_found" and x.get("success")]
+        admin_paths = [p for p in _discovered_paths(state.report) if "admin" in p.lower()]
+        items = []
+        if credentials and admin_paths:
+            items.append(
+                _objective(
+                    "access_hypothesis",
+                    admin_paths[0],
+                    "exposed_credentials_correlate_with_admin_surface",
+                    severity="high",
+                    reason="Credentials and an admin surface were both discovered; validation requires an auth-capable module or safe form probe.",
+                )
+            )
+        result["added"] = _append_unique(state.report, items)
+        if not items:
+            result["status"] = "miss"
+
+    elif name == "targeted_fetch":
+        items = []
+        for path in action.get("paths", [])[:8]:
+            url = urljoin(state.base_urls[0].rstrip("/") + "/", path.lstrip("/"))
+            fetched = _fetch_url(url)
+            if fetched.get("ok"):
+                items.append(
+                    _objective(
+                        "path_evidence_collected",
+                        url,
+                        f"HTTP {fetched.get('status')} {path}",
+                        severity="info",
+                        reason=(fetched.get("body_prefix") or "")[:180],
+                    )
+                )
+        result["added"] = _append_unique(state.report, items)
+
+    elif name == "summarize_and_stop":
+        result["status"] = "stop"
+        state.stop_reason = action.get("reason") or "no_more_actions"
+
+    else:
+        result["status"] = "blocked"
+        result["reason"] = f"Unknown action: {name}"
+        state.stop_reason = result["reason"]
+
+    state.completed_actions.add(str(name))
+    result["before"] = before
+    result["after"] = _summary(state.report)
+    state.steps.append(result)
+    return result
+
+
+def run_auto_loop(
+    report: Dict[str, Any],
+    target: str,
+    base_urls: List[str],
+    include_nuclei: bool = False,
+    max_steps: int = 8,
+    brain_model: str | None = None,
+    use_brain_summary: bool = True,
+) -> Dict[str, Any]:
+    state = AutoState(target=target, base_urls=base_urls, report=report, include_nuclei=include_nuclei, max_steps=max_steps)
+    for _ in range(max_steps):
+        action = choose_next_action(state)
+        result = _run_action(state, action)
+        if result.get("status") in {"stop", "blocked"}:
+            break
+        if (
+            state.report.get("summary", {}).get("cves_exploited", 0) > 0
+            and _has_objective(state.report, "credential_found")
+            and "web_exposure_checks" in state.completed_actions
+            and "credential_artifact_review" in state.completed_actions
+        ):
+            state.stop_reason = "strong_proof_collected"
+            break
+    else:
+        state.stop_reason = "max_steps_reached"
+
+    state.report["auto"] = {
+        "enabled": True,
+        "stop_reason": state.stop_reason,
+        "steps": state.steps,
+        "summary": _summary(state.report),
+    }
+    if use_brain_summary:
+        context = build_brain_context(state.report, share_secrets=False)
+        context["auto"] = state.report["auto"]
+        state.report["brain_analysis"] = analyze_with_openai(context, model=brain_model)
+        state.report["brain_context"] = context
+    return state.report

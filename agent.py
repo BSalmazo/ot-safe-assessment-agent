@@ -42,6 +42,7 @@ ensure_runtime()
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agent import run  # noqa: E402
+from auto_agent import run_auto_loop  # noqa: E402
 from brain import analyze_with_openai, build_brain_context, chat_with_openai  # noqa: E402
 from connectivity import choose_base_url, run_preflight  # noqa: E402
 from cve_research import run_cve_research  # noqa: E402
@@ -163,6 +164,38 @@ def print_compact_result(report: Dict[str, Any], report_path: str) -> None:
         f"cves_exploited={summary.get('cves_exploited', 0)} "
         f"access={summary.get('access_proven', 0)}"
     )
+    auto = report.get("auto") or {}
+    if auto:
+        print(f"Auto: {auto.get('stop_reason')} steps={len(auto.get('steps') or [])}")
+
+
+def print_auto_conclusion(report: Dict[str, Any]) -> None:
+    summary = report.get("summary", {})
+    auto = report.get("auto") or {}
+    print("\n== Conclusion ==")
+    if summary.get("cves_exploited", 0):
+        print("Outcome: exploitable issue proven in controlled lab.")
+    elif summary.get("credentials_found", 0) or summary.get("web_findings", 0):
+        print("Outcome: security risk confirmed; exploitation proof pending or not applicable.")
+    else:
+        print("Outcome: no strong issue confirmed within the configured action budget.")
+    print(
+        "Proof: "
+        f"credentials={summary.get('credentials_found', 0)} "
+        f"web_findings={summary.get('web_findings', 0)} "
+        f"cves={summary.get('cve_candidates', 0)} "
+        f"cves_exploited={summary.get('cves_exploited', 0)} "
+        f"access={summary.get('access_proven', 0)}"
+    )
+    if auto:
+        print(f"Stop reason: {auto.get('stop_reason')}")
+        steps = auto.get("steps") or []
+        if steps:
+            print("Path:")
+            for step in steps[:8]:
+                added = step.get("added")
+                suffix = f" added={added}" if added is not None else ""
+                print(f"- {step.get('action')}: {step.get('status')}{suffix}")
 
 
 def format_ports(open_ports: List[int]) -> str:
@@ -675,12 +708,18 @@ def main() -> int:
     parser.add_argument("--ctf", action="store_true", help="Enable flag-oriented CTF objectives for public hostnames")
     parser.add_argument("--quiet", action="store_true", help="Hide detailed logs and print only the final conclusion")
     parser.add_argument("--chat", action="store_true", help="Start an interactive chat with the Brain after the assessment")
+    parser.add_argument("--auto", action="store_true", help="Run autonomous action loop until proof, exhaustion, or a blocker")
+    parser.add_argument("--max-steps", type=int, default=8, help="Maximum autonomous action steps for --auto")
     parser.add_argument(
         "--brain-share-secrets",
         action="store_true",
         help="Allow the brain context to include discovered credentials/flags instead of redacting them",
     )
     args = parser.parse_args()
+    if args.auto:
+        args.quiet = True
+        args.brain = True
+        args.research = True
     QUIET_MODE = args.quiet
     total_steps = 6 if args.brain else 5
 
@@ -900,13 +939,29 @@ def main() -> int:
         final_plan,
         state_path,
     )
-    if args.brain:
-        print_step(5, total_steps, "Brain", "analyzing", args.brain_model)
-        brain_context = build_brain_context(report, share_secrets=args.brain_share_secrets)
-        brain_analysis = analyze_with_openai(brain_context, model=args.brain_model)
-        report["brain_context"] = brain_context
-        report["brain_analysis"] = brain_analysis
+    if args.auto:
+        report = run_auto_loop(
+            report,
+            display_target,
+            base_urls,
+            include_nuclei=args.nuclei,
+            max_steps=args.max_steps,
+            brain_model=args.brain_model,
+            use_brain_summary=args.brain,
+        )
+        dedupe_report_objectives(report)
         save_report(report_path, report)
+    if args.brain:
+        if args.auto and report.get("brain_analysis"):
+            brain_context = report.get("brain_context") or build_brain_context(report, share_secrets=args.brain_share_secrets)
+            brain_analysis = report["brain_analysis"]
+        else:
+            print_step(5, total_steps, "Brain", "analyzing", args.brain_model)
+            brain_context = build_brain_context(report, share_secrets=args.brain_share_secrets)
+            brain_analysis = analyze_with_openai(brain_context, model=args.brain_model)
+            report["brain_context"] = brain_context
+            report["brain_analysis"] = brain_analysis
+            save_report(report_path, report)
         if brain_analysis.get("enabled"):
             add_tactic_event(
                 target_state,
@@ -926,13 +981,14 @@ def main() -> int:
         state_path = save_state(target_state)
         report["runtime_context"]["state_path"] = state_path
         save_report(report_path, report)
-        print_step(
-            5,
-            total_steps,
-            "Brain",
-            "complete" if brain_analysis.get("enabled") else "skipped",
-            brain_analysis.get("status") or brain_analysis.get("error", ""),
-        )
+        if not args.auto:
+            print_step(
+                5,
+                total_steps,
+                "Brain",
+                "complete" if brain_analysis.get("enabled") else "skipped",
+                brain_analysis.get("status") or brain_analysis.get("error", ""),
+            )
     if not args.no_learn:
         print_step(total_steps, total_steps, "Learning", "updating local memory")
         remember_run(display_target, report)
@@ -942,6 +998,8 @@ def main() -> int:
         print_compact_result(report, report_path)
     else:
         print_summary(report, report_path, args.verbose)
+    if args.auto:
+        print_auto_conclusion(report)
     if args.brain:
         print_brain_summary(report.get("brain_analysis") or {})
     if args.chat:
