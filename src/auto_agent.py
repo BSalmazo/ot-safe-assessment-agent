@@ -71,6 +71,8 @@ def _summary(report: Dict[str, Any]) -> Dict[str, int]:
         "cves": len([x for x in objectives if x.get("objective_type") == "cve_candidate" and x.get("success")]),
         "cves_exploited": len([x for x in objectives if x.get("objective_type") == "cve_exploited" and x.get("success")]),
         "access": len([x for x in objectives if x.get("objective_type") == "access_proven" and x.get("success")]),
+        "post_access": len([x for x in objectives if x.get("objective_type") == "post_access_enumeration" and x.get("success")]),
+        "privilege_signals": len([x for x in objectives if x.get("objective_type") == "privilege_escalation_signal" and x.get("success")]),
     }
 
 
@@ -103,6 +105,19 @@ def _has_objective(report: Dict[str, Any], objective_type: str) -> bool:
     return any(item.get("objective_type") == objective_type and item.get("success") for item in report.get("objectives", []))
 
 
+def _credential_usernames(report: Dict[str, Any]) -> List[str]:
+    usernames: List[str] = []
+    for item in report.get("objectives", []):
+        if item.get("objective_type") != "credential_found" or not item.get("success"):
+            continue
+        evidence = str(item.get("evidence") or "")
+        if ":" in evidence:
+            username = evidence.split(":", 1)[0].strip()
+            if username and username not in usernames:
+                usernames.append(username)
+    return usernames
+
+
 def choose_next_action(state: AutoState) -> Dict[str, Any]:
     report = state.report
     paths = _discovered_paths(report)
@@ -117,6 +132,10 @@ def choose_next_action(state: AutoState) -> Dict[str, Any]:
         return {"action": "validate_simulated_cve", "reason": "A CVE lab surface was discovered and can be safely validated."}
     if _has_objective(report, "credential_found") and "credential_artifact_review" not in state.completed_actions:
         return {"action": "credential_artifact_review", "reason": "Credentials were found; assess impact and possible reuse surfaces."}
+    if _has_objective(report, "credential_found") and not _has_objective(report, "access_proven") and "validate_admin_access" not in state.completed_actions:
+        return {"action": "validate_admin_access", "reason": "Validate exposed credentials against safe controlled access proof endpoints."}
+    if _has_objective(report, "access_proven") and "post_access_enum" not in state.completed_actions:
+        return {"action": "post_access_enum", "reason": "Access was proven; enumerate safe controlled post-access evidence."}
     if paths and "targeted_fetch" not in state.completed_actions:
         interesting = [p for p in paths if any(t in p.lower() for t in ("backup", "debug", "internal", "admin", "vulnerable"))]
         return {"action": "targeted_fetch", "paths": interesting[:8], "reason": "Fetch high-signal paths to collect proof snippets."}
@@ -180,6 +199,67 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
                     reason="Credentials and an admin surface were both discovered; validation requires an auth-capable module or safe form probe.",
                 )
             )
+        result["added"] = _append_unique(state.report, items)
+        if not items:
+            result["status"] = "miss"
+
+    elif name == "validate_admin_access":
+        usernames = _credential_usernames(state.report)
+        checks = []
+        for base_url in state.base_urls:
+            checks.append(urljoin(base_url.rstrip("/") + "/", "admin/session-proof.json"))
+        proof_items = []
+        for url in checks:
+            fetched = _fetch_url(url)
+            body = fetched.get("body_prefix", "")
+            if fetched.get("ok") and "controlled_admin_access" in body:
+                username = usernames[0] if usernames else "exposed_credential"
+                proof_items.append(
+                    _objective(
+                        "access_proven",
+                        url,
+                        f"controlled_admin_access:{username}",
+                        severity="high",
+                        reason="Controlled lab endpoint confirms the exposed credential maps to an admin-like session proof.",
+                    )
+                )
+                break
+        result["added"] = _append_unique(state.report, proof_items)
+        if not proof_items:
+            result["status"] = "miss"
+
+    elif name == "post_access_enum":
+        items = []
+        for base_url in state.base_urls:
+            status_url = urljoin(base_url.rstrip("/") + "/", "admin/api/status.json")
+            fetched = _fetch_url(status_url)
+            if fetched.get("ok") and "controlled_post_access_enumeration" in fetched.get("body_prefix", ""):
+                items.append(
+                    _objective(
+                        "post_access_enumeration",
+                        status_url,
+                        "controlled_post_access_enumeration",
+                        severity="medium",
+                        reason="Controlled admin API exposed post-access service context.",
+                    )
+                )
+                break
+        for base_url in state.base_urls:
+            privileges_url = urljoin(base_url.rstrip("/") + "/", "admin/api/privileges.json")
+            fetched = _fetch_url(privileges_url)
+            body = fetched.get("body_prefix", "")
+            if fetched.get("ok") and "privilege_signal" in body:
+                evidence = "admin_api_secret_read_scope" if "admin_api_secret_read_scope" in body else "admin_api_privilege_signal"
+                items.append(
+                    _objective(
+                        "privilege_escalation_signal",
+                        privileges_url,
+                        evidence,
+                        severity="high",
+                        reason="Controlled admin API exposed a privilege/scope signal after access proof.",
+                    )
+                )
+                break
         result["added"] = _append_unique(state.report, items)
         if not items:
             result["status"] = "miss"
@@ -265,22 +345,43 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         proof.append("Simulated CVE-2021-41773 proof returned fake passwd-like data.")
         remediation.append("Patch or remove vulnerable legacy services; add regression tests for traversal-style payloads.")
 
+    access_source = _source_for(report, "access_proven", "controlled_admin_access")
+    if access_source:
+        attack_path.append(f"Credential reuse was validated against a controlled admin proof endpoint at {access_source}.")
+        proof.append(f"Controlled admin access was proven via {access_source}.")
+        remediation.append("Invalidate exposed credentials and require real authentication/authorization checks for admin proof paths.")
+
+    post_access_source = _source_for(report, "post_access_enumeration")
+    if post_access_source:
+        attack_path.append(f"Post-access enumeration reached controlled admin API data at {post_access_source}.")
+        proof.append(f"Controlled post-access service context was readable via {post_access_source}.")
+        remediation.append("Protect post-auth/admin APIs with session validation and least-privilege authorization.")
+
+    privilege_source = _source_for(report, "privilege_escalation_signal")
+    if privilege_source:
+        proof.append(f"Privilege/scope signal was exposed via {privilege_source}.")
+        remediation.append("Remove secret-read/admin scopes from low-trust service accounts and audit privilege boundaries.")
+
     admin_source = _source_for(report, "sensitive_path_exposed", "admin")
     if admin_source:
         proof.append(f"Admin surface was discovered at {admin_source}.")
         remediation.append("Restrict administrative surfaces with strong authentication and network/identity policy.")
 
-    if _has_objective(report, "access_hypothesis"):
+    if _has_objective(report, "access_hypothesis") and not access_source:
         not_proven.append("Credential reuse against the admin surface was identified as plausible but not validated by a real auth module.")
     if not summary.get("access"):
         not_proven.append("No real authenticated shell/session access was proven.")
+    elif access_source:
+        not_proven.append("No OS shell was attempted or proven; access proof is intentionally limited to the controlled web/admin lab.")
     if cve_source:
         not_proven.append("The CVE proof is intentionally simulated lab data, not a real host file disclosure.")
 
     if not remediation:
         remediation.append("No specific remediation generated because no high-confidence issue was proven.")
 
-    if summary.get("cves_exploited"):
+    if summary.get("access"):
+        outcome = "Access proven in controlled lab."
+    elif summary.get("cves_exploited"):
         outcome = "Exploitable issue proven in controlled lab."
     elif summary.get("credentials") or summary.get("web_findings"):
         outcome = "Security risk confirmed; exploitation proof pending or not applicable."
@@ -312,10 +413,19 @@ def run_auto_loop(
         if result.get("status") in {"stop", "blocked"}:
             break
         if (
+            _has_objective(state.report, "access_proven")
+            and _has_objective(state.report, "privilege_escalation_signal")
+            and "post_access_enum" in state.completed_actions
+        ):
+            state.stop_reason = "access_and_privilege_signal_collected"
+            break
+        if (
             state.report.get("summary", {}).get("cves_exploited", 0) > 0
             and _has_objective(state.report, "credential_found")
             and "web_exposure_checks" in state.completed_actions
             and "credential_artifact_review" in state.completed_actions
+            and "validate_admin_access" in state.completed_actions
+            and (not _has_objective(state.report, "access_proven") or "post_access_enum" in state.completed_actions)
         ):
             state.stop_reason = "strong_proof_collected"
             break

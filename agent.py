@@ -190,7 +190,8 @@ def print_compact_result(report: Dict[str, Any], report_path: str) -> None:
         f"web_findings={summary.get('web_findings', 0)} "
         f"cves={summary.get('cve_candidates', 0)} "
         f"cves_exploited={summary.get('cves_exploited', 0)} "
-        f"access={summary.get('access_proven', 0)}"
+        f"access={summary.get('access_proven', 0)} "
+        f"post_access={summary.get('post_access_signals', 0)}"
     )
     auto = report.get("auto") or {}
     if auto:
@@ -216,7 +217,8 @@ def print_auto_conclusion(report: Dict[str, Any]) -> None:
         f"web_findings={summary.get('web_findings', 0)} "
         f"cves={summary.get('cve_candidates', 0)} "
         f"cves_exploited={summary.get('cves_exploited', 0)} "
-        f"access={summary.get('access_proven', 0)}"
+        f"access={summary.get('access_proven', 0)} "
+        f"post_access={summary.get('post_access_signals', 0)}"
     )
     if narrative.get("attack_path"):
         print("Attack path:")
@@ -411,6 +413,14 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
             ),
             "cves_exploited": len(
                 [x for x in objectives if x.get("objective_type") == "cve_exploited" and x.get("success") is True]
+            ),
+            "post_access_signals": len(
+                [
+                    x
+                    for x in objectives
+                    if x.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"}
+                    and x.get("success") is True
+                ]
             ),
             "objectives_successful": len([x for x in objectives if x.get("success") is True]),
         }
