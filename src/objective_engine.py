@@ -4,7 +4,9 @@ import ftplib
 import io
 import json
 import re
+import shutil
 import socket
+import subprocess
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.error import HTTPError, URLError
@@ -41,7 +43,44 @@ def _join_url(base_url: str, path: str) -> str:
     return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
 
 
-def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 3) -> Dict[str, Any]:
+def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 2) -> Dict[str, Any]:
+    curl_path = shutil.which("curl")
+    if curl_path:
+        try:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    str(timeout),
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-500000",
+                    "-A",
+                    user_agent,
+                    "-w",
+                    "\n%{http_code} %{url_effective}",
+                    url,
+                ],
+                capture_output=True,
+                timeout=timeout + 2,
+            )
+            output = completed.stdout.decode("utf-8", errors="replace")
+            if completed.returncode != 0:
+                reason = completed.stderr.decode("utf-8", errors="replace").strip() or f"curl_exit:{completed.returncode}"
+                return {"ok": False, "reason": reason}
+            body, _, trailer = output.rpartition("\n")
+            status_text, _, _ = trailer.partition(" ")
+            status = int(status_text) if status_text.isdigit() else 0
+            if status >= 400:
+                return {"ok": False, "reason": f"http_error:{status}"}
+            return {"ok": status > 0, "body": body}
+        except Exception as exc:
+            return {"ok": False, "reason": f"connection_failed:{type(exc).__name__}: {exc}"}
+
     try:
         request = Request(url, headers={"User-Agent": user_agent})
         with urlopen(request, timeout=timeout) as response:
@@ -56,7 +95,45 @@ def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 3
         return {"ok": False, "reason": f"connection_failed:{exc}"}
 
 
-def _fetch_bytes(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 5) -> Dict[str, Any]:
+def _fetch_bytes(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 2) -> Dict[str, Any]:
+    curl_path = shutil.which("curl")
+    if curl_path:
+        try:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    str(timeout),
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-2000000",
+                    "-A",
+                    user_agent,
+                    "-w",
+                    "\n%{http_code} %{url_effective}",
+                    url,
+                ],
+                capture_output=True,
+                timeout=timeout + 2,
+            )
+            if completed.returncode != 0:
+                reason = completed.stderr.decode("utf-8", errors="replace").strip() or f"curl_exit:{completed.returncode}"
+                return {"ok": False, "reason": reason}
+            output = completed.stdout
+            body, _, trailer = output.rpartition(b"\n")
+            trailer_text = trailer.decode("utf-8", errors="replace")
+            status_text, _, effective_url = trailer_text.partition(" ")
+            status = int(status_text) if status_text.isdigit() else 0
+            if status >= 400:
+                return {"ok": False, "reason": f"http_error:{status}"}
+            return {"ok": status > 0, "body": body, "status": status, "url": effective_url or url}
+        except Exception as exc:
+            return {"ok": False, "reason": f"connection_failed:{type(exc).__name__}: {exc}"}
+
     try:
         request = Request(url, headers={"User-Agent": user_agent})
         with urlopen(request, timeout=timeout) as response:
@@ -214,7 +291,7 @@ def simulated_cve_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     results: List[Dict[str, Any]] = []
     seen = set()
-    for url in candidates[:80]:
+    for url in candidates[:8]:
         if url in seen or "/vulnerable/" not in url:
             continue
         seen.add(url)
@@ -369,6 +446,29 @@ def _candidate_artifact_urls(asset: Dict[str, Any]) -> List[str]:
     return urls
 
 
+def _artifact_priority(url: str) -> int:
+    lower_url = url.lower()
+    priority_tokens = (
+        "backup",
+        "db-",
+        "debug",
+        "config",
+        "credential",
+        "password",
+        "token",
+        "download",
+        "capture",
+        "data/",
+        "internal",
+        "admin",
+        "vulnerable",
+    )
+    for index, token in enumerate(priority_tokens):
+        if token in lower_url:
+            return index
+    return len(priority_tokens)
+
+
 def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
     target = asset.get("ip")
     if not target:
@@ -377,7 +477,7 @@ def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]
     results: List[Dict[str, Any]] = []
     credentials: Optional[Dict[str, str]] = None
     credential_source = None
-    for url in _candidate_artifact_urls(asset)[:40]:
+    for url in sorted(_candidate_artifact_urls(asset), key=_artifact_priority)[:8]:
         fetched = _fetch_bytes(url)
         if not fetched["ok"]:
             continue

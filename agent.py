@@ -77,6 +77,7 @@ WEB_FINDING_TYPES = {
     "database_error_disclosure",
     "hash_artifact_discovered",
     "encoded_secret_candidate",
+    "assessment_budget_exhausted",
 }
 
 RESEARCH_FINDING_TYPES = {

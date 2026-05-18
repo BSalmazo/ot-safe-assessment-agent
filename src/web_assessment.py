@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
@@ -12,6 +13,11 @@ from urllib.parse import urlparse, urlunparse
 from urllib.request import Request, urlopen
 
 from state import safe_target_name
+
+FETCH_TIMEOUT_SECONDS = 2
+WEB_ASSESSMENT_BUDGET_SECONDS = 20
+MAX_EXPOSURE_PATHS = 8
+MAX_PASSIVE_PATTERN_PATHS = 8
 
 SECURITY_HEADERS = {
     "strict-transport-security": "HSTS is missing; browsers may allow downgrade/SSL-stripping scenarios.",
@@ -129,7 +135,65 @@ def _scan_dir(target: str) -> Path:
     return path
 
 
-def _fetch_headers(url: str, timeout: int = 6) -> Dict[str, Any]:
+def _fetch_headers(url: str, timeout: int = FETCH_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    curl_path = shutil.which("curl")
+    if curl_path:
+        try:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    str(timeout),
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-200000",
+                    "-A",
+                    "controlled-assessment-agent/0.2",
+                    "-D",
+                    "-",
+                    url,
+                ],
+                capture_output=True,
+                timeout=timeout + 2,
+            )
+            raw = completed.stdout[:260000]
+            if completed.returncode not in (0,):
+                reason = completed.stderr.decode("utf-8", errors="replace").strip() or f"curl_exit:{completed.returncode}"
+                return {"ok": False, "url": url, "reason": reason}
+
+            delimiter = b"\r\n\r\n" if b"\r\n\r\n" in raw else b"\n\n"
+            parts = raw.split(delimiter)
+            body_bytes = parts[-1] if parts else b""
+            header_blocks = [part for part in parts[:-1] if part.strip()]
+            header_text = header_blocks[-1].decode("iso-8859-1", errors="replace") if header_blocks else ""
+            body = body_bytes.decode("utf-8", errors="replace")
+            lines = header_text.splitlines()
+            status = 0
+            headers: Dict[str, str] = {}
+            if lines:
+                match = re.search(r"\s(\d{3})(?:\s|$)", lines[0])
+                if match:
+                    status = int(match.group(1))
+                for line in lines[1:]:
+                    if ":" not in line:
+                        continue
+                    key, value = line.split(":", 1)
+                    headers[key.strip().lower()] = value.strip()
+            return {
+                "ok": status > 0 and status < 600,
+                "status": status,
+                "url": url,
+                "headers": headers,
+                "body_prefix": body[:200000],
+                "content_type": headers.get("content-type", ""),
+            }
+        except Exception as exc:
+            return {"ok": False, "url": url, "reason": f"curl_error:{type(exc).__name__}: {exc}"}
+
     try:
         request = Request(url, headers={"User-Agent": "controlled-assessment-agent/0.2"}, method="GET")
         with urlopen(request, timeout=timeout) as response:
@@ -145,6 +209,10 @@ def _fetch_headers(url: str, timeout: int = 6) -> Dict[str, Any]:
         return {"ok": True, "status": exc.code, "url": url, "headers": {k.lower(): v for k, v in exc.headers.items()}, "body_prefix": ""}
     except (TimeoutError, URLError, OSError) as exc:
         return {"ok": False, "url": url, "reason": str(exc)}
+
+
+def _deadline_exceeded(deadline: float | None) -> bool:
+    return deadline is not None and time.monotonic() >= deadline
 
 
 def _path_url(base_url: str, path: str) -> str:
@@ -212,6 +280,28 @@ def _looks_sensitive_path(path: str) -> bool:
     return path in SENSITIVE_PATHS or any(token in lower_path for token in SENSITIVE_NAME_TOKENS)
 
 
+def _path_priority(path: str) -> int:
+    lower_path = path.lower()
+    priority_tokens = (
+        "backup",
+        "db-",
+        "debug",
+        "config",
+        "secret",
+        "token",
+        "internal",
+        "users",
+        "admin",
+        "session",
+        "vulnerable",
+        "status",
+    )
+    for index, token in enumerate(priority_tokens):
+        if token in lower_path:
+            return index
+    return len(priority_tokens)
+
+
 def _body_sensitive_tokens(body: str) -> List[str]:
     lower_body = body.lower()
     return [token for token in SENSITIVE_BODY_TOKENS if token in lower_body]
@@ -244,17 +334,29 @@ def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str,
     return "sensitive-looking path exposed", "low"
 
 
-def passive_pattern_findings(base_url: str, extra_paths: List[str]) -> List[Dict[str, Any]]:
+def passive_pattern_findings(base_url: str, extra_paths: List[str], deadline: float | None = None) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     candidate_paths = ["/", *extra_paths]
     seen_paths = set()
 
-    for path in candidate_paths[:80]:
+    for path in candidate_paths[:MAX_PASSIVE_PATTERN_PATHS]:
+        if _deadline_exceeded(deadline):
+            findings.append(
+                _result(
+                    "assessment_budget_exhausted",
+                    True,
+                    base_url,
+                    evidence="passive_pattern_deadline_reached",
+                    reason="Skipped remaining passive pattern probes to keep assessment bounded.",
+                    severity="info",
+                )
+            )
+            break
         if not path or path in seen_paths:
             continue
         seen_paths.add(path)
         url = _path_url(base_url, path)
-        fetched = _fetch_headers(url, timeout=4)
+        fetched = _fetch_headers(url, timeout=FETCH_TIMEOUT_SECONDS)
         if not fetched.get("ok") or int(fetched.get("status", 0)) >= 400:
             continue
 
@@ -373,7 +475,7 @@ def passive_pattern_findings(base_url: str, extra_paths: List[str]) -> List[Dict
     return findings
 
 
-def exposure_findings(base_url: str, extra_paths: List[str]) -> List[Dict[str, Any]]:
+def exposure_findings(base_url: str, extra_paths: List[str], deadline: float | None = None) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     root = base_url.rstrip("/")
     paths = []
@@ -381,9 +483,21 @@ def exposure_findings(base_url: str, extra_paths: List[str]) -> List[Dict[str, A
         if path not in paths and _looks_sensitive_path(path):
             paths.append(path)
 
-    for path in paths:
+    for path in sorted(paths, key=_path_priority)[:MAX_EXPOSURE_PATHS]:
+        if _deadline_exceeded(deadline):
+            findings.append(
+                _result(
+                    "assessment_budget_exhausted",
+                    True,
+                    base_url,
+                    evidence="exposure_probe_deadline_reached",
+                    reason="Skipped remaining exposure probes to keep assessment bounded.",
+                    severity="info",
+                )
+            )
+            break
         url = f"{root}{path}"
-        fetched = _fetch_headers(url, timeout=4)
+        fetched = _fetch_headers(url, timeout=FETCH_TIMEOUT_SECONDS)
         if not fetched.get("ok"):
             continue
         status = int(fetched.get("status", 0))
@@ -474,20 +588,39 @@ def run_web_assessment(
 ) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     seen = set()
+    deadline = time.monotonic() + WEB_ASSESSMENT_BUDGET_SECONDS
     for base_url in base_urls:
+        if _deadline_exceeded(deadline):
+            findings.append(
+                _result(
+                    "assessment_budget_exhausted",
+                    True,
+                    base_url,
+                    evidence="web_assessment_deadline_reached",
+                    reason="Skipped remaining base URLs to keep assessment bounded.",
+                    severity="info",
+                )
+            )
+            break
         if not base_url.startswith(("http://", "https://")):
             continue
-        for item in [
-            *header_findings(base_url),
-            *exposure_findings(base_url, extra_paths or []),
-            *passive_pattern_findings(base_url, extra_paths or []),
-            *run_whatweb(base_url, target),
-            *(run_nuclei(base_url, target) if include_nuclei else []),
-        ]:
-            key = canonical_finding_key(item)
-            if key in seen:
-                continue
-            item["canonical_source"] = canonical_source(str(item.get("source") or ""))
-            findings.append(item)
-            seen.add(key)
+
+        batches = [
+            header_findings(base_url),
+            exposure_findings(base_url, extra_paths or [], deadline=deadline),
+            passive_pattern_findings(base_url, extra_paths or [], deadline=deadline),
+        ]
+        if not _deadline_exceeded(deadline):
+            batches.append(run_whatweb(base_url, target))
+        if include_nuclei and not _deadline_exceeded(deadline):
+            batches.append(run_nuclei(base_url, target))
+
+        for batch in batches:
+            for item in batch:
+                key = canonical_finding_key(item)
+                if key in seen:
+                    continue
+                item["canonical_source"] = canonical_source(str(item.get("source") or ""))
+                findings.append(item)
+                seen.add(key)
     return findings

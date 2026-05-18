@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from datetime import datetime
 from typing import Any, Dict, List
 from urllib.error import URLError
@@ -21,10 +23,40 @@ def capture_flag(asset: Dict[str, Any]) -> Dict[str, Any]:
             "reason": "missing_flag_url",
         }
 
+    curl_path = shutil.which("curl")
     try:
-        request = Request(flag_url, headers={"User-Agent": "ot-ctf-agent/0.1"})
-        with urlopen(request, timeout=3) as response:
-            body = response.read().decode("utf-8", errors="replace")
+        if curl_path:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    "3",
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-200000",
+                    "-A",
+                    "ot-ctf-agent/0.1",
+                    flag_url,
+                ],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            if completed.returncode != 0:
+                return {
+                    "asset_id": asset.get("id"),
+                    "captured": False,
+                    "reason": f"connection_failed:curl_exit:{completed.returncode}",
+                }
+            body = completed.stdout.decode("utf-8", errors="replace")
+        else:
+            request = Request(flag_url, headers={"User-Agent": "ot-ctf-agent/0.1"})
+            with urlopen(request, timeout=3) as response:
+                body = response.read().decode("utf-8", errors="replace")
     except URLError as exc:
         return {
             "asset_id": asset.get("id"),

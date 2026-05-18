@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import time
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
+FETCH_TIMEOUT_SECONDS = 2
+HTTP_RECON_BUDGET_SECONDS = 20
+MAX_RECON_PATHS_PER_BASE = 12
 
 COMMON_WEB_PATHS = [
     "/",
@@ -71,7 +77,42 @@ class LinkParser(HTMLParser):
         return " ".join(part for part in self.title_parts if part).strip()
 
 
-def _fetch(url: str, timeout: int = 4) -> Dict[str, Any]:
+def _fetch(url: str, timeout: int = FETCH_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    curl_path = shutil.which("curl")
+    if curl_path:
+        try:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    str(timeout),
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-200000",
+                    "-A",
+                    "ot-ctf-agent/0.1",
+                    "-w",
+                    "\n%{http_code} %{url_effective}",
+                    url,
+                ],
+                capture_output=True,
+                timeout=timeout + 2,
+            )
+            output = completed.stdout.decode("utf-8", errors="replace")
+            if completed.returncode != 0:
+                reason = completed.stderr.decode("utf-8", errors="replace").strip() or f"curl_exit:{completed.returncode}"
+                return {"ok": False, "url": url, "reason": reason}
+            body, _, trailer = output.rpartition("\n")
+            status_text, _, effective_url = trailer.partition(" ")
+            status = int(status_text) if status_text.isdigit() else 0
+            return {"ok": 200 <= status < 600, "status": status, "url": effective_url or url, "body": body[:200000]}
+        except Exception as exc:
+            return {"ok": False, "url": url, "reason": f"curl_error:{type(exc).__name__}: {exc}"}
+
     try:
         request = Request(url, headers={"User-Agent": "ot-ctf-agent/0.1"})
         with urlopen(request, timeout=timeout) as response:
@@ -150,11 +191,14 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
     pages: List[Dict[str, Any]] = []
     discovered_paths: Set[str] = set()
     discovered_sources: List[Dict[str, str]] = []
+    deadline = time.monotonic() + HTTP_RECON_BUDGET_SECONDS
 
     for base_url in base_urls:
         queue = list(COMMON_WEB_PATHS)
         scanned: Set[str] = set()
         while queue:
+            if time.monotonic() >= deadline or len(scanned) >= MAX_RECON_PATHS_PER_BASE:
+                break
             path = queue.pop(0)
             if path in scanned:
                 continue

@@ -10,7 +10,7 @@ def nmap_available() -> bool:
     return shutil.which("nmap") is not None
 
 
-def _run_nmap(args: List[str], timeout: int = 90) -> Optional[str]:
+def _run_nmap(args: List[str], timeout: int = 30) -> Optional[str]:
     if not nmap_available():
         return None
     try:
@@ -63,10 +63,10 @@ def parse_nmap_xml(xml_text: str) -> Dict[str, Any]:
 
 def service_fingerprint(target: str, ports: List[int]) -> Dict[str, Any]:
     if not ports:
-        args = ["-Pn", "-sV", "--version-light", "--top-ports", "1000", "-oX", "-", target]
+        args = ["-Pn", "-T3", "-sV", "--version-light", "--host-timeout", "25s", "--top-ports", "1000", "-oX", "-", target]
     else:
         port_list = ",".join(str(port) for port in sorted(set(ports)))
-        args = ["-Pn", "-sV", "-sC", "--version-light", "-p", port_list, "-oX", "-", target]
+        args = ["-Pn", "-T3", "-sV", "--version-light", "--host-timeout", "25s", "-p", port_list, "-oX", "-", target]
 
     xml_text = _run_nmap(args)
     if xml_text is None:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
 from datetime import datetime
 from typing import Any, Dict, List
 from urllib.error import URLError
@@ -25,10 +27,41 @@ def run_lab_proof(asset: Dict[str, Any]) -> Dict[str, Any]:
             "reason": "missing_lab_proof_configuration",
         }
 
+    curl_path = shutil.which("curl")
     try:
-        request = Request(proof_url, headers={"User-Agent": "ot-safe-assessment-agent/0.1"})
-        with urlopen(request, timeout=2) as response:
-            body = response.read().decode("utf-8", errors="replace")
+        if curl_path:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    "2",
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-200000",
+                    "-A",
+                    "ot-safe-assessment-agent/0.1",
+                    proof_url,
+                ],
+                capture_output=True,
+                timeout=4,
+                check=False,
+            )
+            if completed.returncode != 0:
+                return {
+                    "asset_id": asset.get("id"),
+                    "proof_level": "failed",
+                    "access_proven": False,
+                    "reason": f"connection_failed:curl_exit:{completed.returncode}",
+                }
+            body = completed.stdout.decode("utf-8", errors="replace")
+        else:
+            request = Request(proof_url, headers={"User-Agent": "ot-safe-assessment-agent/0.1"})
+            with urlopen(request, timeout=2) as response:
+                body = response.read().decode("utf-8", errors="replace")
     except URLError as exc:
         return {
             "asset_id": asset.get("id"),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 from urllib.parse import urljoin, urlparse
@@ -24,6 +26,41 @@ class AutoState:
 
 
 def _fetch_url(url: str, timeout: int = 6) -> Dict[str, Any]:
+    curl_path = shutil.which("curl")
+    if curl_path:
+        try:
+            completed = subprocess.run(
+                [
+                    curl_path,
+                    "-k",
+                    "-sS",
+                    "-L",
+                    "--max-time",
+                    str(timeout),
+                    "--connect-timeout",
+                    "2",
+                    "--range",
+                    "0-120000",
+                    "-A",
+                    "controlled-assessment-agent/auto",
+                    "-w",
+                    "\n%{http_code} %{url_effective}",
+                    url,
+                ],
+                capture_output=True,
+                timeout=timeout + 2,
+            )
+            output = completed.stdout.decode("utf-8", errors="replace")
+            if completed.returncode != 0:
+                reason = completed.stderr.decode("utf-8", errors="replace").strip() or f"curl_exit:{completed.returncode}"
+                return {"ok": False, "url": url, "reason": reason}
+            body, _, trailer = output.rpartition("\n")
+            status_text, _, effective_url = trailer.partition(" ")
+            status = int(status_text) if status_text.isdigit() else 0
+            return {"ok": 200 <= status < 400, "status": status, "url": effective_url or url, "body_prefix": body[:1000]}
+        except Exception as exc:
+            return {"ok": False, "url": url, "reason": f"curl_error:{type(exc).__name__}: {exc}"}
+
     try:
         request = Request(url, headers={"User-Agent": "controlled-assessment-agent/auto"})
         with urlopen(request, timeout=timeout) as response:
@@ -407,6 +444,14 @@ def run_auto_loop(
     use_brain_summary: bool = True,
 ) -> Dict[str, Any]:
     state = AutoState(target=target, base_urls=base_urls, report=report, include_nuclei=include_nuclei, max_steps=max_steps)
+    runtime_http = (report.get("runtime_context") or {}).get("http") or {}
+    if runtime_http.get("pages") or runtime_http.get("discovered_paths"):
+        state.completed_actions.add("http_recon")
+    # The CLI runs web assessment and CVE research before entering auto mode.
+    # A zero-finding result still means the module ran; do not repeat slow probes.
+    state.completed_actions.add("web_exposure_checks")
+    state.completed_actions.add("cve_research")
+
     for _ in range(max_steps):
         action = choose_next_action(state)
         result = _run_action(state, action)
