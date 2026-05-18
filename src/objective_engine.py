@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ftplib
 import io
+import json
 import re
 import socket
 from datetime import datetime
@@ -255,13 +256,33 @@ def ftp_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _extract_ftp_credentials(data: bytes) -> Optional[Dict[str, str]]:
     text = data.decode("latin-1", errors="ignore")
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        flat: Dict[str, str] = {}
+
+        def flatten(prefix: str, value: Any) -> None:
+            if isinstance(value, dict):
+                for key, nested in value.items():
+                    flatten(f"{prefix}_{key}" if prefix else str(key), nested)
+            elif isinstance(value, (str, int, float)):
+                flat[prefix.lower()] = str(value)
+
+        flatten("", parsed)
+        user_value = next((value for key, value in flat.items() if key.endswith("user") or key.endswith("username") or key == "login"), None)
+        password_value = next((value for key, value in flat.items() if "password" in key or key.endswith("pass")), None)
+        if user_value and password_value:
+            return {"username": user_value.strip(), "password": password_value.strip()}
+
     users = re.findall(r"USER\s+([^\r\n]+)", text, re.I)
     passwords = re.findall(r"PASS\s+([^\r\n]+)", text, re.I)
     if users and passwords:
         return {"username": users[0].strip(), "password": passwords[0].strip()}
 
     credential_pairs = re.findall(
-        r"(?:user(?:name)?|login)\s*[:=]\s*([A-Za-z0-9._@-]+).*?(?:pass(?:word)?)\s*[:=]\s*([^\s<>'\"]+)",
+        r"(?:database_)?(?:user(?:name)?|login)\"?\s*[:=]\s*\"?([A-Za-z0-9._@-]+)\"?.*?(?:database_)?(?:pass(?:word)?)\"?\s*[:=]\s*\"?([^\s<>'\",}]+)",
         text,
         re.I | re.S,
     )
@@ -311,7 +332,7 @@ def _candidate_artifact_urls(asset: Dict[str, Any]) -> List[str]:
 
 def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
     target = asset.get("ip")
-    if not target or not any(port in asset.get("open_ports", []) for port in (21, 22)):
+    if not target:
         return []
 
     results: List[Dict[str, Any]] = []
@@ -336,6 +357,9 @@ def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]
             break
 
     if not credentials:
+        return results
+
+    if not any(port in asset.get("open_ports", []) for port in (21, 22)):
         return results
 
     if 21 in asset.get("open_ports", []):

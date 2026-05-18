@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import subprocess
@@ -167,19 +168,22 @@ def build_asset(
     extra_flag_urls: List[str],
     artifact_paths: List[str],
     credentials: List[Dict[str, Any]],
+    include_ctf_objectives: bool,
 ) -> List[Dict[str, Any]]:
     flag_paths = []
-    for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
-        if path not in flag_paths:
-            flag_paths.append(path)
+    if include_ctf_objectives:
+        for path in [*DEFAULT_FLAG_PATHS, *extra_paths]:
+            if path not in flag_paths:
+                flag_paths.append(path)
 
     flag_urls = []
-    for candidate in candidate_base_urls(target, base_url, open_ports):
-        for path in flag_paths:
-            flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
-    for url in extra_flag_urls:
-        if url not in flag_urls:
-            flag_urls.append(url)
+    if include_ctf_objectives:
+        for candidate in candidate_base_urls(target, base_url, open_ports):
+            for path in flag_paths:
+                flag_urls.append(f"{candidate.rstrip('/')}/{path.lstrip('/')}")
+        for url in extra_flag_urls:
+            if url not in flag_urls:
+                flag_urls.append(url)
 
     artifact_urls = []
     for candidate in candidate_base_urls(target, base_url, open_ports):
@@ -226,6 +230,15 @@ def save_report(path: str, report: Dict[str, Any]) -> None:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
 
+def should_run_ctf_objectives(target_host: str, force_ctf: bool) -> bool:
+    if force_ctf:
+        return True
+    try:
+        return ipaddress.ip_address(target_host).is_private
+    except ValueError:
+        return False
+
+
 def refresh_report_summary(report: Dict[str, Any]) -> None:
     objectives = report.get("objectives", [])
     report["summary"].update(
@@ -267,6 +280,7 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
                         "technology_disclosure",
                         "technology_fingerprint",
                         "vulnerability_signal",
+                        "sensitive_data_exposed",
                     }
                     and x.get("success") is True
                 ]
@@ -375,6 +389,7 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
             "technology_disclosure",
             "technology_fingerprint",
             "vulnerability_signal",
+            "sensitive_data_exposed",
         }
         and objective.get("evidence")
     ]
@@ -500,6 +515,7 @@ def print_target_status(
     base_url: str,
     services: Dict[str, Any],
     verbose: bool,
+    ctf_mode: bool,
 ) -> None:
     print("\n== Target ==")
     print(f"Destination: {target}")
@@ -511,7 +527,7 @@ def print_target_status(
         return
     if 21 in open_ports:
         print("Context: FTP detected, trying anonymous access and text flag retrieval")
-    if 80 in open_ports or 8080 in open_ports or 8000 in open_ports:
+    if ctf_mode and (80 in open_ports or 8080 in open_ports or 8000 in open_ports):
         print("Context: HTTP detected, trying common CTF flag paths")
     if 22 in open_ports:
         print("Context: SSH detected, holding for credential/objective modules")
@@ -561,6 +577,7 @@ def main() -> int:
     parser.add_argument("--brain", action="store_true", help="Use OpenAI as a reasoning layer after local collection")
     parser.add_argument("--brain-model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), help="OpenAI model for --brain")
     parser.add_argument("--nuclei", action="store_true", help="Run nuclei templates during web assessment. Disabled by default because it can be slow.")
+    parser.add_argument("--ctf", action="store_true", help="Enable flag-oriented CTF objectives for public hostnames")
     parser.add_argument(
         "--brain-share-secrets",
         action="store_true",
@@ -573,6 +590,7 @@ def main() -> int:
     display_target = normalized["display"]
     target_host = normalized["host"]
     explicit_base_url = normalized["base_url"]
+    run_ctf_checks = should_run_ctf_objectives(target_host, args.ctf)
 
     target_state = load_state(display_target)
 
@@ -650,7 +668,7 @@ def main() -> int:
     services = target_state.get("services", {})
     initial_plan = serialize_plan(planned_tactics(target_state))
     if not args.skip_preflight:
-        print_target_status(display_target, ping_ok, open_ports, base_url, services, args.verbose)
+        print_target_status(display_target, ping_ok, open_ports, base_url, services, args.verbose, run_ctf_checks)
         if not args.no_learn:
             remember_preflight(display_target, ping_ok, open_ports)
     print_plan(initial_plan, args.verbose)
@@ -679,7 +697,10 @@ def main() -> int:
     artifact_paths = []
     for path in [*DEFAULT_ARTIFACT_PATHS, *http_context.get("discovered_paths", [])]:
         lower_path = path.lower()
-        looks_artifact = any(token in lower_path for token in ("data", "capture", "download", "backup", "pcap", "log"))
+        looks_artifact = any(
+            token in lower_path
+            for token in ("data", "capture", "download", "backup", "pcap", "log", "debug", "config", "internal", "status", "api/")
+        )
         if looks_artifact and path not in artifact_paths:
             artifact_paths.append(path)
 
@@ -696,6 +717,7 @@ def main() -> int:
             extra_flag_urls,
             artifact_paths,
             target_state.get("credentials", []),
+            run_ctf_checks,
         )
     )
 
@@ -722,7 +744,12 @@ def main() -> int:
         return 1
 
     report = load_report(report_path)
-    web_findings = run_web_assessment(base_urls, display_target, include_nuclei=args.nuclei)
+    web_findings = run_web_assessment(
+        base_urls,
+        display_target,
+        include_nuclei=args.nuclei,
+        extra_paths=http_context.get("discovered_paths", []),
+    )
     if web_findings:
         report.setdefault("objectives", []).extend(web_findings)
         refresh_report_summary(report)

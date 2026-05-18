@@ -123,11 +123,18 @@ O `nuclei` não roda por padrão porque pode demorar bastante. Para ativar manua
 ./agent.py https://www.exemplo-autorizado.com --nuclei
 ```
 
+Em domínios públicos, o agente prioriza assessment web e não executa objetivos orientados a CTF/flags por padrão. Para forçar esse modo em um hostname público controlado:
+```bash
+./agent.py https://ctf.example.com --ctf
+```
+
 As táticas são implementadas como módulos genéricos por comportamento, não por máquina específica. Exemplos atuais:
 - flag em caminhos HTTP comuns ou aprendidos
 - FTP anonymous e leitura de arquivos de texto
 - extração de credenciais em artefatos HTTP candidatos, como PCAPs, logs, backups e downloads
 - reutilização de credenciais encontradas contra serviços abertos, como FTP
+- descoberta de caminhos em `robots.txt`, `sitemap.xml`, comentários HTML e referências textuais
+- classificação de exposições como backups, debug/config, endpoints internos e credenciais simuladas
 
 Antes de rodar os objetivos, ele executa um preflight:
 - ICMP ping para confirmar alcance básico.
