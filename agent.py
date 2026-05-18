@@ -69,6 +69,14 @@ WEB_FINDING_TYPES = {
     "technology_fingerprint",
     "vulnerability_signal",
     "sensitive_data_exposed",
+    "session_cookie_weakness",
+    "source_comment_disclosure",
+    "client_side_trust_signal",
+    "client_side_logic_disclosure",
+    "parameter_tampering_surface",
+    "database_error_disclosure",
+    "hash_artifact_discovered",
+    "encoded_secret_candidate",
 }
 
 RESEARCH_FINDING_TYPES = {

@@ -160,6 +160,8 @@ As táticas são implementadas como módulos genéricos por comportamento, não 
 - reutilização de credenciais encontradas contra serviços abertos, como FTP
 - descoberta de caminhos em `robots.txt`, `sitemap.xml`, comentários HTML e referências textuais
 - classificação de exposições como backups, debug/config, endpoints internos e credenciais simuladas
+- reconhecimento passivo de padrões web/CTF: comentários sensíveis, hidden inputs confiados pelo servidor, JavaScript com lógica de auth/cookie, cookies fracos, directory listing, query params suspeitos, erros SQL, hashes e tokens codificados
+- conhecimento local de padrões extraído de writeups públicos como HackThisSite, usado como taxonomia para o Brain e para priorizar próximos probes seguros
 
 Antes de rodar os objetivos, ele executa um preflight:
 - ICMP ping para confirmar alcance básico.

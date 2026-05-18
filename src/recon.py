@@ -23,7 +23,12 @@ COMMON_WEB_PATHS = [
     "/uploads",
     "/files",
     "/backup",
+    "/backups/",
     "/dev",
+    "/cgi-bin/",
+    "/admin_area/",
+    "/.htaccess",
+    "/.htpasswd",
     "/.git/HEAD",
 ]
 
@@ -166,7 +171,10 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
             for link in parser.links:
                 absolute = urljoin(fetched["url"], link)
                 if _same_host(base_url, absolute):
-                    parsed_path = urlparse(absolute).path or "/"
+                    parsed = urlparse(absolute)
+                    parsed_path = parsed.path or "/"
+                    if parsed.query:
+                        parsed_path = f"{parsed_path}?{parsed.query}"
                     _record_path(discovered_paths, discovered_sources, parsed_path, fetched["url"], "html_link_or_form")
 
             for comment in parser.comments:

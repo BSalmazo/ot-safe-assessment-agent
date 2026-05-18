@@ -4,6 +4,8 @@ import json
 import os
 from typing import Any, Dict, List
 
+from pattern_knowledge import pattern_summary
+
 
 SAFE_MODULES = [
     "http_recon",
@@ -81,6 +83,7 @@ def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> 
         "successful_observations": compact(successful, 30),
         "failed_observations": compact(failed, 12),
         "available_safe_modules": SAFE_MODULES,
+        "pattern_knowledge": pattern_summary(),
     }
     if report.get("auto"):
         context["auto"] = report["auto"]

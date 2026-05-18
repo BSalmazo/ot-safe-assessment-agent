@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from datetime import datetime
@@ -25,12 +26,37 @@ SENSITIVE_PATHS = (
     "/.git/HEAD",
     "/backup.zip",
     "/backup.tar.gz",
+    "/backup.sql",
+    "/backup.bak",
+    "/backups/",
+    "/admin_area/",
+    "/cgi-bin/",
+    "/.htaccess",
+    "/.htpasswd",
     "/db.sql",
     "/phpinfo.php",
     "/server-status",
 )
 
-SENSITIVE_NAME_TOKENS = ("backup", "debug", "config", "internal", "secret", "token", "credential", "password", "admin", "vulnerable")
+SENSITIVE_NAME_TOKENS = (
+    "backup",
+    "debug",
+    "config",
+    "internal",
+    "secret",
+    "token",
+    "credential",
+    "password",
+    "admin",
+    "vulnerable",
+    "cgi-bin",
+    "download",
+    "file",
+    "filename",
+    "source",
+    "old",
+    "bak",
+)
 SENSITIVE_BODY_TOKENS = (
     "password",
     "passwd",
@@ -43,6 +69,18 @@ SENSITIVE_BODY_TOKENS = (
     "jwt_secret",
     "internal_api_token",
 )
+SQL_ERROR_TOKENS = (
+    "you have an error in your sql syntax",
+    "mysql error",
+    "postgresql error",
+    "sqlite error",
+    "odbc sql",
+    "ora-",
+    "row \"\" does not exist",
+    "database error",
+)
+HASH_RE = re.compile(r"(?<![a-fA-F0-9])(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})(?![a-fA-F0-9])")
+BASE64_RE = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{28,}={0,2}(?![A-Za-z0-9+/=])")
 
 
 def _now() -> str:
@@ -109,6 +147,13 @@ def _fetch_headers(url: str, timeout: int = 6) -> Dict[str, Any]:
         return {"ok": False, "url": url, "reason": str(exc)}
 
 
+def _path_url(base_url: str, path: str) -> str:
+    root = base_url.rstrip("/")
+    if not path.startswith("/"):
+        path = "/" + path
+    return f"{root}{path}"
+
+
 def header_findings(base_url: str) -> List[Dict[str, Any]]:
     fetched = _fetch_headers(base_url)
     if not fetched.get("ok"):
@@ -125,6 +170,29 @@ def header_findings(base_url: str) -> List[Dict[str, Any]]:
         findings.append(
             _result("technology_disclosure", True, base_url, evidence=f"x-powered-by:{headers['x-powered-by']}", severity="low")
         )
+
+    for raw_cookie in headers.get("set-cookie", "").split(","):
+        cookie = raw_cookie.strip()
+        if not cookie or "=" not in cookie:
+            continue
+        cookie_name = cookie.split("=", 1)[0].strip()
+        lower_cookie = cookie.lower()
+        missing = []
+        if "httponly" not in lower_cookie:
+            missing.append("HttpOnly")
+        if is_https and "secure" not in lower_cookie:
+            missing.append("Secure")
+        if missing:
+            findings.append(
+                _result(
+                    "session_cookie_weakness",
+                    True,
+                    base_url,
+                    evidence=f"{cookie_name} missing {'/'.join(missing)}",
+                    reason="Cookie attributes can increase session theft/tampering risk.",
+                    severity="medium" if cookie_name.lower() in {"session", "sid", "auth", "token"} else "low",
+                )
+            )
 
     for header, description in SECURITY_HEADERS.items():
         if header == "strict-transport-security" and not is_https:
@@ -159,6 +227,10 @@ def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str,
         return "admin surface discovered", "info"
     if "phpinfo()" in body.lower() or "php version" in body.lower():
         return "phpinfo exposure", "high"
+    if any(token in body.lower() for token in SQL_ERROR_TOKENS):
+        return "database error leakage; parameter tampering may be interesting", "medium"
+    if "index of /" in body.lower() and "parent directory" in body.lower():
+        return "directory listing exposed", "medium"
     if tokens:
         return f"sensitive content tokens: {', '.join(tokens[:5])}", "high"
     if "backup" in lower_path:
@@ -170,6 +242,135 @@ def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str,
     if "admin" in lower_path:
         return "admin surface discovered", "info"
     return "sensitive-looking path exposed", "low"
+
+
+def passive_pattern_findings(base_url: str, extra_paths: List[str]) -> List[Dict[str, Any]]:
+    findings: List[Dict[str, Any]] = []
+    candidate_paths = ["/", *extra_paths]
+    seen_paths = set()
+
+    for path in candidate_paths[:80]:
+        if not path or path in seen_paths:
+            continue
+        seen_paths.add(path)
+        url = _path_url(base_url, path)
+        fetched = _fetch_headers(url, timeout=4)
+        if not fetched.get("ok") or int(fetched.get("status", 0)) >= 400:
+            continue
+
+        body = fetched.get("body_prefix", "")
+        lower_body = body.lower()
+        lower_path = path.lower()
+        headers = fetched.get("headers") or {}
+        content_type = str(headers.get("content-type") or "").lower()
+
+        for comment in re.findall(r"<!--(.*?)-->", body, flags=re.S):
+            comment_text = " ".join(comment.split())
+            if re.search(r"password|secret|token|admin|backup|debug|internal|todo|fixme|/[-A-Za-z0-9_./]+", comment_text, re.I):
+                findings.append(
+                    _result(
+                        "source_comment_disclosure",
+                        True,
+                        fetched.get("url") or url,
+                        evidence=comment_text[:220],
+                        reason="HTML comment contains security-relevant hints or internal paths.",
+                        severity="medium",
+                    )
+                )
+                break
+
+        hidden_inputs = re.findall(r"<input\\b[^>]*type=[\"']?hidden[\"']?[^>]*>", body, flags=re.I)
+        for hidden in hidden_inputs[:5]:
+            name = re.search(r"\\bname=[\"']?([^\"'\\s>]+)", hidden, flags=re.I)
+            value = re.search(r"\\bvalue=[\"']?([^\"'>\\s]+)", hidden, flags=re.I)
+            field = name.group(1) if name else "hidden"
+            val = value.group(1) if value else ""
+            if re.search(r"file|filename|to|email|role|admin|auth|redirect|url|action|debug", f"{field} {val}", re.I):
+                findings.append(
+                    _result(
+                        "client_side_trust_signal",
+                        True,
+                        fetched.get("url") or url,
+                        evidence=f"hidden input {field}={val}"[:220],
+                        reason="Hidden client-controlled field may influence server behavior if trusted.",
+                        severity="medium",
+                    )
+                )
+                break
+
+        if "javascript" in content_type or lower_path.endswith(".js") or "<script" in lower_body:
+            js_signals = []
+            if "document.cookie" in lower_body:
+                js_signals.append("document.cookie")
+            if "window.location" in lower_body:
+                js_signals.append("window.location")
+            if re.search(r"password|passwd|secret|token|api[_-]?key", lower_body):
+                js_signals.append("secret-like string")
+            if js_signals:
+                findings.append(
+                    _result(
+                        "client_side_logic_disclosure",
+                        True,
+                        fetched.get("url") or url,
+                        evidence=", ".join(js_signals),
+                        reason="Client-side JavaScript contains authentication, redirect, cookie, or secret-like logic.",
+                        severity="medium",
+                    )
+                )
+
+        if "?" in path:
+            query = path.split("?", 1)[1]
+            if re.search(r"(^|&)(id|user|uid|file|filename|path|page|include|template|download|story|month|search|q)=", query, re.I):
+                findings.append(
+                    _result(
+                        "parameter_tampering_surface",
+                        True,
+                        fetched.get("url") or url,
+                        evidence=query[:220],
+                        reason="Parameter names resemble common SQLi/LFI/path-tampering surfaces.",
+                        severity="medium",
+                    )
+                )
+
+        if any(token in lower_body for token in SQL_ERROR_TOKENS):
+            findings.append(
+                _result(
+                    "database_error_disclosure",
+                    True,
+                    fetched.get("url") or url,
+                    evidence="database error text observed",
+                    reason="Verbose database errors can guide injection or data-model discovery in authorized tests.",
+                    severity="medium",
+                )
+            )
+
+        hashes = HASH_RE.findall(body)
+        if hashes:
+            findings.append(
+                _result(
+                    "hash_artifact_discovered",
+                    True,
+                    fetched.get("url") or url,
+                    evidence=f"hash-like values={len(hashes)} sample={hashes[0][:12]}...",
+                    reason="Hash-like artifacts may be useful for offline credential analysis in controlled labs.",
+                    severity="medium",
+                )
+            )
+
+        b64 = [value for value in BASE64_RE.findall(body) if len(value) % 4 == 0]
+        if b64 and any(token in lower_path for token in ("backup", "debug", "config", "token", "secret")):
+            findings.append(
+                _result(
+                    "encoded_secret_candidate",
+                    True,
+                    fetched.get("url") or url,
+                    evidence=f"base64-like values={len(b64)}",
+                    reason="Encoded-looking values in sensitive paths may hide secrets or tokens.",
+                    severity="medium",
+                )
+            )
+
+    return findings
 
 
 def exposure_findings(base_url: str, extra_paths: List[str]) -> List[Dict[str, Any]]:
@@ -279,6 +480,7 @@ def run_web_assessment(
         for item in [
             *header_findings(base_url),
             *exposure_findings(base_url, extra_paths or []),
+            *passive_pattern_findings(base_url, extra_paths or []),
             *run_whatweb(base_url, target),
             *(run_nuclei(base_url, target) if include_nuclei else []),
         ]:
