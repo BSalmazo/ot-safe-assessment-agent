@@ -54,6 +54,28 @@ def _has_ssh_and_credentials(state: Dict[str, Any]) -> bool:
     return has_ssh and _has_credentials(state)
 
 
+def _has_smb(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    return bool(ports & {139, 445}) or any(str(v.get("name", "")).lower() in {"smb", "microsoft-ds", "netbios-ssn"} for v in services.values())
+
+
+def _has_ldap_or_kerberos(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    names = {str(v.get("name", "")).lower() for v in services.values()}
+    return bool(ports & {88, 389, 636, 3268, 3269}) or bool(names & {"kerberos", "ldap", "ldaps"})
+
+
+def _has_ot_protocol(state: Dict[str, Any]) -> bool:
+    ports = set(state.get("ports", []))
+    services = state.get("services", {})
+    names = " ".join(str(v.get("name", "")).lower() for v in services.values())
+    return bool(ports & {102, 502, 1962, 2404, 4840, 9600, 20000, 44818, 47808}) or any(
+        token in names for token in ("modbus", "s7", "bacnet", "dnp3", "opc", "ethernet-ip")
+    )
+
+
 TACTICS: List[Tactic] = [
     Tactic(
         name="preflight_connectivity",
@@ -86,6 +108,30 @@ TACTICS: List[Tactic] = [
         condition=_has_ftp,
         priority=40,
         outputs=["anonymous_access", "files", "flags"],
+    ),
+    Tactic(
+        name="smb_share_enum",
+        phase="enumeration",
+        description="Enumerate SMB shares and readable artifacts in controlled lab mode.",
+        condition=_has_smb,
+        priority=42,
+        outputs=["shares", "readable_files", "credential_artifacts"],
+    ),
+    Tactic(
+        name="ldap_ad_passive_enum",
+        phase="enumeration",
+        description="Identify LDAP/Kerberos/AD surfaces and plan authenticated passive enumeration.",
+        condition=_has_ldap_or_kerberos,
+        priority=43,
+        outputs=["domain_hints", "identity_surface", "auth_requirements"],
+    ),
+    Tactic(
+        name="ot_protocol_fingerprint",
+        phase="ot_fingerprint",
+        description="Fingerprint OT/ICS protocols only; no write/control actions by default.",
+        condition=_has_ot_protocol,
+        priority=44,
+        outputs=["protocol", "vendor_hint", "safe_action"],
     ),
     Tactic(
         name="artifact_credential_extraction",

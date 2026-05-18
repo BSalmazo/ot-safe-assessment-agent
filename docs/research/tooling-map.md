@@ -43,6 +43,11 @@ Source: https://aliasrobotics.github.io/cai/agents/
 | OT/ICS protocols | awesome-industrial-protocols | Protocol-specific reading and tooling for Modbus, S7, DNP3, BACnet, EtherNet/IP, OPC, etc. |
 | OT/ICS scanner | scada-scanner | Example of multi-protocol ICS fingerprinting across Modbus, S7, DNP3, BACnet, EtherNet/IP. |
 | OT/ICS scanner | PLCscan | PLC identification/fingerprinting reference, especially for ICS lab scenarios. |
+| Testing standard | PTES | Full assessment lifecycle: scope, intel, threat modeling, vuln analysis, exploitation, post-exploitation, reporting. |
+| Web testing standard | OWASP WSTG | Structured web test categories for auth, session, authorization, input validation, config, and client-side testing. |
+| Internal methodology | InternalAllTheThings | AD/internal attack-path taxonomy, tools, and post-access identity/privilege concepts. |
+| CTF learning paths | HackThisSite / HTB / TryHackMe repos | Useful recurring patterns and multi-step chains, treated as pattern sources rather than hardcoded answers. |
+| OT/ICS tools | ICS-Pentesting-Tools / ICS-Security-Tools / awesome-ics-writeups | Protocol/tool inventory and writeup-derived OT fingerprinting concepts. |
 
 Sources:
 

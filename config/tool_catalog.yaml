@@ -121,6 +121,62 @@ tools:
     install_hint: "apt install onesixtyone"
     outputs: [text]
     agent_use: "Check common SNMP community strings in lab/CTF mode."
+
+  sqlmap:
+    phase: web_injection_validation
+    priority: optional
+    install_hint: "apt install sqlmap"
+    outputs: [text, json]
+    agent_use: "SQL injection validation only in explicitly authorized lab/CTF mode; never run by default against public targets."
+  jwt_tool:
+    phase: auth_token_analysis
+    priority: optional
+    install_hint: "pipx install git+https://github.com/ticarpi/jwt_tool"
+    outputs: [text]
+    agent_use: "Decode and assess JWT metadata locally; forging/signing tests require lab mode."
+  ldapsearch:
+    phase: ldap_ad_enumeration
+    priority: medium
+    install_hint: "apt install ldap-utils"
+    outputs: [ldif, text]
+    agent_use: "Passive LDAP metadata and authenticated AD enumeration when credentials are available."
+  bloodhound_python:
+    phase: ad_graph_enumeration
+    priority: optional
+    install_hint: "pipx install bloodhound"
+    outputs: [json]
+    agent_use: "Build AD relationship graph after authorization and credentials are available."
+  certipy:
+    phase: adcs_enumeration
+    priority: optional
+    install_hint: "pipx install certipy-ad"
+    outputs: [text, json]
+    agent_use: "Enumerate ADCS/certificate-service misconfigurations in internal labs."
+  netexec:
+    phase: internal_service_validation
+    priority: optional
+    install_hint: "pipx install git+https://github.com/Pennyw0rth/NetExec"
+    outputs: [text, json]
+    agent_use: "Bounded credential validation and SMB/LDAP/WinRM enumeration in authorized internal labs."
+  plcscan:
+    phase: ot_fingerprint
+    priority: optional
+    install_hint: "clone/use PLCscan or OT distro package"
+    outputs: [text]
+    agent_use: "Read-only PLC/device fingerprinting in OT labs."
+  s7scan:
+    phase: ot_fingerprint
+    priority: optional
+    install_hint: "install from trusted OT tooling source"
+    outputs: [text]
+    agent_use: "Read-only Siemens S7 identification in OT labs."
+  opcua_client:
+    phase: ot_fingerprint
+    priority: optional
+    install_hint: "apt/pip install opcua client tooling"
+    outputs: [text]
+    agent_use: "OPC UA endpoint and certificate metadata enumeration; no write operations by default."
+
   scada_scanner:
     phase: ot_fingerprint
     priority: optional
@@ -141,3 +197,12 @@ references:
   lolbas: "https://lolbas-project.github.io/"
   awesome_ics_security: "https://github.com/hslatman/awesome-industrial-control-system-security"
   awesome_industrial_protocols: "https://github.com/Orange-Cyberdefense/awesome-industrial-protocols"
+
+  ptes: "https://github.com/penetration-testing-execution-standard/ptes"
+  owasp_wstg: "https://github.com/OWASP/wstg"
+  internal_all_the_things: "https://github.com/swisskyrepo/InternalAllTheThings"
+  hackthissite_missions: "https://github.com/jasonally/hack-this-site-missions"
+  tryhackme_learning_path: "https://github.com/0xneobyte/TryHackMe-Learning-Path-From-Beginner-to-Expert"
+  ics_pentesting_tools: "https://github.com/kh4sh3i/ICS-Pentesting-Tools"
+  ics_security_tools: "https://github.com/ITI/ICS-Security-Tools"
+  awesome_ics_writeups: "https://github.com/neutrinoguy/awesome-ics-writeups"

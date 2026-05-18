@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any, Dict, List
 
-from pattern_knowledge import pattern_summary
+from pattern_knowledge import methodology_summary, ot_port_hints, pattern_summary, tool_hints
 
 
 SAFE_MODULES = [
@@ -19,6 +19,12 @@ SAFE_MODULES = [
     "cve_research",
     "exploit_reference_review",
     "ssh_credential_validation",
+    "smb_share_enum",
+    "ldap_ad_passive_enum",
+    "ot_protocol_fingerprint",
+    "nuclei_template_correlation",
+    "content_discovery_ffuf",
+    "post_access_readonly_enum",
     "ctf_objective_checks",
 ]
 
@@ -83,7 +89,10 @@ def build_brain_context(report: Dict[str, Any], share_secrets: bool = False) -> 
         "successful_observations": compact(successful, 30),
         "failed_observations": compact(failed, 12),
         "available_safe_modules": SAFE_MODULES,
+        "methodology": methodology_summary(),
         "pattern_knowledge": pattern_summary(),
+        "tool_decision_hints": tool_hints(),
+        "ot_protocol_hints": ot_port_hints(runtime.get("open_ports") or []),
     }
     if report.get("auto"):
         context["auto"] = report["auto"]
