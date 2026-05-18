@@ -560,6 +560,7 @@ def main() -> int:
     parser.add_argument("--verbose", action="store_true", help="Print detailed recon and all attempts")
     parser.add_argument("--brain", action="store_true", help="Use OpenAI as a reasoning layer after local collection")
     parser.add_argument("--brain-model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), help="OpenAI model for --brain")
+    parser.add_argument("--nuclei", action="store_true", help="Run nuclei templates during web assessment. Disabled by default because it can be slow.")
     parser.add_argument(
         "--brain-share-secrets",
         action="store_true",
@@ -721,7 +722,7 @@ def main() -> int:
         return 1
 
     report = load_report(report_path)
-    web_findings = run_web_assessment(base_urls, display_target)
+    web_findings = run_web_assessment(base_urls, display_target, include_nuclei=args.nuclei)
     if web_findings:
         report.setdefault("objectives", []).extend(web_findings)
         refresh_report_summary(report)

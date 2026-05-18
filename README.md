@@ -118,6 +118,11 @@ Também é possível escolher o modelo:
 ./agent.py https://www.exemplo-autorizado.com --brain --brain-model gpt-4o-mini
 ```
 
+O `nuclei` não roda por padrão porque pode demorar bastante. Para ativar manualmente:
+```bash
+./agent.py https://www.exemplo-autorizado.com --nuclei
+```
+
 As táticas são implementadas como módulos genéricos por comportamento, não por máquina específica. Exemplos atuais:
 - flag em caminhos HTTP comuns ou aprendidos
 - FTP anonymous e leitura de arquivos de texto

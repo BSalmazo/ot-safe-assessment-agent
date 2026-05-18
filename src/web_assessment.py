@@ -187,7 +187,7 @@ def run_nuclei(base_url: str, target: str) -> List[Dict[str, Any]]:
     return findings
 
 
-def run_web_assessment(base_urls: List[str], target: str) -> List[Dict[str, Any]]:
+def run_web_assessment(base_urls: List[str], target: str, include_nuclei: bool = False) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     seen = set()
     for base_url in base_urls:
@@ -197,7 +197,7 @@ def run_web_assessment(base_urls: List[str], target: str) -> List[Dict[str, Any]
             *header_findings(base_url),
             *sensitive_path_findings(base_url),
             *run_whatweb(base_url, target),
-            *run_nuclei(base_url, target),
+            *(run_nuclei(base_url, target) if include_nuclei else []),
         ]:
             key = (item.get("objective_type"), item.get("source"), item.get("evidence"))
             if key in seen:
