@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 from urllib.request import Request, urlopen
 
 from state import safe_target_name
@@ -67,6 +67,22 @@ def _result(
         "severity": severity,
         "observed_at_utc": _now(),
     }
+
+
+def canonical_source(url: str) -> str:
+    parsed = urlparse(url)
+    if not parsed.netloc:
+        return url
+    host = parsed.hostname or parsed.netloc
+    path = parsed.path or "/"
+    return urlunparse(("https", host, path, "", "", ""))
+
+
+def canonical_finding_key(item: Dict[str, Any]) -> tuple[str, str, str]:
+    source = canonical_source(str(item.get("source") or ""))
+    evidence = str(item.get("evidence") or "")
+    evidence = evidence.replace("HTTP 200 ", "")
+    return (str(item.get("objective_type") or ""), source, evidence)
 
 
 def _scan_dir(target: str) -> Path:
@@ -264,9 +280,10 @@ def run_web_assessment(
             *run_whatweb(base_url, target),
             *(run_nuclei(base_url, target) if include_nuclei else []),
         ]:
-            key = (item.get("objective_type"), item.get("source"), item.get("evidence"))
+            key = canonical_finding_key(item)
             if key in seen:
                 continue
+            item["canonical_source"] = canonical_source(str(item.get("source") or ""))
             findings.append(item)
             seen.add(key)
     return findings

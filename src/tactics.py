@@ -43,6 +43,10 @@ def _has_credentials(state: Dict[str, Any]) -> bool:
     return bool(state.get("credentials"))
 
 
+def _ctf_mode(state: Dict[str, Any]) -> bool:
+    return bool(state.get("ctf_mode"))
+
+
 def _has_ssh_and_credentials(state: Dict[str, Any]) -> bool:
     ports = set(state.get("ports", []))
     services = state.get("services", {})
@@ -111,7 +115,7 @@ TACTICS: List[Tactic] = [
         name="flag_validation",
         phase="objective",
         description="Separate real flags from low-confidence candidates.",
-        condition=lambda state: bool(state.get("objectives")),
+        condition=lambda state: _ctf_mode(state) and bool(state.get("objectives")),
         priority=70,
         outputs=["flag_captured", "flag_candidate"],
     ),

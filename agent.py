@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 ROOT_DIR = Path(__file__).resolve().parent
 VENV_PYTHON = ROOT_DIR / ".venv" / "bin" / "python"
@@ -57,6 +57,16 @@ from state import (  # noqa: E402
 )
 from tactics import planned_tactics, serialize_plan  # noqa: E402
 from web_assessment import run_web_assessment  # noqa: E402
+
+
+WEB_FINDING_TYPES = {
+    "security_header_missing",
+    "sensitive_path_exposed",
+    "technology_disclosure",
+    "technology_fingerprint",
+    "vulnerability_signal",
+    "sensitive_data_exposed",
+}
 
 
 DEFAULT_FLAG_PATHS = ["/flag", "/flag.txt", "/user.txt", "/root.txt", "/static/flag.txt"]
@@ -275,12 +285,7 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
                     for x in objectives
                     if x.get("objective_type")
                     in {
-                        "security_header_missing",
-                        "sensitive_path_exposed",
-                        "technology_disclosure",
-                        "technology_fingerprint",
-                        "vulnerability_signal",
-                        "sensitive_data_exposed",
+                        *WEB_FINDING_TYPES,
                     }
                     and x.get("success") is True
                 ]
@@ -291,6 +296,35 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
             "objectives_successful": len([x for x in objectives if x.get("success") is True]),
         }
     )
+
+
+def canonical_objective_source(objective: Dict[str, Any]) -> str:
+    source = str(objective.get("canonical_source") or objective.get("source") or "")
+    parsed = urlparse(source)
+    if not parsed.netloc:
+        return source
+    return urlunparse(("https", parsed.hostname or parsed.netloc, parsed.path or "/", "", "", ""))
+
+
+def dedupe_report_objectives(report: Dict[str, Any]) -> None:
+    deduped: List[Dict[str, Any]] = []
+    seen = set()
+    for objective in report.get("objectives", []):
+        if objective.get("objective_type") in WEB_FINDING_TYPES:
+            key = (
+                objective.get("objective_type"),
+                canonical_objective_source(objective),
+                objective.get("evidence"),
+                objective.get("reason"),
+            )
+        else:
+            key = (objective.get("objective_type"), objective.get("source"), objective.get("evidence"), objective.get("reason"))
+        if key in seen:
+            continue
+        deduped.append(objective)
+        seen.add(key)
+    report["objectives"] = deduped
+    refresh_report_summary(report)
 
 
 def add_runtime_context(
@@ -336,7 +370,15 @@ def dedupe_objectives(objectives: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     deduped = []
     seen = set()
     for objective in objectives:
-        key = (objective.get("objective_type"), objective.get("source"), objective.get("evidence"))
+        if objective.get("objective_type") in WEB_FINDING_TYPES:
+            key = (
+                objective.get("objective_type"),
+                canonical_objective_source(objective),
+                objective.get("evidence"),
+                objective.get("reason"),
+            )
+        else:
+            key = (objective.get("objective_type"), objective.get("source"), objective.get("evidence"))
         if key in seen:
             continue
         deduped.append(objective)
@@ -383,14 +425,7 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
         objective
         for objective in successful
         if objective.get("objective_type")
-        in {
-            "security_header_missing",
-            "sensitive_path_exposed",
-            "technology_disclosure",
-            "technology_fingerprint",
-            "vulnerability_signal",
-            "sensitive_data_exposed",
-        }
+        in WEB_FINDING_TYPES
         and objective.get("evidence")
     ]
 
@@ -453,7 +488,8 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
             severity = str(finding.get("severity") or "info").upper()
             evidence = " ".join(str(finding.get("evidence") or "").split())[:180]
             reason = f" - {finding.get('reason')}" if finding.get("reason") else ""
-            print(f"- [{severity}] {finding.get('objective_type')}: {evidence} ({finding.get('source')}){reason}")
+            source = finding.get("canonical_source") or finding.get("source")
+            print(f"- [{severity}] {finding.get('objective_type')}: {evidence} ({source}){reason}")
 
     if credentials:
         print("\nCredentials:")
@@ -593,6 +629,7 @@ def main() -> int:
     run_ctf_checks = should_run_ctf_objectives(target_host, args.ctf)
 
     target_state = load_state(display_target)
+    target_state["ctf_mode"] = run_ctf_checks
 
     print("== Agent ==", flush=True)
     print(f"Destination: {display_target}", flush=True)
@@ -752,7 +789,7 @@ def main() -> int:
     )
     if web_findings:
         report.setdefault("objectives", []).extend(web_findings)
-        refresh_report_summary(report)
+        dedupe_report_objectives(report)
         save_report(report_path, report)
     summary = report.get("summary", {})
     print_step(
