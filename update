@@ -290,6 +290,96 @@ install_pipx_tools() {
   done
 }
 
+install_jwt_tool_fallback() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  if command -v jwt_tool >/dev/null 2>&1; then
+    return
+  fi
+
+  ensure_local_bin
+  local tools_dir="$HOME/.local/share/ot-agent-tools"
+  local jwt_dir="$tools_dir/jwt_tool"
+  local jwt_venv="$tools_dir/jwt_tool-venv"
+  mkdir -p "$tools_dir"
+
+  print_status "Instalando jwt_tool via fallback venv..."
+  if [ -d "$jwt_dir/.git" ]; then
+    git -C "$jwt_dir" pull --ff-only >/dev/null 2>&1 || true
+  else
+    git clone --depth 1 https://github.com/ticarpi/jwt_tool.git "$jwt_dir" >/dev/null 2>&1 || true
+  fi
+
+  if [ ! -f "$jwt_dir/jwt_tool.py" ]; then
+    printf '  skip    jwt_tool (repo clone failed)\n'
+    return
+  fi
+
+  python3 -m venv "$jwt_venv" >/dev/null 2>&1 || true
+  "$jwt_venv/bin/python" -m pip --disable-pip-version-check install -q --upgrade pip setuptools wheel >/dev/null 2>&1 || true
+  if [ -f "$jwt_dir/requirements.txt" ]; then
+    "$jwt_venv/bin/python" -m pip --disable-pip-version-check install -q -r "$jwt_dir/requirements.txt" >/dev/null 2>&1 || true
+  fi
+  "$jwt_venv/bin/python" -m pip --disable-pip-version-check install -q pyjwt cryptography requests >/dev/null 2>&1 || true
+
+  cat > "$LOCAL_BIN/jwt_tool" <<EOF_JWT_TOOL
+#!/usr/bin/env bash
+exec "$jwt_venv/bin/python" "$jwt_dir/jwt_tool.py" "\$@"
+EOF_JWT_TOOL
+  chmod +x "$LOCAL_BIN/jwt_tool"
+}
+
+install_netexec_fallback() {
+  export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
+  if command -v netexec >/dev/null 2>&1 || command -v nxc >/dev/null 2>&1; then
+    normalize_tool_aliases
+    return
+  fi
+
+  ensure_local_bin
+  local tools_dir="$HOME/.local/share/ot-agent-tools"
+  local nxc_dir="$tools_dir/NetExec"
+  local nxc_venv="$tools_dir/netexec-venv"
+  mkdir -p "$tools_dir"
+
+  print_status "Instalando NetExec via fallback venv..."
+  if [ -d "$nxc_dir/.git" ]; then
+    git -C "$nxc_dir" pull --ff-only >/dev/null 2>&1 || true
+  else
+    git clone --depth 1 https://github.com/Pennyw0rth/NetExec.git "$nxc_dir" >/dev/null 2>&1 || true
+  fi
+
+  if [ ! -d "$nxc_dir" ]; then
+    printf '  skip    netexec (repo clone failed)\n'
+    return
+  fi
+
+  python3 -m venv "$nxc_venv" >/dev/null 2>&1 || true
+  "$nxc_venv/bin/python" -m pip --disable-pip-version-check install -q --upgrade pip setuptools wheel >/dev/null 2>&1 || true
+  "$nxc_venv/bin/python" -m pip --disable-pip-version-check install -q "$nxc_dir" >/dev/null 2>&1 || true
+
+  if [ -x "$nxc_venv/bin/nxc" ]; then
+    ln -sf "$nxc_venv/bin/nxc" "$LOCAL_BIN/nxc"
+    ln -sf "$nxc_venv/bin/nxc" "$LOCAL_BIN/netexec"
+  else
+    if ! "$nxc_venv/bin/python" -c "import nxc" >/dev/null 2>&1; then
+      printf '  skip    netexec (venv install failed)\n'
+      return
+    fi
+    cat > "$LOCAL_BIN/nxc" <<EOF_NXC
+#!/usr/bin/env bash
+exec "$nxc_venv/bin/python" -m nxc "\$@"
+EOF_NXC
+    chmod +x "$LOCAL_BIN/nxc"
+    ln -sf "$LOCAL_BIN/nxc" "$LOCAL_BIN/netexec"
+  fi
+}
+
+install_python_tool_fallbacks() {
+  install_jwt_tool_fallback
+  install_netexec_fallback
+  normalize_tool_aliases
+}
+
 normalize_tool_aliases() {
   ensure_local_bin
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
@@ -591,6 +681,7 @@ main() {
   install_release_tools
   install_pipx_tools
   normalize_tool_aliases
+  install_python_tool_fallbacks
   ensure_reference_repos
   install_ot_tool_wrappers
   ensure_seclists_fallback
