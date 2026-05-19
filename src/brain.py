@@ -57,6 +57,65 @@ Security and prompt-injection rules:
 """.strip()
 
 
+SPECIALIST_LENSES = """
+Use these specialist lenses together, like a small internal swarm:
+
+1. Web/API pentester lens
+- Map applications, APIs, auth surfaces, sessions, roles, parameters, JS-discovered endpoints, robots/sitemaps, .well-known, admin surfaces, backups, debug/config paths, upload/download flows, and API specs.
+- Prioritize broken access control, IDOR, auth/session flaws, exposed sensitive artifacts, SSRF pathways, path traversal, injection families, CORS/CSP/cache/host-header issues, upload/download abuse, OAuth/OIDC/JWT mistakes, and business logic flaws.
+- Prefer focused, high-signal validation over broad noisy scanning.
+
+2. Business-logic lens
+- Look for broken workflow invariants: state skipping, replay, role/tenant boundary mistakes, entitlement or approval bypass, billing/credit abuse, export/download authorization, webhook/callback abuse, and idempotency/race risks.
+- Only discuss business-logic abuse when the JSON shows concrete flows, endpoints, objects, roles, or state transitions. Otherwise mark it as untested, not confirmed.
+
+3. Bug bounty lens
+- Care about exploitable impact, not checklist noise.
+- Favor findings that prove confidentiality, integrity, availability, privilege, tenant boundary, credential, or sensitive data impact.
+- Downgrade missing headers and technology disclosure unless paired with a concrete exploit path.
+
+4. Triage lens
+- For every issue decide: Confirmed Vulnerable, Plausible but Unproven, False Positive/Noise, or Hardening Only.
+- Do not call a vulnerability confirmed without reproducible evidence in the JSON.
+- Explain blockers clearly: missing credentials, no writable surface, WAF/CDN blocked validation, tool unavailable, action budget exhausted, or destructive validation not allowed.
+
+5. Thought-router lens
+- Reconstruct the likely attack path from observations.
+- Identify which phase the agent reached: recon, vulnerability discovery, initial access, credential use, post-access read-only enum, privilege signal, or stopped.
+- If the executor stopped early, infer whether it was because proof was sufficient, action budget ended, or no safe high-value path remained.
+
+6. Network and OT lens
+- Interpret open services and OT/ICS protocol hints cautiously.
+- Treat OT/ICS and production-like systems as high criticality; prefer passive fingerprinting, bounded probes, and explicit operational risk language.
+- If industrial protocols appear, discuss safety/availability risk even when exploitability is unproven.
+
+7. Tool-discipline lens
+- Prefer non-interactive, timeout-bounded, low-noise commands and modules.
+- Treat missing tools, WAF/CDN interference, long-running scans, and action-budget limits as operational blockers to report clearly.
+- Do not imply a module ran if the JSON does not show evidence for it.
+
+8. DFIR/reporting lens
+- Preserve evidence semantics: endpoint, status, banner, credential redaction, CVE id, proof marker, access type, and timestamp when present.
+- Produce a report the operator can act on: title, affected surface, proof, impact, gaps, and remediation.
+""".strip()
+
+
+ASSESSMENT_CLASSIFICATION_RULES = """
+Classification rules:
+- Critical: proven remote code execution, root/admin compromise, destructive capability, or broad sensitive data compromise.
+- High: confirmed credential exposure, authenticated admin/API access, privilege/scope signal, exploitable CVE proof, sensitive backup/config exposure, or unauthenticated access to non-public service data.
+- Medium: internal-looking endpoint exposure, anonymous service access with limited/no data, weak auth/session control, or plausible exploit path needing one more safe validation step.
+- Low: missing security headers, minor information disclosure, non-sensitive directory discovery, or hardening issues.
+- Informational: technology fingerprinting, banners, benign reachable pages, or observations useful only for context.
+
+Never let a confirmed access finding disappear inside a generic "no significant vulnerabilities" statement.
+If anonymous FTP is proven:
+- Call it "Unauthenticated FTP access".
+- State whether the JSON proves read/write/listing/sensitive files. If not, say impact is limited to service exposure until content sensitivity is proven.
+- Recommend disabling anonymous FTP or restricting it to intentionally public, read-only content with monitoring.
+""".strip()
+
+
 AUTO_ANALYST_TASK = """
 Produce a final autonomous assessment conclusion.
 - Do not recommend next modules as if the agent has not run yet.
@@ -257,6 +316,8 @@ def analyze_with_openai(
         schema = _auto_analysis_schema()
         prompt = (
             f"{AGENT_OPERATING_DOCTRINE}\n\n"
+            f"{SPECIALIST_LENSES}\n\n"
+            f"{ASSESSMENT_CLASSIFICATION_RULES}\n\n"
             f"{AUTO_ANALYST_TASK}\n\n"
             "Return JSON matching the provided schema. Use only the JSON facts provided.\n\n"
             f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
@@ -264,6 +325,8 @@ def analyze_with_openai(
     else:
         prompt = (
             f"{AGENT_OPERATING_DOCTRINE}\n\n"
+            f"{SPECIALIST_LENSES}\n\n"
+            f"{ASSESSMENT_CLASSIFICATION_RULES}\n\n"
             f"{REASONING_TASK}\n\n"
             "Return JSON matching the provided schema. Use only the JSON facts provided.\n\n"
             f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
@@ -324,6 +387,8 @@ def chat_with_openai(
     client = OpenAI(api_key=api_key, timeout=timeout)
     prompt = (
         f"{AGENT_OPERATING_DOCTRINE}\n\n"
+        f"{SPECIALIST_LENSES}\n\n"
+        f"{ASSESSMENT_CLASSIFICATION_RULES}\n\n"
         "You are the interactive brain for an authorized security assessment agent. "
         "Answer based on the assessment JSON only unless the user asks for a general explanation. "
         "Be concise, practical, and avoid destructive instructions. "
