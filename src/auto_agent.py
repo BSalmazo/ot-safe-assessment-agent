@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -11,6 +13,30 @@ from brain import analyze_with_openai, build_brain_context
 from cve_research import run_cve_research
 from recon import run_http_recon
 from web_assessment import run_web_assessment
+
+AUTO_WEB_FINDING_TYPES = {
+    "sensitive_data_exposed",
+    "sensitive_path_exposed",
+    "security_header_missing",
+    "technology_disclosure",
+    "technology_fingerprint",
+    "api_surface_discovered",
+    "auth_surface_discovered",
+    "api_injection_signal",
+    "business_logic_surface",
+}
+
+API_PROBE_CANDIDATES = [
+    "/rest/products/search?q=",
+    "/rest/products/search?q=%27",
+    "/rest/user/whoami",
+    "/rest/user/login",
+    "/api/Challenges",
+    "/rest/admin/application-configuration",
+    "/rest/languages",
+    "/rest/products/1/reviews",
+    "/rest/basket/1",
+]
 
 
 @dataclass
@@ -100,9 +126,7 @@ def _summary(report: Dict[str, Any]) -> Dict[str, int]:
             [
                 x
                 for x in objectives
-                if x.get("objective_type")
-                in {"sensitive_data_exposed", "sensitive_path_exposed", "security_header_missing", "technology_disclosure", "technology_fingerprint"}
-                and x.get("success")
+                if x.get("objective_type") in AUTO_WEB_FINDING_TYPES and x.get("success")
             ]
         ),
         "cves": len([x for x in objectives if x.get("objective_type") == "cve_candidate" and x.get("success")]),
@@ -142,6 +166,43 @@ def _has_objective(report: Dict[str, Any], objective_type: str) -> bool:
     return any(item.get("objective_type") == objective_type and item.get("success") for item in report.get("objectives", []))
 
 
+def _api_paths(report: Dict[str, Any]) -> List[str]:
+    paths: List[str] = []
+    for path in _discovered_paths(report):
+        lower_path = path.lower()
+        if any(token in lower_path for token in ("/api/", "/rest/", "graphql", "swagger", "openapi")):
+            paths.append(path)
+    return paths
+
+
+def _looks_like_juice_shop(report: Dict[str, Any]) -> bool:
+    runtime = report.get("runtime_context") or {}
+    http = runtime.get("http") or {}
+    haystack = " ".join(
+        [
+            str(page.get("title") or "")
+            for page in http.get("pages") or []
+        ]
+        + _discovered_paths(report)
+    ).lower()
+    return "juice shop" in haystack or "main.js" in haystack and "runtime.js" in haystack
+
+
+def _looks_like_json(body: str) -> bool:
+    text = body.strip()
+    if not text or text[0] not in "[{":
+        return False
+    try:
+        json.loads(text)
+        return True
+    except json.JSONDecodeError:
+        return False
+
+
+def _sql_error_seen(body: str) -> bool:
+    return bool(re.search(r"sql|sqlite|syntax error|database error|sequelize|mysql|postgres|ora-", body, re.I))
+
+
 def _credential_usernames(report: Dict[str, Any]) -> List[str]:
     usernames: List[str] = []
     for item in report.get("objectives", []):
@@ -173,8 +234,12 @@ def choose_next_action(state: AutoState) -> Dict[str, Any]:
         return {"action": "validate_admin_access", "reason": "Validate exposed credentials against safe controlled access proof endpoints."}
     if _has_objective(report, "access_proven") and "post_access_enum" not in state.completed_actions:
         return {"action": "post_access_enum", "reason": "Access was proven; enumerate safe controlled post-access evidence."}
+    if (_api_paths(report) or _looks_like_juice_shop(report)) and "api_surface_probe" not in state.completed_actions:
+        return {"action": "api_surface_probe", "reason": "Validate discovered REST/API surfaces and look for safe error signals."}
     if paths and "targeted_fetch" not in state.completed_actions:
-        interesting = [p for p in paths if any(t in p.lower() for t in ("backup", "debug", "internal", "admin", "vulnerable"))]
+        interesting = [
+            p for p in paths if any(t in p.lower() for t in ("backup", "debug", "internal", "admin", "vulnerable", "/api/", "/rest/"))
+        ]
         return {"action": "targeted_fetch", "paths": interesting[:8], "reason": "Fetch high-signal paths to collect proof snippets."}
     return {"action": "summarize_and_stop", "reason": "No additional safe high-value action remains."}
 
@@ -301,6 +366,55 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
         if not items:
             result["status"] = "miss"
 
+    elif name == "api_surface_probe":
+        candidate_paths: List[str] = []
+        for path in _api_paths(state.report):
+            if path not in candidate_paths:
+                candidate_paths.append(path)
+        if candidate_paths or _looks_like_juice_shop(state.report):
+            for candidate in API_PROBE_CANDIDATES:
+                if candidate not in candidate_paths:
+                    candidate_paths.append(candidate)
+
+        items = []
+        for path in candidate_paths[:12]:
+            for base_url in state.base_urls[:1]:
+                url = urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
+                fetched = _fetch_url(url, timeout=3)
+                status = int(fetched.get("status") or 0)
+                body = fetched.get("body_prefix") or ""
+                if status == 0:
+                    continue
+                lower_path = path.lower()
+                if 200 <= status < 400:
+                    if _looks_like_json(body) or any(token in lower_path for token in ("/api/", "/rest/")):
+                        objective_type = "api_surface_discovered"
+                        reason = "Public REST/API endpoint responded to a bounded GET probe."
+                        severity = "info"
+                        if any(token in lower_path for token in ("login", "user", "whoami", "basket")):
+                            objective_type = "auth_surface_discovered"
+                            reason = "Authentication, user, or object-scoped API surface was reachable and should be tested with roles/credentials."
+                            severity = "medium"
+                        if any(token in lower_path for token in ("basket", "order", "checkout", "coupon", "wallet", "payment")):
+                            objective_type = "business_logic_surface"
+                            reason = "Business object/API flow was reachable; role, object, and workflow invariants should be tested."
+                            severity = "medium"
+                        items.append(_objective(objective_type, url, f"HTTP {status} {path}", severity=severity, reason=reason))
+                elif status >= 400 and _sql_error_seen(body):
+                    items.append(
+                        _objective(
+                            "api_injection_signal",
+                            url,
+                            f"HTTP {status} SQL/database error signal",
+                            severity="medium",
+                            reason="A bounded API probe produced database/error text; validate carefully before confirming injection.",
+                        )
+                    )
+                break
+        result["added"] = _append_unique(state.report, items)
+        if not items:
+            result["status"] = "miss"
+
     elif name == "targeted_fetch":
         items = []
         for path in action.get("paths", [])[:8]:
@@ -383,6 +497,17 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         proof.append(f"Internal-looking API endpoint was publicly reachable at {internal_source}.")
         remediation.append("Require authentication for internal API paths and remove them from public routing.")
 
+    api_source = _source_for(report, "api_surface_discovered") or _source_for(report, "auth_surface_discovered")
+    if api_source:
+        attack_path.append(f"REST/API surface was mapped at {api_source}.")
+        proof.append(f"Bounded API probing confirmed a reachable endpoint at {api_source}.")
+
+    api_injection_source = _source_for(report, "api_injection_signal")
+    if api_injection_source:
+        attack_path.append(f"API error probing produced an injection-relevant signal at {api_injection_source}.")
+        proof.append(f"Database/error signal observed at {api_injection_source}.")
+        remediation.append("Review API input handling and add regression tests for injection/error disclosure.")
+
     cve_source = _source_for(report, "cve_exploited")
     if cve_source:
         attack_path.append(f"Controlled CVE validation succeeded at {cve_source}.")
@@ -440,6 +565,8 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         outcome = "Access path proven; deeper authenticated impact not confirmed."
     elif summary.get("cves_exploited"):
         outcome = "Exploitable issue proven in controlled lab."
+    elif api_source and not remediation:
+        outcome = "Application/API surface mapped; no high-confidence exploit proven yet."
     elif summary.get("credentials") or summary.get("web_findings"):
         outcome = "Security risk confirmed; exploitation proof pending or not applicable."
     else:

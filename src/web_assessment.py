@@ -319,6 +319,21 @@ def _looks_like_html_fallback(path: str, body: str, content_type: str) -> bool:
     return any(marker in lower_body for marker in ("<!doctype html", "<html", "<app-root", "<app-root>", "owasp juice shop"))
 
 
+def _looks_like_unconfirmed_artifact_route(path: str, body: str, content_type: str) -> bool:
+    lower_path = path.lower()
+    lower_body = body[:5000].lower()
+    lower_content_type = content_type.lower()
+    if not any(token in lower_path for token in ("backup", "backups", "admin_area")):
+        return False
+    if "text/html" not in lower_content_type:
+        return False
+    if _body_sensitive_tokens(body):
+        return False
+    if "index of /" in lower_body and "parent directory" in lower_body:
+        return False
+    return any(marker in lower_body for marker in ("<!doctype html", "<html", "<app-root", "<app-root>", "owasp juice shop"))
+
+
 def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str, str]:
     lower_path = path.lower()
     lower_content_type = content_type.lower()
@@ -522,6 +537,8 @@ def exposure_findings(base_url: str, extra_paths: List[str], deadline: float | N
             continue
         content_type = str((fetched.get("headers") or {}).get("content-type") or "")
         if _looks_like_html_fallback(path, body, content_type):
+            continue
+        if _looks_like_unconfirmed_artifact_route(path, body, content_type):
             continue
         reason, severity = _exposure_reason(path, body, content_type)
         objective_type = "sensitive_data_exposed" if severity in {"high", "medium"} else "sensitive_path_exposed"

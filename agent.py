@@ -77,6 +77,10 @@ WEB_FINDING_TYPES = {
     "database_error_disclosure",
     "hash_artifact_discovered",
     "encoded_secret_candidate",
+    "api_surface_discovered",
+    "auth_surface_discovered",
+    "api_injection_signal",
+    "business_logic_surface",
     "assessment_budget_exhausted",
 }
 
