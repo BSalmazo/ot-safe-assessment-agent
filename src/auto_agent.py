@@ -74,10 +74,19 @@ class AutoState:
     report: Dict[str, Any]
     include_nuclei: bool = False
     allow_active: bool = False
+    aggressive: bool = False
+    ask_before_exploit: bool = False
     max_steps: int = 8
     steps: List[Dict[str, Any]] = field(default_factory=list)
     completed_actions: set[str] = field(default_factory=set)
     stop_reason: str = "max_steps_reached"
+
+
+ACTIVE_VALIDATION_ACTIONS = {
+    "auth_bypass_probe",
+    "validate_admin_access",
+    "validate_simulated_cve",
+}
 
 
 def _fetch_url(url: str, timeout: int = 6) -> Dict[str, Any]:
@@ -188,6 +197,18 @@ def _objective(
     if extra:
         item.update(extra)
     return item
+
+
+def _confirm_active_action(state: AutoState, action: Dict[str, Any]) -> bool:
+    if not state.ask_before_exploit:
+        return True
+    name = action.get("action") or "active_validation"
+    reason = action.get("reason") or "No reason supplied."
+    print("\n== Confirm Active Validation ==", flush=True)
+    print(f"Action: {name}", flush=True)
+    print(f"Reason: {reason}", flush=True)
+    answer = input("Run this active validation? [y/N] ").strip().lower()
+    return answer in {"y", "yes", "s", "sim"}
 
 
 def _summary(report: Dict[str, Any]) -> Dict[str, int]:
@@ -363,16 +384,15 @@ def choose_next_action(state: AutoState) -> Dict[str, Any]:
     if (_api_paths(report) or (state.allow_active and _has_spa_or_script_surface(report))) and "api_surface_probe" not in state.completed_actions:
         return {"action": "api_surface_probe", "reason": "Validate discovered REST/API surfaces and look for safe error signals."}
     if state.allow_active and "auth_bypass_probe" not in state.completed_actions:
-        auth_paths = [
-            path
-            for path in [*_api_paths(report), *_discovered_paths(report), *AUTH_BYPASS_CANDIDATES]
-            if any(token in path.lower() for token in ("login", "auth", "session"))
-        ]
+        auth_paths = []
+        for path in [*_api_paths(report), *_discovered_paths(report), *AUTH_BYPASS_CANDIDATES]:
+            if any(token in path.lower() for token in ("login", "auth", "session")) and path not in auth_paths:
+                auth_paths.append(path)
         if auth_paths:
             return {
                 "action": "auth_bypass_probe",
                 "paths": auth_paths[:8],
-                "reason": "Controlled lab mode: try bounded SQLi-style auth bypass probes against login/auth endpoints.",
+                "reason": "Authorized aggressive mode: try bounded SQLi-style auth bypass probes against login/auth endpoints.",
             }
     if paths and "targeted_fetch" not in state.completed_actions:
         interesting = [
@@ -386,6 +406,15 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
     name = action.get("action")
     before = _summary(state.report)
     result: Dict[str, Any] = {"action": name, "reason": action.get("reason"), "status": "ok", "added": 0}
+
+    if name in ACTIVE_VALIDATION_ACTIONS and not _confirm_active_action(state, action):
+        result["status"] = "skipped"
+        result["reason"] = "operator_declined_active_validation"
+        state.completed_actions.add(str(name))
+        result["before"] = before
+        result["after"] = _summary(state.report)
+        state.steps.append(result)
+        return result
 
     if name == "http_recon":
         http = run_http_recon(state.base_urls)
@@ -579,9 +608,9 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
                                 _objective(
                                     "access_proven",
                                     url,
-                                    f"active_lab_auth_bypass:{_redacted_payload_name(payload)}",
+                                    f"active_auth_bypass:{_redacted_payload_name(payload)}",
                                     severity="high",
-                                    reason="Bounded active lab probe produced an authentication/session-like success response. Payload values are intentionally redacted.",
+                                    reason="Bounded active validation produced an authentication/session-like success response. Payload values are intentionally redacted.",
                                 )
                             )
                             break
@@ -696,9 +725,9 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         proof.append(f"Database/error signal observed at {api_injection_source}.")
         remediation.append("Review API input handling and add regression tests for injection/error disclosure.")
 
-    active_auth_source = _source_for(report, "access_proven", "active_lab_auth_bypass")
+    active_auth_source = _source_for(report, "access_proven", "active_auth_bypass") or _source_for(report, "access_proven", "active_lab_auth_bypass")
     if active_auth_source:
-        attack_path.append(f"Active lab auth-bypass validation succeeded at {active_auth_source}.")
+        attack_path.append(f"Active auth-bypass validation succeeded at {active_auth_source}.")
         proof.append(f"Authentication/session-like access was proven via bounded active probing at {active_auth_source}.")
         remediation.append("Fix authentication input handling, parameterized queries, and add regression tests for auth bypass payloads.")
 
@@ -742,7 +771,7 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
     if not summary.get("access"):
         not_proven.append("No real authenticated shell/session access was proven.")
     elif active_auth_source:
-        not_proven.append("No OS shell was attempted or proven; access proof is intentionally limited to bounded application authentication validation.")
+        not_proven.append("No OS shell was attempted or proven; access proof is limited to application authentication validation.")
     elif access_source:
         not_proven.append("No OS shell was attempted or proven; access proof is intentionally limited to the controlled web/admin lab.")
     elif anonymous_ftp:
@@ -788,6 +817,8 @@ def run_auto_loop(
     brain_model: str | None = None,
     use_brain_summary: bool = True,
     allow_active: bool = False,
+    aggressive: bool = False,
+    ask_before_exploit: bool = False,
 ) -> Dict[str, Any]:
     state = AutoState(
         target=target,
@@ -795,7 +826,9 @@ def run_auto_loop(
         report=report,
         include_nuclei=include_nuclei,
         max_steps=max_steps,
-        allow_active=allow_active or _target_is_private_or_local(target, base_urls),
+        allow_active=aggressive or allow_active or _target_is_private_or_local(target, base_urls),
+        aggressive=aggressive,
+        ask_before_exploit=ask_before_exploit,
     )
     runtime_http = (report.get("runtime_context") or {}).get("http") or {}
     if runtime_http.get("pages") or runtime_http.get("discovered_paths"):
@@ -836,7 +869,8 @@ def run_auto_loop(
         "steps": state.steps,
         "summary": _summary(state.report),
         "narrative": build_auto_narrative(state.report, state.stop_reason),
-        "active_lab": state.allow_active,
+        "active_validation": state.allow_active,
+        "aggressive": state.aggressive,
     }
     if use_brain_summary:
         context = build_brain_context(state.report, share_secrets=False)

@@ -785,9 +785,19 @@ def main() -> int:
     parser.add_argument("--auto", action="store_true", help="Run autonomous action loop until proof, exhaustion, or a blocker")
     parser.add_argument("--max-steps", type=int, default=8, help="Maximum autonomous action steps for --auto")
     parser.add_argument(
+        "--aggressive",
+        action="store_true",
+        help="Treat the target as authorized and enable active validation regardless of network/domain.",
+    )
+    parser.add_argument(
+        "--ask-before-exploit",
+        action="store_true",
+        help="Pause for confirmation before active exploit-validation actions.",
+    )
+    parser.add_argument(
         "--active-lab",
         action="store_true",
-        help="Allow bounded active validation probes. Auto-enabled for localhost/private targets; use only on controlled labs.",
+        help="Compatibility alias for active validation on controlled labs. Prefer --aggressive for authorized targets.",
     )
     parser.add_argument(
         "--brain-share-secrets",
@@ -795,6 +805,8 @@ def main() -> int:
         help="Allow the brain context to include discovered credentials/flags instead of redacting them",
     )
     args = parser.parse_args()
+    if args.aggressive:
+        args.auto = True
     if args.auto:
         args.quiet = True
         args.brain = True
@@ -1028,6 +1040,8 @@ def main() -> int:
             brain_model=args.brain_model,
             use_brain_summary=args.brain,
             allow_active=args.active_lab,
+            aggressive=args.aggressive,
+            ask_before_exploit=args.ask_before_exploit,
         )
         dedupe_report_objectives(report)
         save_report(report_path, report)
