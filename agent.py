@@ -431,7 +431,14 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
                 [
                     x
                     for x in objectives
-                    if x.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"}
+                    if x.get("objective_type")
+                    in {
+                        "post_access_enumeration",
+                        "privilege_escalation_signal",
+                        "jwt_claims_analyzed",
+                        "idor_signal",
+                        "authenticated_object_access",
+                    }
                     and x.get("success") is True
                 ]
             ),
@@ -561,7 +568,15 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
     post_access = [
         objective
         for objective in successful
-        if objective.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"} and objective.get("evidence")
+        if objective.get("objective_type")
+        in {
+            "post_access_enumeration",
+            "privilege_escalation_signal",
+            "jwt_claims_analyzed",
+            "idor_signal",
+            "authenticated_object_access",
+        }
+        and objective.get("evidence")
     ]
     security_findings = [
         objective
@@ -666,7 +681,7 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
     if post_access:
         print("\nPost-access signals:")
         for item in post_access[:5]:
-            label = "privilege signal" if item.get("objective_type") == "privilege_escalation_signal" else "enumeration"
+            label = "privilege signal" if item.get("objective_type") == "privilege_escalation_signal" else "post-access"
             evidence = " ".join(str(item.get("evidence", "")).split())[:220]
             print(f"- {label}: {evidence}")
     if candidates:

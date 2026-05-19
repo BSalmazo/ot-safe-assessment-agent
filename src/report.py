@@ -51,7 +51,14 @@ def write_report(
             [
                 x
                 for x in objectives_list
-                if x.get("objective_type") in {"post_access_enumeration", "privilege_escalation_signal"}
+                if x.get("objective_type")
+                in {
+                    "post_access_enumeration",
+                    "privilege_escalation_signal",
+                    "jwt_claims_analyzed",
+                    "idor_signal",
+                    "authenticated_object_access",
+                }
                 and x.get("success") is True
             ]
         ),

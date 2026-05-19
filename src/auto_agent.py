@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import base64
 import json
 import re
 import shutil
@@ -25,6 +26,9 @@ AUTO_WEB_FINDING_TYPES = {
     "auth_surface_discovered",
     "api_injection_signal",
     "business_logic_surface",
+    "jwt_claims_analyzed",
+    "idor_signal",
+    "authenticated_object_access",
 }
 
 COMMON_API_PROBE_CANDIDATES = [
@@ -106,6 +110,7 @@ class AutoState:
 
 ACTIVE_VALIDATION_ACTIONS = {
     "auth_bypass_probe",
+    "idor_probe",
     "post_access_enum",
     "validate_admin_access",
     "validate_simulated_cve",
@@ -294,7 +299,20 @@ def _summary(report: Dict[str, Any]) -> Dict[str, int]:
         "cves": len([x for x in objectives if x.get("objective_type") == "cve_candidate" and x.get("success")]),
         "cves_exploited": len([x for x in objectives if x.get("objective_type") == "cve_exploited" and x.get("success")]),
         "access": len([x for x in objectives if x.get("objective_type") == "access_proven" and x.get("success")]),
-        "post_access": len([x for x in objectives if x.get("objective_type") == "post_access_enumeration" and x.get("success")]),
+        "post_access": len(
+            [
+                x
+                for x in objectives
+                if x.get("objective_type")
+                in {
+                    "post_access_enumeration",
+                    "jwt_claims_analyzed",
+                    "idor_signal",
+                    "authenticated_object_access",
+                }
+                and x.get("success")
+            ]
+        ),
         "privilege_signals": len([x for x in objectives if x.get("objective_type") == "privilege_escalation_signal" and x.get("success")]),
     }
 
@@ -468,6 +486,28 @@ def _auth_material(report: Dict[str, Any]) -> List[Dict[str, Any]]:
     return list(runtime.get("auth_material") or [])
 
 
+def _decode_jwt_payload(token: str) -> Dict[str, Any] | None:
+    parts = token.split(".")
+    if len(parts) < 2:
+        return None
+    payload = parts[1]
+    padded = payload + "=" * (-len(payload) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        parsed = json.loads(raw.decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _jwt_claim_signal(claims: Dict[str, Any]) -> str:
+    interesting = []
+    for key in ("sub", "id", "uid", "email", "username", "role", "roles", "scope", "scopes", "permissions", "admin", "exp"):
+        if key in claims:
+            interesting.append(key)
+    return ",".join(interesting[:8]) or "jwt_payload_decoded"
+
+
 def _post_access_paths(report: Dict[str, Any]) -> List[str]:
     paths: List[str] = []
     for path in [*AUTHENTICATED_PROBE_CANDIDATES, *_api_paths(report), *_discovered_paths(report)]:
@@ -495,6 +535,53 @@ def _post_access_signal(body: str, path: str) -> str | None:
         if any(token in lower_path for token in ("basket", "order", "checkout", "coupon", "payment")):
             return "authenticated_business_object_context"
         return "authenticated_user_context"
+    return None
+
+
+def _idor_candidate_urls(report: Dict[str, Any], base_url: str) -> List[str]:
+    candidates: List[str] = []
+    templates = [
+        "/api/users/{id}",
+        "/api/Users/{id}",
+        "/api/user/{id}",
+        "/rest/user/{id}",
+        "/rest/basket/{id}",
+        "/api/Baskets/{id}",
+        "/api/BasketItems/{id}",
+        "/api/Orders/{id}",
+        "/api/Cards/{id}",
+        "/api/Feedbacks/{id}",
+        "/api/Complaints/{id}",
+    ]
+    for template in templates:
+        for object_id in (1, 2, 3, 4, 5):
+            url = urljoin(base_url.rstrip("/") + "/", template.format(id=object_id).lstrip("/"))
+            if url not in candidates:
+                candidates.append(url)
+
+    for path in [*_api_paths(report), *_discovered_paths(report)]:
+        if re.search(r"/\d+(?:[/?#]|$)", path):
+            for object_id in (1, 2, 3, 4, 5):
+                mutated = re.sub(r"/\d+(?=([/?#]|$))", f"/{object_id}", path, count=1)
+                url = urljoin(base_url.rstrip("/") + "/", mutated.lstrip("/"))
+                if url not in candidates:
+                    candidates.append(url)
+    return candidates[:30]
+
+
+def _idor_signal(body: str, url: str) -> str | None:
+    lower = body.lower()
+    lower_url = url.lower()
+    if not body.strip():
+        return None
+    if any(token in lower_url for token in ("language", "static", "asset")):
+        return None
+    if any(token in lower for token in ("email", "username", "role", "permission", "address", "card", "order", "basket", "user")):
+        if any(token in lower for token in ("role", "permission", "admin")):
+            return "idor_privileged_object_access"
+        if any(token in lower_url for token in ("basket", "order", "card")):
+            return "idor_business_object_access"
+        return "idor_user_object_access"
     return None
 
 
@@ -529,6 +616,10 @@ def choose_next_action(state: AutoState) -> Dict[str, Any]:
         return {"action": "validate_admin_access", "reason": "Validate exposed credentials against safe controlled access proof endpoints."}
     if _has_objective(report, "access_proven") and "post_access_enum" not in state.completed_actions:
         return {"action": "post_access_enum", "reason": "Access was proven; reuse session material for authenticated enumeration."}
+    if _auth_material(report) and "jwt_analysis" not in state.completed_actions:
+        return {"action": "jwt_analysis", "reason": "Analyze captured session token claims for role, scope, and identity context."}
+    if state.allow_active and _auth_material(report) and "idor_probe" not in state.completed_actions:
+        return {"action": "idor_probe", "reason": "Authorized aggressive mode: mutate object identifiers with the authenticated session to look for IDOR/data exposure."}
     if (_api_paths(report) or (state.allow_active and _has_spa_or_script_surface(report))) and "api_surface_probe" not in state.completed_actions:
         return {"action": "api_surface_probe", "reason": "Validate discovered REST/API surfaces and look for safe error signals."}
     if state.allow_active and "auth_bypass_probe" not in state.completed_actions:
@@ -715,6 +806,71 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
         result["added"] = _append_unique(state.report, items)
         if not items:
             result["status"] = "miss"
+
+    elif name == "jwt_analysis":
+        items = []
+        for auth in _auth_material(state.report):
+            token = str(auth.get("token") or "")
+            claims = _decode_jwt_payload(token)
+            if not claims:
+                continue
+            signal = _jwt_claim_signal(claims)
+            severity = "medium"
+            reason = "Authenticated token payload exposes useful identity/session claims."
+            if any(key in claims for key in ("role", "roles", "scope", "scopes", "permissions", "admin")):
+                severity = "high"
+                reason = "Authenticated token payload exposes role/scope/permission claims useful for privilege analysis."
+            items.append(
+                _objective(
+                    "jwt_claims_analyzed",
+                    str(auth.get("source") or "session_token"),
+                    signal,
+                    severity=severity,
+                    reason=reason,
+                )
+            )
+            break
+        result["added"] = _append_unique(state.report, items)
+        if not items:
+            result["status"] = "miss"
+
+    elif name == "idor_probe":
+        if not state.allow_active:
+            result["status"] = "blocked"
+            result["reason"] = "IDOR probes require --aggressive or active validation."
+        else:
+            items = []
+            seen_sources = set()
+            for auth in _auth_material(state.report)[:2]:
+                for base_url in state.base_urls[:1]:
+                    for url in _idor_candidate_urls(state.report, base_url):
+                        fetched = _fetch_authenticated(url, auth, timeout=4)
+                        status = int(fetched.get("status") or 0)
+                        body = fetched.get("body_prefix") or ""
+                        signal = _idor_signal(body, fetched.get("url") or url) if 200 <= status < 400 else None
+                        if not signal:
+                            continue
+                        source = fetched.get("url") or url
+                        if source in seen_sources:
+                            continue
+                        seen_sources.add(source)
+                        objective_type = "authenticated_object_access"
+                        severity = "medium"
+                        reason = "Authenticated session could read object-scoped data using guessed or mutated identifiers."
+                        if "idor_" in signal:
+                            objective_type = "idor_signal"
+                            severity = "high"
+                            reason = "Authenticated session reached object-scoped data via guessed or mutated identifiers; review authorization boundaries."
+                        items.append(_objective(objective_type, source, signal, severity=severity, reason=reason))
+                        if len(items) >= 6:
+                            break
+                    if len(items) >= 6:
+                        break
+                if len(items) >= 6:
+                    break
+            result["added"] = _append_unique(state.report, items)
+            if not items:
+                result["status"] = "miss"
 
     elif name == "api_surface_probe":
         candidate_paths: List[str] = []
@@ -911,6 +1067,12 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         proof.append(f"Database/error signal observed at {api_injection_source}.")
         remediation.append("Review API input handling and add regression tests for injection/error disclosure.")
 
+    jwt_source = _source_for(report, "jwt_claims_analyzed")
+    if jwt_source:
+        attack_path.append(f"Session token claims were analyzed from {jwt_source}.")
+        proof.append(f"JWT/session claims exposed identity or privilege context from {jwt_source}.")
+        remediation.append("Minimize token claims and enforce authorization server-side rather than trusting client-visible claims.")
+
     active_auth_source = _source_for(report, "access_proven", "active_auth_bypass") or _source_for(report, "access_proven", "active_lab_auth_bypass")
     if active_auth_source:
         attack_path.append(f"Active auth-bypass validation succeeded at {active_auth_source}.")
@@ -941,6 +1103,12 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         attack_path.append(f"Post-access enumeration reached authenticated application/API data at {post_access_source}.")
         proof.append(f"Authenticated post-access context was readable via {post_access_source}.")
         remediation.append("Protect post-auth/admin APIs with session validation and least-privilege authorization.")
+
+    idor_source = _source_for(report, "idor_signal") or _source_for(report, "authenticated_object_access")
+    if idor_source:
+        attack_path.append(f"Authenticated object-access probing reached data at {idor_source}.")
+        proof.append(f"Object-scoped authenticated data was readable via {idor_source}.")
+        remediation.append("Enforce object-level authorization checks for every user, basket, order, card, and business object endpoint.")
 
     privilege_source = _source_for(report, "privilege_escalation_signal")
     if privilege_source:
@@ -1030,6 +1198,8 @@ def run_auto_loop(
         if result.get("status") in {"stop", "blocked"}:
             break
         if (
+            not state.aggressive
+            and
             _has_objective(state.report, "access_proven")
             and _has_objective(state.report, "privilege_escalation_signal")
             and "post_access_enum" in state.completed_actions
