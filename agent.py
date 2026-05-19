@@ -274,6 +274,111 @@ def print_auto_conclusion(report: Dict[str, Any]) -> None:
             print(f"- {item}")
 
 
+def _objective_sources(report: Dict[str, Any], objective_type: str) -> List[str]:
+    sources: List[str] = []
+    for item in report.get("objectives", []):
+        if item.get("objective_type") == objective_type and item.get("success") is True:
+            source = str(item.get("source") or "")
+            if source and source not in sources:
+                sources.append(source)
+    return sources
+
+
+def _operator_status(summary: Dict[str, Any]) -> str:
+    if summary.get("access_proven", 0) and summary.get("post_access_signals", 0):
+        return "PWNED WEB APP"
+    if summary.get("access_proven", 0):
+        return "ACCESS OBTAINED"
+    if summary.get("cves_exploited", 0):
+        return "EXPLOIT PROVEN"
+    if summary.get("credentials_found", 0) or summary.get("web_findings", 0):
+        return "SECURITY RISK FOUND"
+    return "NO STRONG PROOF"
+
+
+def _step_label(action: str) -> str:
+    labels = {
+        "http_recon": "Mapped web surface",
+        "web_exposure_checks": "Checked exposed files/configs",
+        "cve_research": "Checked known CVE leads",
+        "api_surface_probe": "Mapped API endpoints",
+        "auth_bypass_probe": "Tried auth bypass",
+        "post_access_enum": "Reused session for post-access enum",
+        "jwt_analysis": "Analyzed session/JWT",
+        "idor_probe": "Tested object access/IDOR",
+        "sqli_deep_probe": "Tested SQLi signals",
+        "traversal_probe": "Tested traversal/LFI signals",
+        "ssrf_probe": "Tested SSRF surfaces",
+        "upload_surface_probe": "Mapped upload/file surfaces",
+        "admin_action_probe": "Mapped admin/action surfaces",
+        "targeted_fetch": "Fetched high-signal paths",
+    }
+    return labels.get(action, action.replace("_", " "))
+
+
+def print_operator_result(report: Dict[str, Any], report_path: str) -> None:
+    summary = report.get("summary", {})
+    auto = report.get("auto") or {}
+    narrative = auto.get("narrative") or {}
+    steps = auto.get("steps") or []
+
+    print("\n== Operator Result ==")
+    print(f"Status: {_operator_status(summary)}")
+    print(f"Report: {report_path}")
+    print(
+        "Scoreboard: "
+        f"access={summary.get('access_proven', 0)} "
+        f"post_access={summary.get('post_access_signals', 0)} "
+        f"findings={summary.get('web_findings', 0)} "
+        f"cves={summary.get('cves_exploited', 0)}"
+    )
+
+    wins = []
+    for label, objective_type in [
+        ("Auth bypass", "access_proven"),
+        ("JWT/session intel", "jwt_claims_analyzed"),
+        ("JWT weakness", "jwt_weakness_signal"),
+        ("Post-access data", "post_access_enumeration"),
+        ("IDOR/object access", "idor_signal"),
+        ("Object data", "authenticated_object_access"),
+        ("Privilege/admin signal", "privilege_escalation_signal"),
+        ("Admin/action surface", "admin_action_surface"),
+        ("SQLi signal", "sqli_deep_signal"),
+        ("Traversal/LFI signal", "path_traversal_signal"),
+        ("SSRF signal", "ssrf_behavior_signal"),
+        ("Upload surface", "upload_surface_discovered"),
+    ]:
+        for source in _objective_sources(report, objective_type)[:2]:
+            wins.append(f"{label}: {source}")
+
+    if wins:
+        print("\nConquered:")
+        for item in wins[:10]:
+            print(f"- {item}")
+
+    executed = [step for step in steps if step.get("status") not in {"stop", "blocked", "skipped"}]
+    if executed:
+        print("\nExecuted:")
+        for step in executed[:14]:
+            added = step.get("added")
+            suffix = f" -> +{added}" if isinstance(added, int) and added > 0 else ""
+            print(f"- {_step_label(str(step.get('action') or ''))}: {step.get('status')}{suffix}")
+
+    blocked = [step for step in steps if step.get("status") in {"blocked", "skipped"}]
+    if blocked:
+        print("\nBlocked:")
+        for step in blocked[:8]:
+            print(f"- {_step_label(str(step.get('action') or ''))}: {step.get('reason')}")
+    else:
+        print("\nBlocked: none")
+
+    print(f"\nStop: {narrative.get('stop_reason') or auto.get('stop_reason')}")
+    if narrative.get("not_proven"):
+        print("Not proven:")
+        for item in narrative["not_proven"][:4]:
+            print(f"- {item}")
+
+
 def format_ports(open_ports: List[int]) -> str:
     return ", ".join(str(port) for port in open_ports) if open_ports else "none"
 
@@ -810,6 +915,7 @@ def main() -> int:
     parser.add_argument("--research", action="store_true", help="Research CVE/exploit candidates from discovered fingerprints using online/local sources")
     parser.add_argument("--ctf", action="store_true", help="Enable flag-oriented CTF objectives for public hostnames")
     parser.add_argument("--quiet", action="store_true", help="Hide detailed logs and print only the final conclusion")
+    parser.add_argument("--operator", action="store_true", help="Print a concise operator-focused result: conquered, executed, blocked")
     parser.add_argument("--chat", action="store_true", help="Start an interactive chat with the Brain after the assessment")
     parser.add_argument("--auto", action="store_true", help="Run autonomous action loop until proof, exhaustion, or a blocker")
     parser.add_argument("--max-steps", type=int, default=8, help="Maximum autonomous action steps for --auto")
@@ -836,6 +942,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.aggressive:
         args.auto = True
+        args.operator = True
     if args.auto:
         args.quiet = True
         args.brain = True
@@ -1117,13 +1224,15 @@ def main() -> int:
         remember_run(display_target, report)
     else:
         print_step(total_steps, total_steps, "Learning", "skipped")
-    if args.quiet:
+    if args.operator:
+        print_operator_result(report, report_path)
+    elif args.quiet:
         print_compact_result(report, report_path)
     else:
         print_summary(report, report_path, args.verbose)
-    if args.auto:
+    if args.auto and not args.operator:
         print_auto_conclusion(report)
-    if args.brain:
+    if args.brain and not args.operator:
         print_brain_summary(report.get("brain_analysis") or {})
     if args.chat:
         brain_context = report.get("brain_context") or build_brain_context(report, share_secrets=args.brain_share_secrets)
