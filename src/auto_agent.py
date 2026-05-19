@@ -336,6 +336,13 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _source_for(report: Dict[str, Any], objective_type: str, contains: str | None = None) -> str | None:
+    item = _objective_for(report, objective_type, contains)
+    if not item:
+        return None
+    return str(item.get("source") or item.get("evidence") or "") or None
+
+
+def _objective_for(report: Dict[str, Any], objective_type: str, contains: str | None = None) -> Dict[str, Any] | None:
     for item in report.get("objectives", []):
         if item.get("objective_type") != objective_type or not item.get("success"):
             continue
@@ -344,7 +351,7 @@ def _source_for(report: Dict[str, Any], objective_type: str, contains: str | Non
         reason = str(item.get("reason") or "")
         haystack = f"{source} {evidence} {reason}".lower()
         if contains is None or contains.lower() in haystack:
-            return source or evidence
+            return item
     return None
 
 
@@ -382,6 +389,13 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         proof.append("Simulated CVE-2021-41773 proof returned fake passwd-like data.")
         remediation.append("Patch or remove vulnerable legacy services; add regression tests for traversal-style payloads.")
 
+    anonymous_ftp = _objective_for(report, "access_proven", "anonymous_login:")
+    if anonymous_ftp:
+        ftp_source = str(anonymous_ftp.get("source") or "ftp service")
+        attack_path.append(f"Anonymous FTP login was accepted at {ftp_source}.")
+        proof.append(f"Unauthenticated FTP access was proven via {ftp_source}.")
+        remediation.append("Disable anonymous FTP unless explicitly required; otherwise restrict it to read-only public files and monitor access.")
+
     access_source = _source_for(report, "access_proven", "controlled_admin_access")
     if access_source:
         attack_path.append(f"Credential reuse was validated against a controlled admin proof endpoint at {access_source}.")
@@ -410,14 +424,20 @@ def build_auto_narrative(report: Dict[str, Any], stop_reason: str) -> Dict[str, 
         not_proven.append("No real authenticated shell/session access was proven.")
     elif access_source:
         not_proven.append("No OS shell was attempted or proven; access proof is intentionally limited to the controlled web/admin lab.")
+    elif anonymous_ftp:
+        not_proven.append("No authenticated application, SSH, or OS shell access was proven; the confirmed access is anonymous FTP only.")
     if cve_source:
         not_proven.append("The CVE proof is intentionally simulated lab data, not a real host file disclosure.")
 
     if not remediation:
         remediation.append("No specific remediation generated because no high-confidence issue was proven.")
 
-    if summary.get("access"):
+    if access_source:
         outcome = "Access proven in controlled lab."
+    elif anonymous_ftp:
+        outcome = "Anonymous FTP access proven; assess exposure and business need."
+    elif summary.get("access"):
+        outcome = "Access path proven; deeper authenticated impact not confirmed."
     elif summary.get("cves_exploited"):
         outcome = "Exploitable issue proven in controlled lab."
     elif summary.get("credentials") or summary.get("web_findings"):

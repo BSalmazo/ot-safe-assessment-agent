@@ -214,6 +214,8 @@ def analyze_with_openai(
             "The auto executor has already run follow-up actions, so do not recommend next modules or next actions. "
             "Return a final operator-facing conclusion: verdict, attack path, proof obtained, impact, what was tried, "
             "why the agent stopped, blockers/gaps, and remediation. "
+            "If anonymous FTP access is proven, treat it as a confirmed exposure/access finding; do not summarize it as "
+            "'no significant vulnerabilities' unless the JSON explicitly proves it is intentionally public and harmless. "
             "Use only the JSON facts provided. Be concise and concrete.\n\n"
             f"Assessment JSON:\n{json.dumps(context, ensure_ascii=False)}"
         )
