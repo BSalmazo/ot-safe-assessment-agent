@@ -56,8 +56,10 @@ def write_report(
                     "post_access_enumeration",
                     "privilege_escalation_signal",
                     "jwt_claims_analyzed",
+                    "jwt_weakness_signal",
                     "idor_signal",
                     "authenticated_object_access",
+                    "admin_action_surface",
                 }
                 and x.get("success") is True
             ]

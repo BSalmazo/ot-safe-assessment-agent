@@ -81,6 +81,16 @@ WEB_FINDING_TYPES = {
     "auth_surface_discovered",
     "api_injection_signal",
     "business_logic_surface",
+    "jwt_claims_analyzed",
+    "jwt_weakness_signal",
+    "idor_signal",
+    "authenticated_object_access",
+    "sqli_deep_signal",
+    "path_traversal_signal",
+    "ssrf_surface_discovered",
+    "ssrf_behavior_signal",
+    "upload_surface_discovered",
+    "admin_action_surface",
     "assessment_budget_exhausted",
 }
 
@@ -436,8 +446,10 @@ def refresh_report_summary(report: Dict[str, Any]) -> None:
                         "post_access_enumeration",
                         "privilege_escalation_signal",
                         "jwt_claims_analyzed",
+                        "jwt_weakness_signal",
                         "idor_signal",
                         "authenticated_object_access",
+                        "admin_action_surface",
                     }
                     and x.get("success") is True
                 ]
@@ -573,8 +585,10 @@ def print_summary(report: Dict[str, Any], report_path: str, verbose: bool) -> No
             "post_access_enumeration",
             "privilege_escalation_signal",
             "jwt_claims_analyzed",
+            "jwt_weakness_signal",
             "idor_signal",
             "authenticated_object_access",
+            "admin_action_surface",
         }
         and objective.get("evidence")
     ]
