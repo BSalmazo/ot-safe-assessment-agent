@@ -67,20 +67,25 @@ AUTH_BYPASS_PAYLOADS = [
 ]
 
 AUTHENTICATED_PROBE_CANDIDATES = [
+    "/rest/user/whoami",
     "/api/me",
-    "/api/user",
-    "/api/users",
-    "/api/profile",
     "/me",
+    "/api/Users",
+    "/api/users",
+    "/api/user",
+    "/api/profile",
     "/profile",
-    "/dashboard",
+    "/rest/basket/1",
+    "/api/BasketItems",
+    "/api/Cards",
+    "/api/Orders",
+    "/api/Feedbacks",
+    "/api/Complaints",
+    "/rest/admin/application-configuration",
     "/admin",
     "/admin/",
-    "/rest/user/whoami",
-    "/rest/basket/1",
-    "/api/Users",
+    "/dashboard",
     "/api/Challenges",
-    "/rest/admin/application-configuration",
 ]
 
 
@@ -465,9 +470,11 @@ def _auth_material(report: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _post_access_paths(report: Dict[str, Any]) -> List[str]:
     paths: List[str] = []
-    for path in [*_api_paths(report), *_discovered_paths(report), *AUTHENTICATED_PROBE_CANDIDATES]:
+    for path in [*AUTHENTICATED_PROBE_CANDIDATES, *_api_paths(report), *_discovered_paths(report)]:
         lower = path.lower()
         if any(token in lower for token in ("login", "auth")) and not any(token in lower for token in ("whoami", "/me", "profile")):
+            continue
+        if any(token in lower for token in ("language", "languages", "asset", "static", ".js", ".css")):
             continue
         if any(token in lower for token in ("api", "rest", "admin", "user", "me", "profile", "dashboard", "basket", "order")) and path not in paths:
             paths.append(path)
@@ -479,7 +486,10 @@ def _post_access_signal(body: str, path: str) -> str | None:
     lower_path = path.lower()
     if not body.strip():
         return None
-    if any(token in lower for token in ("email", "username", "role", "permission", "token", "id", "basket", "challenge", "admin")):
+    if any(token in lower_path for token in ("language", "languages")):
+        return None
+    high_value_tokens = ("email", "username", "role", "permission", "token", "basket", "order", "card", "address", "admin")
+    if any(token in lower for token in high_value_tokens):
         if any(token in lower_path for token in ("admin", "privilege", "role", "permission")) or "admin" in lower:
             return "authenticated_admin_or_privilege_context"
         if any(token in lower_path for token in ("basket", "order", "checkout", "coupon", "payment")):
@@ -637,6 +647,7 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
 
     elif name == "post_access_enum":
         items = []
+        seen_sources = set()
         for auth in _auth_material(state.report)[:2]:
             for path in _post_access_paths(state.report):
                 for base_url in state.base_urls[:1]:
@@ -647,6 +658,10 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
                     signal = _post_access_signal(body, path) if 200 <= status < 400 else None
                     if not signal:
                         continue
+                    source = fetched.get("url") or url
+                    if source in seen_sources:
+                        continue
+                    seen_sources.add(source)
                     objective_type = "post_access_enumeration"
                     severity = "medium"
                     reason = "Authenticated session reached user or application data after access proof."
@@ -657,16 +672,15 @@ def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
                     items.append(
                         _objective(
                             objective_type,
-                            fetched.get("url") or url,
+                            source,
                             signal,
                             severity=severity,
                             reason=reason,
                         )
                     )
+                if len(items) >= 6:
                     break
-                if items:
-                    break
-            if items:
+            if len(items) >= 6:
                 break
         for base_url in state.base_urls:
             status_url = urljoin(base_url.rstrip("/") + "/", "admin/api/status.json")
