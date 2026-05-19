@@ -785,6 +785,11 @@ def main() -> int:
     parser.add_argument("--auto", action="store_true", help="Run autonomous action loop until proof, exhaustion, or a blocker")
     parser.add_argument("--max-steps", type=int, default=8, help="Maximum autonomous action steps for --auto")
     parser.add_argument(
+        "--active-lab",
+        action="store_true",
+        help="Allow bounded active validation probes. Auto-enabled for localhost/private targets; use only on controlled labs.",
+    )
+    parser.add_argument(
         "--brain-share-secrets",
         action="store_true",
         help="Allow the brain context to include discovered credentials/flags instead of redacting them",
@@ -1022,6 +1027,7 @@ def main() -> int:
             max_steps=args.max_steps,
             brain_model=args.brain_model,
             use_brain_summary=args.brain,
+            allow_active=args.active_lab,
         )
         dedupe_report_objectives(report)
         save_report(report_path, report)
