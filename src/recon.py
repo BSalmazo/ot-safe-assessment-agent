@@ -10,8 +10,9 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 FETCH_TIMEOUT_SECONDS = 2
-HTTP_RECON_BUDGET_SECONDS = 20
-MAX_RECON_PATHS_PER_BASE = 12
+HTTP_RECON_BUDGET_SECONDS = 24
+MAX_RECON_PATHS_PER_BASE = 14
+MAX_JS_ASSETS_PER_BASE = 5
 
 COMMON_WEB_PATHS = [
     "/",
@@ -165,7 +166,7 @@ def _extract_paths_from_text(body: str, source_url: str) -> List[Dict[str, str]]
 
     for match in re.finditer(r"(?<![A-Za-z0-9])(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+)", body):
         candidate = match.group(1)
-        if any(token in candidate.lower() for token in ("admin", "api/", "backup", "debug", "config", "internal", "ops", "status")):
+        if any(token in candidate.lower() for token in ("admin", "api/", "rest/", "backup", "debug", "config", "internal", "ops", "status", "login", "user")):
             add(candidate, "text_reference")
 
     return paths
@@ -187,6 +188,32 @@ def _expanded_path_candidates(path: str) -> List[str]:
     return [urljoin(path, candidate) for candidate in candidates]
 
 
+def _is_js_asset(path: str) -> bool:
+    parsed = urlparse(path)
+    return parsed.path.lower().endswith(".js")
+
+
+def _path_priority(path: str) -> int:
+    lower_path = path.lower()
+    priority_tokens = (
+        "/rest/",
+        "/api/",
+        "login",
+        "user",
+        "admin",
+        "backup",
+        "debug",
+        "config",
+        "internal",
+        "status",
+        ".js",
+    )
+    for index, token in enumerate(priority_tokens):
+        if token in lower_path:
+            return index
+    return len(priority_tokens)
+
+
 def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
     pages: List[Dict[str, Any]] = []
     discovered_paths: Set[str] = set()
@@ -196,6 +223,7 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
     for base_url in base_urls:
         queue = list(COMMON_WEB_PATHS)
         scanned: Set[str] = set()
+        scanned_js: Set[str] = set()
         while queue:
             if time.monotonic() >= deadline or len(scanned) >= MAX_RECON_PATHS_PER_BASE:
                 break
@@ -221,6 +249,13 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
                         parsed_path = f"{parsed_path}?{parsed.query}"
                     _record_path(discovered_paths, discovered_sources, parsed_path, fetched["url"], "html_link_or_form")
 
+                    if _is_js_asset(parsed_path) and parsed_path not in scanned_js and len(scanned_js) < MAX_JS_ASSETS_PER_BASE:
+                        scanned_js.add(parsed_path)
+                        js_fetched = _fetch(absolute)
+                        if js_fetched.get("ok"):
+                            for item in _extract_paths_from_text(js_fetched.get("body", ""), js_fetched.get("url") or absolute):
+                                _record_path(discovered_paths, discovered_sources, item["path"], item["source"], f"js_asset:{item['reason']}")
+
             for comment in parser.comments:
                 for item in _extract_paths_from_text(comment, fetched["url"]):
                     _record_path(discovered_paths, discovered_sources, item["path"], item["source"], f"html_comment:{item['reason']}")
@@ -228,9 +263,12 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
             for item in _extract_paths_from_text(body, fetched["url"]):
                 _record_path(discovered_paths, discovered_sources, item["path"], item["source"], item["reason"])
 
-            for item in discovered_sources:
+            for item in sorted(discovered_sources, key=lambda entry: _path_priority(entry["path"])):
                 if item["path"] not in scanned and item["path"] not in queue:
-                    queue.append(item["path"])
+                    if _path_priority(item["path"]) <= 4:
+                        queue.insert(0, item["path"])
+                    else:
+                        queue.append(item["path"])
                 for expanded in _expanded_path_candidates(item["path"]):
                     if expanded not in discovered_paths:
                         _record_path(discovered_paths, discovered_sources, expanded, item["source"], f"expanded_from:{item['path']}")
@@ -251,6 +289,6 @@ def run_http_recon(base_urls: List[str]) -> Dict[str, Any]:
 
     return {
         "pages": pages[:30],
-        "discovered_paths": sorted(discovered_paths)[:100],
+        "discovered_paths": sorted(discovered_paths, key=_path_priority)[:120],
         "discovered_sources": discovered_sources[:100],
     }

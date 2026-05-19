@@ -307,6 +307,18 @@ def _body_sensitive_tokens(body: str) -> List[str]:
     return [token for token in SENSITIVE_BODY_TOKENS if token in lower_body]
 
 
+def _looks_like_html_fallback(path: str, body: str, content_type: str) -> bool:
+    lower_path = path.lower()
+    lower_body = body[:5000].lower()
+    lower_content_type = content_type.lower()
+    extension_like = re.search(r"\.(?:zip|tar|gz|sql|bak|7z|rar|pcap|log|env|json)$", lower_path)
+    if not extension_like:
+        return False
+    if "text/html" not in lower_content_type:
+        return False
+    return any(marker in lower_body for marker in ("<!doctype html", "<html", "<app-root", "<app-root>", "owasp juice shop"))
+
+
 def _exposure_reason(path: str, body: str, content_type: str = "") -> tuple[str, str]:
     lower_path = path.lower()
     lower_content_type = content_type.lower()
@@ -509,6 +521,8 @@ def exposure_findings(base_url: str, extra_paths: List[str], deadline: float | N
         if path == "/.env" and "=" not in body:
             continue
         content_type = str((fetched.get("headers") or {}).get("content-type") or "")
+        if _looks_like_html_fallback(path, body, content_type):
+            continue
         reason, severity = _exposure_reason(path, body, content_type)
         objective_type = "sensitive_data_exposed" if severity in {"high", "medium"} else "sensitive_path_exposed"
         evidence = f"HTTP {status} {path}"
