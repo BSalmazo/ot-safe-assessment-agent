@@ -16,7 +16,7 @@ from .operator_reports import read_report, report_paths
 from .target_cli import add_target_arguments, run_request
 from .target_models import Mode, TargetRequest
 
-COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import", "sessions", "chat"}
+COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import", "sessions", "chat", "update", "rollback", "protocols", "lab"}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
     add_target_arguments(assess, reusable=True)
     assess.add_argument("--tcp-port", type=int, default=102, help="Single port for a first-run IP assessment (default 102)")
     assess.add_argument("--allow-public", action="store_true", help="Opt in to the exact public IP for this run")
+    assess.add_argument("--offline", action="store_true", help="Analyze target-bound industrial evidence without a connection")
     assess.add_argument("--review", action="store_true", help="Show the proposed scope without running it")
     assess.add_argument("--format", choices=("plain", "json"), dest="assessment_format")
     research = commands.add_parser("research", help="Look up a public CVE in the local cache or an official feed")
@@ -56,6 +57,23 @@ def _parser() -> argparse.ArgumentParser:
     chat.add_argument("session")
     chat.add_argument("--topic", type=Question, choices=list(Question))
     chat.add_argument("--online-ai", action="store_true", help="Allow sanitized OpenAI egress for this conversation")
+    update = commands.add_parser("update", help="Check or install a verified public release")
+    update.add_argument("--channel", choices=("stable", "prerelease"))
+    update.add_argument("--check", action="store_true", help="Show the available release without installing")
+    update.add_argument("--yes", action="store_true", help="Explicitly approve installation")
+    rollback = commands.add_parser("rollback", help="Restore the previous managed executable")
+    rollback.add_argument("--yes", action="store_true", help="Explicitly approve rollback")
+    commands.add_parser("protocols", help="Show industrial protocol capabilities and validation limits")
+    lab = commands.add_parser("lab", help="Run an isolated simulator or compare recorded lab evidence")
+    lab_actions = lab.add_subparsers(dest="lab_action", required=True)
+    lab_actions.add_parser("list")
+    run_lab = lab_actions.add_parser("run")
+    run_lab.add_argument("adapter")
+    run_lab.add_argument("--record-for", help="Label the exported loopback result for an owned private lab")
+    run_lab.add_argument("--save", type=Path, help="Save the synthetic validation record to a new file")
+    compare_lab = lab_actions.add_parser("compare")
+    compare_lab.add_argument("manifest", type=Path)
+    compare_lab.add_argument("evidence", type=Path)
     commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
     commands.add_parser("tui", help="Open the terminal workbench")
     web = commands.add_parser("web", help="Run the local Web workbench")
@@ -126,10 +144,14 @@ def _config_command(args, path: Path) -> int:
 
 def _assess(args, path: Path) -> int:
     checks = tuple(args.check or ())
+    if args.offline and (args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile or args.allow_public):
+        raise ConfigError("Use the offline shortcut with target-bound industrial evidence and a literal IP.")
+    if args.offline and not args.industrial_evidence:
+        raise ConfigError("The offline shortcut requires --industrial-evidence.")
     if args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile:
         if args.review:
             raise ConfigError("Scope preview is available for the IP-first workflow.")
-        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export)):
+        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export or args.industrial_evidence)):
             raise ConfigError("Explicit assessment needs --policy, --asset-id, --port and one evidence source or --live.")
         request = TargetRequest(
             args.target, args.asset_id, args.policy, tuple(args.port), args.profile or Profile.OT_ASSESSMENT,
@@ -137,6 +159,7 @@ def _assess(args, path: Path) -> int:
             checks=checks, advisory_catalog=args.advisory_catalog, identity_evidence=args.identity_evidence,
             siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
             capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
+            industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog,
         )
         output_dir = args.output_dir or Path("data/reports")
         default_format = "plain"
@@ -147,19 +170,19 @@ def _assess(args, path: Path) -> int:
         registered = args.target in config.targets or any(
             row.ip == args.target for row in config.targets.values()
         )
-        if registered and not args.review:
+        if registered and not (args.review or args.offline):
             if args.allow_public or args.tcp_port != 102:
                 raise ConfigError("Saved scopes cannot be expanded. Use the existing authorized scope.")
             request = config.request(args.target, args.mode, checks)
         else:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
-                           allow_public=args.allow_public, checks=checks)
+                           allow_public=args.allow_public, checks=checks, offline=args.offline)
             if args.review:
                 print(json.dumps(plan.summary) if (args.assessment_format or args.format) == "json" else describe(plan))
                 return 0
             if (args.assessment_format or args.format or config.preferences.output_format) == "plain" and not args.events:
                 print(describe(plan), file=sys.stderr)
-            confirmed = args.approve
+            confirmed = args.approve or args.offline
             if not confirmed and sys.stdin.isatty() and not args.events and (args.assessment_format or args.format or config.preferences.output_format) == "plain":
                 print("Type YES to authorize this exact scope: ", end="", file=sys.stderr, flush=True)
                 confirmed = sys.stdin.readline().strip() == "YES"
@@ -167,7 +190,9 @@ def _assess(args, path: Path) -> int:
         request = replace(request, advisory_catalog=args.advisory_catalog,
                           identity_evidence=args.identity_evidence, siemens_evidence=tuple(args.siemens_evidence or ()),
                           siemens_advisories=args.siemens_advisories, capture=args.pcap, capture_synthetic=args.pcap_synthetic,
-                          diagnostic_export=args.diagnostic_export)
+                          diagnostic_export=args.diagnostic_export,
+                          industrial_evidence=tuple(args.industrial_evidence or ()),
+                          industrial_catalog=args.industrial_catalog)
         output_dir = args.output_dir or config.reports_dir
         default_format = config.preferences.output_format
     from .sessions import SessionStore
@@ -247,9 +272,65 @@ def _normalize(argv: list[str]) -> list[str]:
             index += 1
         else:
             break
-    if index < len(argv) and not argv[index].startswith("-") and argv[index] not in COMMANDS:
-        return [*argv[:index], "assess", *argv[index:]]
+    if index < len(argv) and not argv[index].startswith("-"):
+        token = argv[index]
+        # Preserve the common legacy asset alias "lab" when no lab action is given.
+        lab_action = argv[index + 1] if index + 1 < len(argv) else None
+        if token not in COMMANDS or (token == "lab" and lab_action not in {"list", "run", "compare", "-h", "--help"}):
+            return [*argv[:index], "assess", *argv[index:]]
     return argv
+
+
+def _confirm_update(args, prompt):
+    if args.yes:
+        return True
+    if sys.stdin.isatty():
+        print(f"{prompt} Type YES to continue: ", end="", flush=True)
+        return sys.stdin.readline().strip() == "YES"
+    return False
+
+
+def _update_command(args):
+    from .updates import (
+        UpdateError, compatibility, check_release, installed_version, install_release, rollback,
+    )
+    from urllib.error import URLError
+    import tarfile
+
+    try:
+        if args.command == "rollback":
+            if not _confirm_update(args, "Restore the previous managed executable?"):
+                print("Rollback declined.")
+                return 0 if sys.stdin.isatty() else 3
+            rollback()
+            print("Previous version restored. Operator data preserved.")
+            return 0
+        version = installed_version()
+        print(f"Installed {version} · {compatibility()}")
+        release = check_release(version, args.channel)
+        if not release:
+            print("No newer release in this channel.")
+            return 0
+        print(f"Available {release.tag}\n\n{release.notes}")
+        if args.check:
+            return 0
+        if not _confirm_update(args, f"Install {release.tag}?"):
+            print("Update declined. The installed version is still active.")
+            return 0 if sys.stdin.isatty() else 3
+
+        def progress(received, total):
+            print(f"\rDownloading {received / total:.0%}", end="\n" if received == total else "",
+                  flush=True, file=sys.stderr)
+
+        install_release(release, progress=progress, phase=lambda message: print(message, file=sys.stderr))
+        print(f"Installed {release.tag}. Run otsafe to open the updated workbench.")
+        return 0
+    except UpdateError as error:
+        print(str(error), file=sys.stderr)
+    except (OSError, URLError, ValueError, tarfile.TarError):
+        print("Update unavailable. Check network connectivity, available space, or release integrity.",
+              file=sys.stderr)
+    return 3
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -262,6 +343,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(_normalize(values))
     path = args.config or default_config_path()
     try:
+        if args.command in {"update", "rollback"}:
+            return _update_command(args)
+        if args.command in {"protocols", "lab"}:
+            from .industrial import capability_matrix
+            from .industrial_lab import list_adapters, run_lab, compare_recordings, save_record
+
+            if args.command == "protocols":
+                response = capability_matrix()
+            elif args.lab_action == "list":
+                response = list_adapters()
+            elif args.lab_action == "compare":
+                response = compare_recordings(args.manifest, args.evidence)
+            else:
+                response = run_lab(args.adapter, record_for=args.record_for)
+                if args.save:
+                    save_record(args.save, response)
+            print(json.dumps(response, indent=2))
+            return 1 if isinstance(response, dict) and response.get("result") == "mismatch" else 0
         if args.command in {"sessions", "chat"}:
             return _session_command(args, path)
         if args.command in {"research", "research-import"}:

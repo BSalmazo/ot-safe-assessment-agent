@@ -64,3 +64,17 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 | Siemens and other OT identity | Normalized imports, PCAP and OPC UA DI evidence are supported offline. Remote identification, physical PLC interoperability and live PLCSIM operations are unavailable. |
 | Updates | Optional anonymous GitHub check. Approval displays a SHA-256-gated upgrade command using the managed installer. Installation is run by the operator. |
 | Human-readable reports | Existing reports open as summaries and tables with expandable evidence. Raw JSON, HTML and CSV are available in Advanced. |
+
+## RC.5 industrial protocol registry
+
+| Protocol family | Ordinary target workflow | Offline analysis | Local simulator |
+|---|---|---|---|
+| HTTP / HTTPS | Bounded TCP only | Generic device evidence and separately recorded protection, TLS and certificate metadata | Synthetic HTTP health response and verified HTTPS using Python/OpenSSL |
+| MQTT | Bounded TCP only | Generic metadata | Eclipse Mosquitto clean MQTT 3.1.1 handshake |
+| MQTTS, Modbus TCP, EtherNet/IP/CIP, BACnet/IP, DNP3, IEC 60870-5-104, IEC 61850, FINS, MELSEC | Transport and network constraints catalogued | Normalized operator records only | Unavailable |
+| Siemens S7 / S7comm Plus | Bounded TCP only | Existing normalized Siemens metadata, with TPKT/COTP observations for S7-related captures. No S7comm Plus decoder. | Unavailable |
+| OPC UA | Bounded TCP only | Existing OPC UA DI diagnostic export plus imported security mode evidence | Unavailable |
+| PROFINET / EtherCAT | Layer 2 constraints catalogued | Normalized operator records only | Unavailable |
+| Unknown | No application operation | Explicit unknown identity and protection state | Unavailable |
+
+`otsafe protocols` provides the full typed registry. [Industrial lab and evidence guide](industrial-lab.md)

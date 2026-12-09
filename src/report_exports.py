@@ -39,6 +39,13 @@ def export_report(report: dict, format_name: str) -> tuple[str, bytes]:
         for candidate in siemens.get("advisories", []):
             row("siemens_advisory", candidate.get("advisory", {}).get("identifier"),
                 candidate.get("disposition"), "potential", "")
+        industrial = report.get("industrial") or {}
+        for field, info in (industrial.get("fields") or {}).items():
+            for item in info.get("observations", []):
+                row("industrial_evidence", field, item.get("value"), item.get("confidence"), item.get("source"))
+        for candidate in industrial.get("advisory_candidates", []):
+            row("industrial_advisory", candidate.get("identifier"), candidate.get("applicability"),
+                "unverified", candidate.get("source"))
         for decision in (report.get("assessment_state") or {}).get("operator_decisions", []):
             row("operator_decision", decision.get("capability"), decision.get("decision"), "", "")
         for key in ("findings", "advisory_candidates", "recommendations", "limitations"):

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import json
 from pathlib import Path
 import sqlite3
+import tarfile
 from tempfile import NamedTemporaryFile
 from threading import Event
 
@@ -27,14 +28,19 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
+    industrial_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
-from .updates import check_release, installed_version, verified_upgrade_command
+from .updates import (
+    Installation, UpdateError, check_release, compatibility, default_channel, install_release, installed_version, rollback,
+)
 from .target_assessment import assess_target
 from .target_models import FollowUp, Mode
+from .industrial import capability_matrix
+from .industrial_lab import list_adapters, run_lab, compare_recordings, save_record
 from .report_exports import export_report
-from .report_view import advisory_sections, evidence_sections, label, operation_summary, report_sections
+from .report_view import Section, advisory_sections, evidence_sections, label, operation_summary, report_sections
 from .tui_components import ExportScreen, HelpScreen, Navigation, ReportScroll, render_sections, section_body
 
 
@@ -44,7 +50,8 @@ NAVIGATION = (
     ("Advisory research", "research"), ("Follow-ups", "recommendations"),
     ("Copilot", "copilot"), ("Reports", "reports"), ("Resume assessment", "resume"),
     ("Assessment history", "history"), ("Known assets", "assets"), ("Settings", "config"),
-    ("Diagnostics", "doctor"), ("Updates", "updates"), ("Exit", "exit"),
+    ("Diagnostics", "doctor"), ("Updates", "updates"),
+    ("Industrial Test Lab", "lab"), ("Protocol capabilities", "protocols"), ("Exit", "exit"),
 )
 VIEW_TITLES = {page: title for title, page in NAVIGATION}
 CHAT = {
@@ -133,6 +140,10 @@ class OperatorApp(App):
         self.current_state = None
         self.current_target = ""
         self.available_release = None
+        self.update_busy = False
+        self.lab_busy = False
+        self.lab_record = None
+        self.restart_entry = None
         self.version = installed_version()
         self.page_history = []
         self.report_data = None
@@ -185,6 +196,9 @@ class OperatorApp(App):
                         yield Input(placeholder="Optional local PCAP", id="pcap")
                         yield Checkbox("Label PCAP as synthetic", id="pcap-synthetic")
                         yield Input(placeholder="Optional OPC UA DI diagnostic manifest", id="diagnostic-export")
+                        yield Checkbox("Analyze industrial evidence offline", id="industrial-offline")
+                        yield Input(placeholder="Optional generic industrial evidence", id="industrial-evidence")
+                        yield Input(placeholder="Optional vendor-neutral advisory catalog", id="industrial-catalog")
                     yield Static("", id="new-state", markup=False)
                 with Vertical(id="scope-actions", classes="actions"):
                     yield Button("Review scope", id="review-scope", variant="primary")
@@ -225,8 +239,8 @@ class OperatorApp(App):
                     yield Static("No evidence yet.", id="findings-data", markup=False)
             with TabPane("Siemens", id="siemens"):
                 with VerticalScroll():
-                    yield Static("Siemens device intelligence", classes="section")
-                    yield Static("No Siemens evidence yet.", id="siemens-data", markup=False)
+                    yield Static("Device and encryption intelligence", classes="section")
+                    yield Static("No device evidence yet.", id="siemens-data", markup=False)
             with TabPane("Follow-ups", id="recommendations"):
                 with VerticalScroll():
                     yield Static("Defensive recommendations", classes="section")
@@ -297,12 +311,49 @@ class OperatorApp(App):
             with TabPane("Updates", id="updates"):
                 yield Static("Updates", classes="section")
                 yield Static(f"Installed version · {installed_version()}", classes="status")
-                yield Static("Checking contacts the public GitHub release feed. You can review the release before deciding whether to install it.", classes="status")
+                yield Select([("Stable", "stable"), ("Prerelease", "prerelease")],
+                             value=default_channel(self.version), id="update-channel", allow_blank=False)
+                yield Static("Review the release notes before installing. Updates use the official public GitHub repository.",
+                             classes="status")
+                yield ProgressBar(total=100, show_eta=False, id="update-progress")
                 with Horizontal(classes="actions"):
                     yield Button("Check GitHub", id="check-updates")
-                    yield Button("Approve and show verified command", id="prepare-update", disabled=True)
+                    yield Button("Approve install", id="prepare-update", disabled=True)
+                with Horizontal(classes="actions"):
+                    yield Button("Confirm rollback", id="rollback-update", disabled=not Installation.current().has_previous())
+                    yield Button("Restart", id="restart-update", disabled=True)
                 with VerticalScroll():
                     yield Static("No update check requested.", id="update-data", markup=False)
+            with TabPane("Industrial Test Lab", id="lab"):
+                yield Static("Industrial Test Lab", classes="section")
+                yield Static("Local simulators bind to loopback and shut down after validation.", classes="status")
+                options = [(f"{name.upper()} · {item['backend']}" + ("" if item["available"] else " (unavailable)"), name)
+                           for name, item in list_adapters().items()]
+                yield Select(options, value="http", id="lab-adapter", allow_blank=False)
+                with Horizontal(classes="actions"):
+                    yield Button("Start and validate", id="lab-run")
+                    yield Button("Save evidence", id="lab-save", disabled=True)
+                with Collapsible(title="Compare recorded remote lab evidence"):
+                    yield Input(placeholder="Private lab ground-truth manifest", id="lab-manifest")
+                    yield Input(placeholder="Local synthetic evidence file", id="lab-evidence")
+                    yield Button("Compare records offline", id="lab-compare")
+                with VerticalScroll():
+                    yield Static("Choose a local adapter or compare existing records.", id="lab-data", markup=False)
+            with TabPane("Protocol capabilities", id="protocols"):
+                with VerticalScroll():
+                    yield Static("Protocol capabilities", classes="section")
+                    yield Static(
+                        "Catalog entries describe planned coverage. An IP or port number never establishes a protocol.",
+                        classes="status",
+                    )
+                    yield Static(render_sections(tuple(
+                        Section(item["protocol"].replace("_", " ").upper(),
+                                (f"{item['transport']} · {item['constraint']}",
+                                 f"Validation: {str(item['validation']).replace('_', ' ')} · {item['simulator'] or 'No simulator'}",
+                                 f"Offline: {item['offline']} · Diagnostics: {item['diagnostics']}",
+                                 f"Protection: {item['encryption']} · Live: {item['live_target']}"))
+                        for item in capability_matrix()
+                    )), markup=False)
             with TabPane("Doctor", id="doctor"):
                 with VerticalScroll():
                     yield Static("Dependency diagnostics", classes="section")
@@ -418,7 +469,11 @@ class OperatorApp(App):
         self.push_screen(HelpScreen(HELP.get(tab, "Use the navigation list to move between workbench sections.")))
 
     def action_safe_exit(self):
-        if self.running:
+        if self.lab_busy:
+            self.notify("Wait for the isolated simulator to stop.", severity="warning")
+        elif self.update_busy:
+            self.notify("Wait for the managed update or rollback to finish.", severity="warning")
+        elif self.running:
             self.notify("Stop the assessment and wait for its result before exiting.", severity="warning")
         else:
             self.exit()
@@ -511,6 +566,9 @@ class OperatorApp(App):
             self.workbench.query_one("#report-data", Static).update("Reports are unavailable. Check the configured directory.")
 
     def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "update-channel":
+            self.available_release = None
+            self.workbench.query_one("#prepare-update", Button).disabled = True
         if event.select.id in {"target", "mode"}:
             self.sync_start_button()
         if event.value is Select.BLANK:
@@ -547,8 +605,21 @@ class OperatorApp(App):
             identifier = self.workbench.query_one("#research-id", Input).value
             source = ResearchSource(self.workbench.query_one("#research-source", Select).value)
             self.lookup_advisory(source, identifier, choice == "research-online")
-        elif choice in {"check-updates", "prepare-update"}:
-            self.update_release(choice == "prepare-update")
+        elif choice in {"check-updates", "prepare-update", "rollback-update"}:
+            self.begin_update(choice)
+        elif choice == "lab-save":
+            self.save_lab_evidence()
+        elif choice in {"lab-run", "lab-compare"}:
+            if not self.lab_busy:
+                self.lab_busy = True
+                self.workbench.query_one("#lab-run", Button).disabled = True
+                self.workbench.query_one("#lab-compare", Button).disabled = True
+                self.run_lab_action(choice, self.workbench.query_one("#lab-adapter", Select).value,
+                                    self.workbench.query_one("#lab-manifest", Input).value,
+                                    self.workbench.query_one("#lab-evidence", Input).value)
+        elif choice == "restart-update":
+            if self.restart_entry and not (self.running or self.update_busy):
+                self.exit(result=self.restart_entry)
         elif choice in {"current-report", "partial-report", "progress-report"}:
             if choice == "progress-report":
                 self.action_screen_tab("reports")
@@ -695,6 +766,7 @@ class OperatorApp(App):
                 "assessment_state": self.current_state,
                 "siemens": self.current_state.get("siemens"),
                 "identification": self.current_state.get("identification"),
+                "industrial": self.current_state.get("industrial"),
                 "limitations": ["This is an evidence snapshot. Final observations and report details may be incomplete."],
             }
             self.show_report(snapshot, target=self.current_target)
@@ -747,26 +819,113 @@ class OperatorApp(App):
             message = "Research is unavailable. Check the CVE identifier, selected source and connectivity."
         self.call_from_thread(output.update, message)
 
-    @work(thread=True, exclusive=True, group="updates", exit_on_error=False)
-    def update_release(self, prepare):
+    def begin_update(self, action):
+        if self.update_busy or (self.running and action != "check-updates"):
+            self.notify("Wait for the current operation to finish.", severity="warning")
+            return
+        if action == "prepare-update" and self.available_release is None:
+            return
+        self.update_busy = True
+        channel = self.workbench.query_one("#update-channel", Select)
+        channel.disabled = True
+        for button in ("check-updates", "prepare-update", "rollback-update", "restart-update"):
+            self.workbench.query_one("#" + button, Button).disabled = True
+        self.workbench.query_one("#update-progress", ProgressBar).update(progress=0)
+        self.update_release(action, channel.value, self.available_release)
+
+    @work(thread=True, group="updates", exit_on_error=False)
+    def update_release(self, action, channel, release):
         status = self.workbench.query_one("#update-data", Static)
-        approve = self.workbench.query_one("#prepare-update", Button)
-        self.call_from_thread(status.update, "Checking official GitHub release data…")
-        self.call_from_thread(setattr, approve, "disabled", True)
+        progress = self.workbench.query_one("#update-progress", ProgressBar)
+        self.call_from_thread(status.update, "Checking the official release feed…" if action == "check-updates"
+                              else "Preparing managed installation…")
+        restart = None
         try:
-            if prepare and self.available_release:
-                message = (
-                    "Run this command from your shell when ready. It checks SHA-256 before extraction and uses the managed installer.\n\n"
-                    + verified_upgrade_command(self.available_release)
-                )
+            if action == "check-updates":
+                release = None
+                platform = compatibility()
+                release = check_release(installed_version(), channel)
+                message = (f"Available {release.tag} · {platform}\n\n{release.notes}"
+                           if release else f"No newer release in this channel. · {platform}")
+            elif action == "rollback-update":
+                rollback()
+                restart = Installation.current().entry
+                message = "Previous version restored. Restart the workbench to use it."
             else:
-                self.available_release = check_release(installed_version())
-                release = self.available_release
-                message = f"Available version · {release.tag}\n\n{release.notes}" if release else "No newer compatible release found."
-        except (ValueError, OSError, KeyError, TypeError):
-            message = "Could not verify the public release information. Check connectivity and retry."
-        self.call_from_thread(status.update, message)
-        self.call_from_thread(setattr, approve, "disabled", self.available_release is None)
+                install_release(release,
+                                progress=lambda received, total: self.call_from_thread(
+                                    lambda: progress.update(progress=100 * received / total)),
+                                phase=lambda message: self.call_from_thread(status.update, message))
+                restart = Installation.current().entry
+                message = f"Installed {release.tag}. Restart the workbench to use it."
+        except UpdateError as error:
+            message = str(error)
+        except (ValueError, OSError, tarfile.TarError):
+            message = "Could not complete the update. Check connectivity, available space, or release integrity."
+        self.call_from_thread(self.finish_update, action, release, restart, message)
+
+    def finish_update(self, action, release, restart, message):
+        self.update_busy = False
+        self.available_release = release if action == "check-updates" else None
+        self.restart_entry = restart or self.restart_entry
+        self.workbench.query_one("#update-data", Static).update(message)
+        self.workbench.query_one("#check-updates", Button).disabled = bool(self.restart_entry)
+        self.workbench.query_one("#prepare-update", Button).disabled = self.available_release is None
+        self.workbench.query_one("#rollback-update", Button).disabled = not Installation.current().has_previous()
+        self.workbench.query_one("#restart-update", Button).disabled = self.restart_entry is None
+        self.workbench.query_one("#update-channel", Select).disabled = bool(self.restart_entry)
+
+    @work(thread=True, group="lab", exit_on_error=False)
+    def run_lab_action(self, action, adapter, manifest, evidence):
+        status = self.workbench.query_one("#lab-data", Static)
+        self.call_from_thread(status.update, "Validating lab evidence…")
+        saved = None
+        try:
+            if action == "lab-run":
+                report = run_lab(adapter)
+                saved = report
+                record = report["evidence"]["records"][0]
+                output = render_sections((Section("Validation passed · isolated loopback", (
+                    record["reference"], "Simulator stopped and temporary files removed.",
+                ), ("Field", "Recorded value"), tuple(
+                    (key.replace("_", " ").capitalize(), value) for key, value in record["fields"].items()
+                )),))
+            else:
+                report = compare_recordings(Path(manifest).expanduser(), Path(evidence).expanduser())
+                output = render_sections((Section(f"Remote recorded evidence · {report['result']}", (
+                    "Compared local files. No device connection was made.",
+                ), ("Field", "Expected", "Recorded", "Result"), tuple(
+                    (item["field"].replace("_", " "), item["expected"], item["actual"] or "Unknown",
+                     item["status"]) for item in report["checks"]
+                )),))
+        except (ValueError, OSError, TypeError, KeyError) as error:
+            output = str(error) if isinstance(error, ValueError) else "Unable to validate the selected lab evidence."
+        self.call_from_thread(status.update, output)
+        self.call_from_thread(self.finish_lab, saved)
+
+    def save_lab_evidence(self):
+        record = self.lab_record
+        if not record:
+            return
+
+        def save(path):
+            if path is not None:
+                try:
+                    save_record(path, record)
+                except (ValueError, OSError):
+                    self.notify("Choose a new writable evidence path.", severity="warning")
+                else:
+                    self.notify("Synthetic evidence saved.")
+
+        self.push_screen(ExportScreen("otsafe-lab-evidence.json"), save)
+
+    def finish_lab(self, saved):
+        self.lab_busy = False
+        if saved is not None:
+            self.lab_record = saved
+            self.workbench.query_one("#lab-save", Button).disabled = False
+        self.workbench.query_one("#lab-run", Button).disabled = False
+        self.workbench.query_one("#lab-compare", Button).disabled = False
 
     def refresh_chat(self):
         widget = self.workbench.query_one("#chat-answer", Static)
@@ -851,19 +1010,23 @@ class OperatorApp(App):
             Mode(self.workbench.query_one("#mode", Select).value),
             self.workbench.query_one("#firmware", Checkbox).value,
             self.workbench.query_one("#review", Checkbox).value,
+            self.workbench.query_one("#industrial-offline", Checkbox).value,
+            self.workbench.query_one("#industrial-evidence", Input).value.strip(),
         )
 
     def review_scope(self) -> None:
         status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
-            ip, port, mode, firmware, configuration = fields = self._ip_fields()
+            ip, port, mode, firmware, configuration, offline, evidence = fields = self._ip_fields()
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
             if mode is Mode.INTERACTIVE and not checks:
                 raise ConfigError("Select at least one offline follow-up.")
-            plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks)
+            if offline and not evidence:
+                raise ConfigError("Choose a local industrial evidence file for offline analysis.")
+            plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
             self.sync_start_button()
@@ -874,11 +1037,11 @@ class OperatorApp(App):
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id in {"target-ip", "target-port"}:
+        if event.input.id in {"target-ip", "target-port", "industrial-evidence"}:
             self.sync_start_button()
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        if event.checkbox.id in {"firmware", "review"}:
+        if event.checkbox.id in {"firmware", "review", "industrial-offline"}:
             self.sync_start_button()
 
     def sync_start_button(self):
@@ -890,11 +1053,11 @@ class OperatorApp(App):
         start.label = ("Authorize public IP" if public else "Authorize and start") if self.reviewed else "Start assessment"
         has_ip = self.workbench.query_one("#target-ip", Input).value.strip()
         saved = self.workbench.query_one("#target", Select).value is not Select.BLANK
-        start.disabled = self.running or not (self.reviewed or (saved and not has_ip))
+        start.disabled = self.running or not (self.reviewed or (saved and not has_ip and not self._ip_fields()[5]))
         self.workbench.query_one("#decline-scope", Button).disabled = self.running or self.reviewed is None
 
     def start_assessment(self) -> None:
-        if self.running:
+        if self.running or self.update_busy:
             return
         message = self.workbench.query_one("#new-state", Static)
         try:
@@ -915,7 +1078,7 @@ class OperatorApp(App):
                 request = self.reviewed[1].authorize(True)
                 self.reviewed = None
                 self.sync_start_button()
-            elif selection is not Select.BLANK:
+            elif selection is not Select.BLANK and not fields[5]:
                 request = config.request(selection, mode, checks)
             else:
                 raise ConfigError("Enter a target IP or select a saved authorized target.")
@@ -927,10 +1090,14 @@ class OperatorApp(App):
             advisory = self.workbench.query_one("#advisory-catalog", Input).value.strip()
             capture = self.workbench.query_one("#pcap", Input).value.strip()
             diagnostic = self.workbench.query_one("#diagnostic-export", Input).value.strip()
+            industrial = self.workbench.query_one("#industrial-evidence", Input).value.strip()
+            industrial_catalog = self.workbench.query_one("#industrial-catalog", Input).value.strip()
             request = replace(
                 request, capture=Path(capture).expanduser().resolve() if capture else None,
                 capture_synthetic=self.workbench.query_one("#pcap-synthetic", Checkbox).value,
                 diagnostic_export=Path(diagnostic).expanduser().resolve() if diagnostic else None,
+                industrial_evidence=(Path(industrial).expanduser().resolve(),) if industrial else (),
+                industrial_catalog=Path(industrial_catalog).expanduser().resolve() if industrial_catalog else None,
                 siemens_evidence=(Path(siemens).expanduser().resolve(),) if siemens else (),
                 siemens_advisories=Path(catalog).expanduser().resolve() if catalog else None,
                 advisory_catalog=Path(advisory).expanduser().resolve() if advisory else None,
@@ -1067,7 +1234,7 @@ class OperatorApp(App):
             if missing:
                 findings.append("Unknown: " + ", ".join(missing))
         self.workbench.query_one("#findings-data", Static).update("\n".join(findings))
-        self.workbench.query_one("#siemens-data", Static).update("\n".join(siemens_lines(view) + identification_lines(view)) or
+        self.workbench.query_one("#siemens-data", Static).update("\n".join(industrial_lines(view) + siemens_lines(view) + identification_lines(view)) or
                                                      "No device or firmware evidence. Remote identity remains unavailable.")
         self.workbench.query_one("#recommendations-data", Static).update(
             "\n\n".join(recommendation_lines(view)) or "No recommendations."

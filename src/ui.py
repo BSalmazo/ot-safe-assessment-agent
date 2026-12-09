@@ -1,4 +1,5 @@
 """Lazy entry point for the optional terminal interface."""
+import os
 from pathlib import Path
 import sys
 
@@ -14,5 +15,7 @@ def run_ui(config_path: Path) -> int:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("TUI unavailable · a terminal is required.", file=sys.stderr)
         return 3
-    OperatorApp(config_path).run()
+    restart = OperatorApp(config_path).run()
+    if restart:
+        os.execv(restart, [str(restart), "--config", str(config_path), "tui"])
     return 0

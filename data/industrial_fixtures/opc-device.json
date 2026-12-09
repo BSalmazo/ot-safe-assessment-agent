@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "target": "127.0.0.1",
+  "records": [
+    {
+      "source": "simulated",
+      "reference": "Northstar synthetic security configuration",
+      "observed_at": "2026-01-01T00:00:00Z",
+      "fields": {
+        "manufacturer": "Northstar Automation",
+        "product_family": "Secure Lab",
+        "device_category": "synthetic controller",
+        "protocol_family": "opc_ua",
+        "security_configuration": "Documented SignAndEncrypt endpoint mode",
+        "encryption": "unknown"
+      }
+    }
+  ]
+}

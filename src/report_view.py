@@ -62,6 +62,15 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
                 f"Reference: {row.get('evidence_ref') or 'None recorded'}",
                 f"Observed: {row.get('observed_at') or 'Unknown'}",
             )))
+    industrial = report.get("industrial") or {}
+    for field, info in (industrial.get("fields") or {}).items():
+        for row in _members(info.get("observations")):
+            items.append(Section(f"Industrial evidence · {label(field)}", (
+                f"Value: {_text(row.get('value'))}",
+                f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
+                f"Reference: {row.get('reference') or 'None recorded'}",
+                f"Observed: {row.get('observed_at') or 'Unknown'}",
+            )))
     identification = report.get("identification") or {}
     capture = identification.get("capture") or {}
     diagnostics = identification.get("diagnostic_export") or {}
@@ -104,6 +113,22 @@ def _identity(report: dict) -> Section:
     ), ("Field", "Value", "Provenance"), tuple(rows))
 
 
+def _generic_identity(report):
+    industrial = report.get("industrial")
+    if not industrial:
+        return ()
+    rows = []
+    for field, info in industrial["fields"].items():
+        value = "Conflicting sources" if info["status"] == "conflicting" else _text(info["value"])
+        provenance = ", ".join(dict.fromkeys(
+            f"{item['source']} · {item['reference']}" for item in info["observations"]
+        ))
+        rows.append((label(field).capitalize(), value, provenance or "Unavailable"))
+    return (Section("Generic device and encryption evidence",
+                    ("Recorded evidence requires independent verification on physical devices.",),
+                    ("Field", "Value", "Provenance"), tuple(rows)),)
+
+
 def _finding_rows(entries):
     rows = []
     for item in entries or ():
@@ -133,6 +158,10 @@ def advisory_sections(report: dict) -> Section:
         )))
         rows.append((str(row.get("identifier") or "Unknown"), label(entry.get("disposition")),
                      label(row.get("severity")), notes))
+    for row in _members((report.get("industrial") or {}).get("advisory_candidates")):
+        notes = " · ".join(filter(None, (row.get("remediation"), row.get("published_at"), row.get("source"))))
+        rows.append((_text(row.get("identifier")), label(row.get("applicability")),
+                     label(row.get("severity")), notes))
     return Section("Advisory applicability", (
         "Advisory matches require independent applicability verification." if rows else "No advisory candidates recorded.",
     ), ("Advisory", "Disposition", "Severity", "Evidence and remediation"), tuple(rows))
@@ -143,6 +172,8 @@ def operation_summary(report: dict) -> str:
     observations = _members(report.get("observations"))
     attempts = sum(row.get("state") != "not_observed" for row in observations)
     capability = (report.get("capabilities") or {}).get("tcp_connect")
+    if report.get("industrial") and not attempts and origin != "live":
+        return "Local industrial evidence was processed. No target traffic was sent."
     if origin == "live":
         return f"{attempts} TCP connection attempt(s) recorded. No application payload was sent."
     if origin == "simulated" or capability == "mocked":
@@ -214,6 +245,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
         Section("Assessment details", details),
         Section("Network observations", () if network else ("No network observations recorded.",),
                 ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
+        *_generic_identity(report),
         _identity(report),
         Section("Inventory findings" if inventory else "Confirmed findings",
                 () if finding_rows else ("No confirmed findings recorded.",),

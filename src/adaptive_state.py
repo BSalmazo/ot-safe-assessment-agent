@@ -92,7 +92,16 @@ class Question(StrEnum):
 
 def explain(state: dict, question: Question) -> str:
     """Answer registered explanation requests without an AI provider or side effects."""
+    industrial = state.get("industrial") or {}
     if question is Question.IDENTITY:
+        if industrial:
+            fields = industrial["fields"]
+            recorded = [name.replace("_", " ") for name, info in fields.items() if info["status"] == "recorded"]
+            conflicts = [name.replace("_", " ") for name, info in fields.items() if info["status"] == "conflicting"]
+            message = "Recorded industrial fields: " + (", ".join(recorded) if recorded else "none") + "."
+            if conflicts:
+                message += " Conflicting sources: " + ", ".join(conflicts) + "."
+            return message + " Independent identity validation is unavailable."
         siemens = state.get("siemens")
         if siemens is not None:
             if siemens["identity_status"] == "conflicting":
@@ -105,8 +114,18 @@ def explain(state: dict, question: Question) -> str:
             " Independent device identity validation is unavailable."
         )
     if question is Question.PROTOCOL:
+        if industrial:
+            protection = industrial["fields"]["encryption"]
+            value = protection["value"] or protection["status"]
+            return f"Recorded encryption status: {value}. Review its provenance in the evidence section."
         return "Protocol hints are hypotheses based on conventional TCP ports. A handshake cannot establish the protocol."
     if question is Question.ADVISORIES:
+        candidates = industrial.get("advisory_candidates", ())
+        if candidates:
+            return " ".join(
+                f"{item['identifier']} is an unverified applicability candidate. {item['remediation']}"
+                for item in candidates[:4]
+            )
         return "Local catalog matches are applicability candidates. Confirm hardware, firmware and vendor guidance."
     if question is Question.NEXT_STEPS:
         return "Review missing information, then select an offline advisory comparison or configuration review."

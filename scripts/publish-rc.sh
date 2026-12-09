@@ -5,7 +5,7 @@ version=${1:?version}
 rev=${2:?commit}
 dist=${3:?artifact directory}
 export GH_REPO=${GITHUB_REPOSITORY:?repository}
-[[ "$version" == v2.0.0-rc.4 && "$rev" =~ ^[a-f0-9]{40}$ ]]
+[[ "$version" == v2.0.0-rc.5 && "$rev" =~ ^[a-f0-9]{40}$ ]]
 (cd "$dist" && sha256sum --strict -c SHA256SUMS)
 remote=$(gh api "repos/$GH_REPO/git/ref/tags/$version" --jq .object.sha)
 [[ "$remote" == "$rev" ]] || { echo "Tag does not match validated commit." >&2; exit 1; }
@@ -19,7 +19,7 @@ id=${api_url#"$prefix"}
 metadata=$(gh api "repos/$GH_REPO/releases/$id")
 [[ $(jq -r .tag_name <<< "$metadata") == "$version" && $(jq -r .prerelease <<< "$metadata") == true ]]
 draft=$(jq -r .draft <<< "$metadata")
-for filename in otsafe-2.0.0-rc.4-linux-offline.tar.gz ot_safe_assessment_agent-2.0.0rc4-py3-none-any.whl ot_safe_assessment_agent-2.0.0rc4.tar.gz INSTALL.md RELEASE_NOTES.md VALIDATION.md SHA256SUMS; do
+for filename in otsafe-2.0.0-rc.5-linux-offline.tar.gz ot_safe_assessment_agent-2.0.0rc5-py3-none-any.whl ot_safe_assessment_agent-2.0.0rc5.tar.gz INSTALL.md RELEASE_NOTES.md VALIDATION.md SHA256SUMS; do
     local_hash=$(sha256sum "$dist/$filename" | cut -d' ' -f1)
     recorded=$(jq -r --arg name "$filename" '.assets[]|select(.name==$name)|.digest' <<< "$metadata")
     if [[ -z "$recorded" && "$draft" == true ]]; then

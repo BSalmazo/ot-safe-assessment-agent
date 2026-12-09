@@ -59,6 +59,8 @@ class TargetRequest:
     capture: Path | None = None
     capture_synthetic: bool = False
     diagnostic_export: Path | None = None
+    industrial_evidence: tuple[Path, ...] = ()
+    industrial_catalog: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -125,3 +127,4 @@ class TargetResult:
     assessment_state: dict | None = None
     siemens: dict | None = None
     identification: dict | None = None
+    industrial: dict | None = None

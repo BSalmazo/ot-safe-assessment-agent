@@ -4,6 +4,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from uuid import uuid4
 
+from .authorization import scope_from_policy, valid_ports
 from .operator_config import ConfigError, RegisteredTarget, validate_target
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -21,7 +22,7 @@ class AssessmentPlan:
 
 
 def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None = False,
-            checks: tuple[FollowUp, ...] = ()) -> AssessmentPlan:
+            checks: tuple[FollowUp, ...] = (), offline: bool = False) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -29,25 +30,30 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
     except ValueError as error:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.") from error
     parsed = ip_address(address)
-    public = parsed.is_global and not parsed.is_multicast
+    public = not offline and parsed.is_global and not parsed.is_multicast
+    if not valid_ports((port,)):
+        raise ConfigError("Enter a valid TCP port.")
     if allow_public is None:
         # The terminal presents the appropriate approval wording in the scope review.
         allow_public = public
     name = "target-" + uuid4().hex[:16]
-    profile = RegisteredTarget(address, (port,), authorized_live=True, timeout_ms=3000,
-                               allow_public=allow_public)
+    profile = RegisteredTarget(address, (port,), authorized_live=not offline, timeout_ms=3000,
+                               allow_public=allow_public and not offline)
     try:
-        target = validate_target(name, profile)
+        target = profile if offline else validate_target(name, profile)
+        request = target.request(name, Path("."), mode, checks)
+        scope_from_policy(request.inline_policy)
     except ConfigError as error:
         raise ConfigError("Scope is not eligible. Use a valid TCP port and explicitly opt in for a public IP.") from error
-    request = replace(target.request(name, Path("."), mode, checks), approved=False)
+    request = replace(request, approved=False)
     summary = {
         "target": address,
         "mode": mode.value,
-        "tcp_ports": [port],
-        "operation": "One TCP connection attempt; no application payload or retries.",
+        "tcp_ports": [] if offline else [port],
+        "operation": ("Analyze locally supplied evidence without creating a network connection." if offline
+                      else "One TCP connection attempt; no application payload or retries."),
         "run_budget_ms": 3000,
-        "connection_timeout_ms": 2000,
+        "connection_timeout_ms": None if offline else 2000,
         "follow_up": "Offline recommendations only; no active industrial identification.",
         "public_opt_in": public,
         "approval": "one run only",
@@ -57,6 +63,9 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
 
 def describe(plan: AssessmentPlan) -> str:
     scope = plan.summary
+    if not plan.request.live:
+        return (f"{scope['target']} · Offline evidence only\n{scope['operation']}\n"
+                f"{scope['follow_up']}")
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"
             f"{' · public opt-in' if plan.public else ''}\n"
             f"{scope['operation']}\n"

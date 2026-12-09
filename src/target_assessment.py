@@ -15,6 +15,8 @@ from .persistence import atomic_write_json
 from .adaptive_state import snapshot
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
+from .industrial import Source as IndustrialSource, advisory_candidates as industrial_candidates
+from .industrial import import_evidence as import_industrial, summarize as summarize_industrial
 from .siemens_advisories import load_catalog as load_siemens_catalog
 from .siemens_identity import Identity, from_legacy, load_identity
 from .siemens_intelligence import recommend_siemens, summarize as summarize_siemens
@@ -51,6 +53,7 @@ def assess_target(
     device = None
     siemens_identity = None
     identification = None
+    industrial = None
     checks = ()
 
     def finish(status: RunStatus, reason: str | None = None) -> TargetResult:
@@ -68,9 +71,11 @@ def assess_target(
         or not valid_ports(request.ports)
         or type(request.live) is not bool
         or type(request.capture_synthetic) is not bool
+        or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
+        or (request.industrial_catalog is not None and not request.industrial_evidence)
         or (request.capture_synthetic and request.capture is None)
         or (request.live and (request.fixture is not None or request.capture is not None))
-        or (not request.live and all(source is None for source in (
+        or (not request.live and not request.industrial_evidence and all(source is None for source in (
             request.fixture, request.capture, request.diagnostic_export,
         )))
     ):
@@ -130,6 +135,12 @@ def assess_target(
     origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
     fixture_states, device = {}, None
     try:
+        if request.industrial_evidence:
+            generic_records = tuple(record for path in request.industrial_evidence
+                             for record in import_industrial(path, str(asset.address)))
+            identity = summarize_industrial(generic_records)
+            candidates = industrial_candidates(request.industrial_catalog, identity) if request.industrial_catalog else ()
+            industrial = {"fields": identity, "advisory_candidates": [asdict(candidate) for candidate in candidates]}
         if request.fixture is not None:
             origin, fixture_states, device = load_fixture(request.fixture, asset)
         if request.identity_evidence is not None:
@@ -152,6 +163,9 @@ def assess_target(
             }
         if not request.live and request.fixture is None:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
+            if industrial is not None:
+                sources.update(Origin.SIMULATED if record.source is IndustrialSource.SIMULATED else Origin.IMPORTED
+                               for record in generic_records)
             if sources == {Origin.SIMULATED}:
                 origin = Origin.SIMULATED
         legacy_fields = from_legacy(device)
@@ -168,6 +182,9 @@ def assess_target(
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
+    industrial_only = industrial is not None and not request.live and all(
+        item is None for item in (request.fixture, request.capture, request.diagnostic_export)
+    )
     status, reason = RunStatus.SUCCEEDED, None
     for port in request.ports:
         if cancelled():
@@ -192,6 +209,8 @@ def assess_target(
         state_view = snapshot(tuple(rows), device)
         if identification is not None:
             state_view["identification"] = identification
+        if industrial is not None:
+            state_view["industrial"] = industrial
         if siemens_identity is not None:
             state_view["siemens"] = summarize_siemens(siemens_identity, (), evaluate_advisories=False)
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation",
@@ -201,7 +220,7 @@ def assess_target(
         status, reason = RunStatus.CANCELLED, "operator_cancelled"
     elif status is RunStatus.SUCCEEDED and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
-    elif status is RunStatus.SUCCEEDED and any(row.state in {
+    elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
         PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED,
     } for row in rows):
         status, reason = RunStatus.PARTIAL, "inconclusive_observations"
@@ -231,6 +250,13 @@ def assess_target(
     else:
         advisory_ids = correlate(device, catalog) if completed else ()
     recommendations = recommend(observations, device, advisory_ids, checks if available else ())
+    if industrial_only:
+        recommendations = (Recommendation(
+            "verify_industrial_provenance",
+            "Review the source, collection conditions and any conflicting observations before relying on identity.",
+            ("authorized offline evidence",), "defensive_recommendation",
+            expected_impact="local review only; no target traffic",
+        ),)
     if siemens is not None:
         recommendations = tuple(row for row in recommendations if row.code not in {
             "verify_identity", "verify_firmware", "review_configuration",
@@ -255,6 +281,8 @@ def assess_target(
     current = snapshot(observations, device, selected=checks if request.mode is Mode.INTERACTIVE else (),
                        completed=completed, blocked=blocked, rejected=rejected,
                        stop_reason=reason, advisories=advisory_ids)
+    if industrial is not None:
+        current["industrial"] = industrial
     if siemens is not None:
         current["siemens"] = siemens
     if identification is not None:
@@ -305,6 +333,7 @@ def assess_target(
             "assessment_state": current,
             "siemens": siemens,
             "identification": identification,
+            **({"industrial": industrial} if industrial is not None else {}),
             "recommendations": [asdict(item) for item in recommendations],
             "limitations": [
                 "Live observations use TCP handshakes only; no service or device is authenticated.",
@@ -317,4 +346,4 @@ def assess_target(
     emit(RunEvent(run.run_id, status, reason, "finished", assessment_state=current))
     return TargetResult(replace(run, status=status, reason=reason, report_path=path),
                         origin, observations, device, advisory_ids, recommendations, authorized=authorized,
-                        assessment_state=current, siemens=siemens, identification=identification)
+                        assessment_state=current, siemens=siemens, identification=identification, industrial=industrial)

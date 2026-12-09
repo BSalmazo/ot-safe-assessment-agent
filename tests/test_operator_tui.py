@@ -285,23 +285,24 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
     asyncio.run(scenario())
 
 
-def test_update_menu_displays_notes_before_operator_prepares_command(tmp_path, monkeypatch):
+def test_update_menu_displays_notes_and_requires_operator_approval(tmp_path, monkeypatch):
     from textual.widgets import Button
     from src.updates import Release
 
     requests = []
     release = Release("v2.0.0-rc.3", "Official release notes")
-    monkeypatch.setattr("src.tui.check_release", lambda installed: release)
+    monkeypatch.setattr("src.tui.check_release", lambda installed, channel: release)
 
-    def prepare(selected):
+    def prepare(selected, *, progress, phase):
         requests.append(selected)
-        return "verified installer command"
+        progress(5, 10)
+        phase("Installing tested release…")
 
-    monkeypatch.setattr("src.tui.verified_upgrade_command", prepare)
+    monkeypatch.setattr("src.tui.install_release", prepare)
 
     async def scenario():
         app = OperatorApp(tmp_path / "config.json")
-        async with app.run_test(size=(112, 33)) as pilot:
+        async with app.run_test(size=(80, 24)) as pilot:
             await navigate(app, pilot, "updates")
             approve = app.query_one("#prepare-update", Button)
             assert approve.disabled
@@ -310,8 +311,14 @@ def test_update_menu_displays_notes_before_operator_prepares_command(tmp_path, m
             data = app.query_one("#update-data", Static)
             assert "Official release notes" in str(data.render())
             assert not requests
+            import os
+            capture = os.environ.get("OTS_CAPTURE_DIR")
+            if capture:
+                app.save_screenshot(filename="updates-review.svg", path=capture)
             await pilot.click("#prepare-update")
-            await wait_for(pilot, lambda: "verified installer command" in str(data.render()))
+            await wait_for(pilot, lambda: "Installed v2.0.0-rc.3" in str(data.render()))
             assert requests == [release]
+            if capture:
+                app.save_screenshot(filename="updates-installed.svg", path=capture)
 
     asyncio.run(scenario())

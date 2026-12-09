@@ -1,0 +1,239 @@
+"""Bounded local simulators plus offline comparison for operator-owned remote labs."""
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
+from http.client import HTTPConnection, HTTPSConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from ipaddress import ip_address, ip_network
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Thread
+from time import monotonic, sleep
+import json
+import shutil
+import socket
+import ssl
+import subprocess
+
+from .industrial import Protocol, fields
+from .target_evidence import read_evidence_json
+
+LOOPBACK = "127.0.0.1"
+PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
+PROFILES = {
+    Protocol.HTTP: ("Example Controls", "Edge Lab", "synthetic gateway"),
+    Protocol.HTTPS: ("Northstar Automation", "Secure Lab", "synthetic controller"),
+    Protocol.MQTT: ("Fixture Systems", "Telemetry Lab", "synthetic broker"),
+}
+MARKER = b"OTSAFE-SYNTHETIC-LAB\n"
+
+
+def _private(target):
+    if not isinstance(target, str) or "%" in target:
+        raise ValueError("A remote lab record requires one literal private IP.")
+    value = ip_address(target)
+    if not any(value in network for network in PRIVATE):
+        raise ValueError("A remote lab record requires an exact RFC 1918 or ULA address.")
+    return str(value)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(MARKER)))
+        self.end_headers()
+        self.wfile.write(MARKER)
+
+    def log_message(self, format, *args):
+        pass
+
+
+class _LabHTTPServer(HTTPServer):
+    def __init__(self, tls):
+        self.tls = tls
+        super().__init__((LOOPBACK, 0), _Handler)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(2)
+        if self.tls is not None:
+            try:
+                connection = self.tls.wrap_socket(connection, server_side=True)
+            except OSError:
+                connection.close()
+                raise
+        return connection, address
+
+
+@contextmanager
+def _http(listener_tls=None):
+    with _LabHTTPServer(listener_tls) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
+        worker.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)
+
+
+def _http_check(adapter, root):
+    if adapter is Protocol.HTTPS:
+        executable = shutil.which("openssl")
+        if not executable:
+            raise ValueError("The HTTPS lab requires the optional OpenSSL executable.")
+        cert, key = root / "lab.crt", root / "lab.key"
+        subprocess.run(
+            [executable, "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+             "-subj", "/CN=OT Safe Synthetic Lab", "-addext", "subjectAltName=IP:127.0.0.1",
+             "-keyout", str(key), "-out", str(cert)],
+            check=True, capture_output=True, timeout=10,
+        )
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_context.load_cert_chain(cert, key)
+        verifier = ssl.create_default_context(cafile=str(cert))
+    else:
+        server_context = verifier = None
+
+    with _http(server_context) as port:
+        connection = (HTTPSConnection(LOOPBACK, port, context=verifier, timeout=2) if verifier
+                      else HTTPConnection(LOOPBACK, port, timeout=2))
+        try:
+            connection.connect()
+            transport = {"encryption": "unencrypted"}
+            if verifier:
+                peer = connection.sock.getpeercert()
+                transport = {
+                    "encryption": "encrypted",
+                    "tls_version": connection.sock.version(),
+                    "cipher": connection.sock.cipher()[0],
+                    "certificate_sha256": sha256(connection.sock.getpeercert(binary_form=True)).hexdigest(),
+                    "certificate_subject": peer["subject"][0][0][1],
+                    "certificate_issuer": peer["issuer"][0][0][1],
+                    "certificate_not_after": peer["notAfter"],
+                    "security_configuration": "TLS certificate chain and loopback IP verified",
+                }
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            if response.status != 200 or response.read(len(MARKER) + 1) != MARKER:
+                raise ValueError("The loopback simulator did not return its synthetic marker.")
+            return transport, "Python HTTPServer"
+        finally:
+            connection.close()
+
+
+@contextmanager
+def _mosquitto(root, executable):
+    with socket.socket() as reserve:
+        reserve.bind((LOOPBACK, 0))
+        port = reserve.getsockname()[1]
+    config = root / "mosquitto.conf"
+    config.write_text(f"listener {port} {LOOPBACK}\nallow_anonymous true\npersistence false\n", encoding="ascii")
+    with subprocess.Popen([executable, "-c", str(config)], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        try:
+            yield port, process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+def _mqtt_check(root):
+    executable = shutil.which("mosquitto")
+    if not executable:
+        raise ValueError("The MQTT lab requires the optional Mosquitto executable.")
+    with _mosquitto(root, executable) as (port, process):
+        deadline = monotonic() + 4
+        while process.poll() is None and monotonic() < deadline:
+            try:
+                connection = socket.create_connection((LOOPBACK, port), timeout=.4)
+            except ConnectionRefusedError:
+                sleep(.04)
+                continue
+            with connection, connection.makefile("rb") as stream:
+                # A normal clean MQTT 3.1.1 session handshake, with no subscription or publish.
+                connection.sendall(b"\x10\x10\x00\x04MQTT\x04\x02\x00\x05\x00\x04otsf")
+                if stream.read(4) != b"\x20\x02\x00\x00" or process.poll() is not None:
+                    raise ValueError("The loopback MQTT broker did not accept the clean session.")
+                connection.sendall(b"\xe0\x00")
+                return {"encryption": "unencrypted", "protocol_variant": "MQTT 3.1.1"}, "Eclipse Mosquitto"
+    raise ValueError("Mosquitto did not start on the isolated listener.")
+
+
+def list_adapters():
+    return {
+        Protocol.HTTP: {"available": True, "backend": "Python HTTPServer", "operation": "GET /health"},
+        Protocol.HTTPS: {"available": bool(shutil.which("openssl")), "backend": "Python/OpenSSL",
+                         "operation": "Verified TLS and GET /health"},
+        Protocol.MQTT: {"available": bool(shutil.which("mosquitto")), "backend": "Mosquitto",
+                        "operation": "Clean CONNECT/CONNACK and DISCONNECT"},
+    }
+
+
+def run_lab(adapter, *, record_for=None):
+    adapter = Protocol(adapter)
+    if adapter not in PROFILES:
+        raise ValueError("This protocol has no runnable local lab adapter.")
+    target = _private(record_for) if record_for else LOOPBACK
+    vendor, family, category = PROFILES[adapter]
+    with TemporaryDirectory(prefix="otsafe-lab-") as directory:
+        root = Path(directory)
+        try:
+            observed, implementation = (_mqtt_check(root) if adapter is Protocol.MQTT
+                                        else _http_check(adapter, root))
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError("The loopback simulator could not complete its validation.") from error
+    values = {"manufacturer": vendor, "product_family": family, "device_category": category,
+              "firmware": "1.0", "protocol_family": adapter, **observed}
+    fields(values)
+    record = {
+        "schema_version": 1, "target": target,
+        "records": [
+            {"fields": values, "source": "simulated", "reference": f"{implementation} loopback validation",
+             "observed_at": datetime.now(UTC).isoformat()},
+        ],
+    }
+    return {"adapter": adapter, "listener": LOOPBACK, "result": "passed", "evidence": record}
+
+
+def save_record(path, report):
+    with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as file:
+        json.dump(report["evidence"], file, indent=2)
+        file.write("\n")
+        file.flush()
+        path.hardlink_to(file.name)
+
+
+def compare_recordings(manifest_path, evidence_path):
+    """Compare local files only. The remote lab operator exports its own synthetic record."""
+    from .industrial import Source, import_evidence, summarize
+
+    manifest = read_evidence_json(manifest_path)
+    if (not isinstance(manifest, dict) or set(manifest) != {"schema_version", "target", "adapter", "expected"}
+            or type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1):
+        raise ValueError("Invalid remote lab manifest.")
+    target = _private(manifest["target"])
+    adapter = Protocol(manifest["adapter"])
+    if adapter not in PROFILES:
+        raise ValueError("Unsupported remote lab adapter.")
+    expectations = fields(manifest["expected"])
+    if expectations.get("protocol_family") != adapter:
+        raise ValueError("The ground truth must name the exact lab protocol.")
+    imported = import_evidence(evidence_path, target)
+    if any(record.source is not Source.SIMULATED for record in imported):
+        raise ValueError("Remote lab comparison requires synthetic records.")
+    actual = summarize(imported)
+    checks = [
+        {"field": field, "expected": expected, "actual": actual[field]["value"],
+         "status": "match" if actual[field]["value"] == expected else "mismatch"}
+        for field, expected in expectations.items()
+    ]
+    return {"adapter": adapter, "mode": "remote_recorded", "checks": checks,
+            "result": "passed" if all(row["status"] == "match" for row in checks) else "mismatch"}

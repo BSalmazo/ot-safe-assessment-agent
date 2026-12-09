@@ -10,3 +10,5 @@ Remote Siemens identification, physical PLC interoperability and simulator inter
 
 
 RC.4 redesigns the terminal navigation, dashboard, scope review, run status, copilot and report viewer. Textual interaction tests drive real key events, navigation, resizing and report access. The release matrix covers Linux AArch64 and x86_64 on Python 3.11, 3.12 and 3.13.5, with a Debian 13 AArch64 upgrade test from the public RC.3 bundle. No assessment transport changes were introduced.
+
+RC.5 adds vendor-neutral industrial evidence, encryption and certificate metadata, local advisory matching, an isolated simulator registry and a managed updater. HTTP, verified HTTPS and optional Mosquitto use loopback adapters. Remote lab validation compares imported synthetic records without sending target traffic. The native release pipeline includes isolated simulator checks and a managed update rehearsal with the official RC.4 baseline.

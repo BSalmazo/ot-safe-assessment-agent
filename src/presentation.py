@@ -28,6 +28,7 @@ def result_view(result: TargetResult) -> dict:
         "assessment_state": result.assessment_state,
         "siemens": result.siemens,
         "identification": result.identification,
+        **({"industrial": result.industrial} if result.industrial is not None else {}),
         "observations": [asdict(item) | {
             "protocol_hint_confidence": "hypothesis" if item.protocol_hint else None
         } for item in result.observations],
@@ -117,3 +118,20 @@ def recommendation_lines(view: dict) -> list[str]:
         + (f" · Impact: {item['expected_impact']}" if item["expected_impact"] else "")
         for item in view["recommendations"]
     ]
+
+
+def industrial_lines(view: dict) -> list[str]:
+    industrial = view.get("industrial") or {}
+    if not industrial:
+        return []
+    lines = ["Generic industrial evidence"]
+    for field, info in industrial["fields"].items():
+        value = "Conflicting sources" if info["status"] == "conflicting" else info["value"] or "Unknown"
+        lines.append(f"{field.replace('_', ' ').capitalize()}: {value}")
+        lines.extend(
+            f"  {item['source']} · {item['reference']} · {item['observed_at']}"
+            for item in info["observations"]
+        )
+    for item in industrial["advisory_candidates"]:
+        lines.append(f"Advisory {item['identifier']} · {item['applicability'].replace('_', ' ')}")
+    return lines
