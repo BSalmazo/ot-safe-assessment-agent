@@ -208,3 +208,17 @@ def test_report_projection_preserves_confidence_and_escapes_external_evidence(tm
     html = export_report(report, "html")[1]
     assert b"<script>" not in html and b"&lt;script&gt;" in html
     assert json.loads(export_report(report, "json")[1]) == report
+
+
+def test_normalized_siemens_identity_renders_without_legacy_device():
+    source = {"source": "normalized_diagnostic_export", "confidence": "imported"}
+    report = {"siemens": {"fields": {
+        "product_family": {"value": "siemens_s7_1500", "observations": [source]},
+        "product_model": {"value": "Controller_15", "observations": [source]},
+        "firmware_version": {"status": "conflicting", "observations": [source]},
+    }}}
+    sections = {section.title: section for section in report_sections(report)}
+    rows = {name: (value, provenance) for name, value, provenance in sections["Device intelligence"].rows}
+    assert rows["Device family"][0] == "siemens s7 1500"
+    assert rows["Hardware model"] == ("Controller_15", "normalized diagnostic export (imported)")
+    assert rows["Firmware version"][0] == "Conflicting sources"

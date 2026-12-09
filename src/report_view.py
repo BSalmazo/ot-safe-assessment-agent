@@ -85,15 +85,17 @@ def _identity(report: dict) -> Section:
     fields = siemens.get("fields") or {}
     device = report.get("device") or {}
     rows = []
+    field_names = {"device_family": "product_family", "hardware_model": "product_model"}
     for field, attribute in IDENTITY_FIELDS.items():
-        info = fields.get(field) or {}
+        info = fields.get(field_names.get(field, field)) or {}
         observations = _members(info.get("observations"))
         provenance = tuple(dict.fromkeys(
             f"{label(row.get('source'))} ({label(row.get('confidence'))})" for row in observations
         ))
-        value = "Conflicting sources" if info.get("status") == "conflicting" else label(
-            info.get("value") if observations else device.get(attribute)
-        )
+        raw_value = info.get("value") if observations else device.get(attribute)
+        value = label(raw_value) if field == "device_family" else _text(raw_value)
+        if info.get("status") == "conflicting":
+            value = "Conflicting sources"
         source = ", ".join(provenance) or (label(device.get("origin")) if device.get(attribute) else "Unavailable")
         name = {"cpu_model": "CPU model"}.get(field, label(field).capitalize())
         rows.append((name, value, source))
