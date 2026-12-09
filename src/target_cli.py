@@ -6,7 +6,6 @@ from pathlib import Path
 import sys
 
 from .contracts import Profile, RunStatus
-from .target_assessment import assess_target
 from .presentation import industrial_lines, event_text, finding_lines, recommendation_lines, result_view, service_lines, siemens_lines, identification_lines
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -73,6 +72,8 @@ def run_target_command(args: Namespace) -> int:
 
 def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
                 output_format: str = "plain", modern: bool = False, store=None, parent: str | None = None) -> int:
+    from .target_assessment import assess_target
+
     def emit(event):
         if events:
             print(json.dumps(asdict(event)), file=sys.stderr, flush=True)

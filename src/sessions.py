@@ -34,7 +34,11 @@ class SessionStore:
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         os.close(fd)
         with self.connect() as db:
+            if self._ready(db):
+                return
             db.execute("BEGIN IMMEDIATE")
+            if self._ready(db):
+                return
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -60,12 +64,32 @@ class SessionStore:
                 raise SessionError("Unsupported session database version.")
             # Additive table: RC.2 can still read and write its session tables after rollback.
             db.execute("CREATE TABLE IF NOT EXISTS assets(asset_key TEXT PRIMARY KEY, alias TEXT NOT NULL, created_at TEXT NOT NULL)")
-            db.execute("INSERT OR IGNORE INTO assets SELECT asset_key,alias,started_at FROM sessions")
+            # Historical runs remain readable without copying the entire history to this table.
+            if version == 2:
+                db.execute("CREATE INDEX IF NOT EXISTS sessions_date ON sessions(started_at DESC, id DESC)")
             db.execute("""CREATE TABLE IF NOT EXISTS follow_up_decisions(
                 session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
                 code TEXT NOT NULL, approved INTEGER NOT NULL, decided_at TEXT NOT NULL,
                 PRIMARY KEY(session_id, code)
             )""")
+
+    @staticmethod
+    def _ready(db):
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in {0, 1, VERSION}:
+            raise SessionError("Unsupported session database version.")
+        return version == VERSION and db.execute(
+            "SELECT count(*) FROM sqlite_master WHERE "
+            "(type='table' AND name IN ('assets','follow_up_decisions')) OR "
+            "(type='index' AND name='sessions_date')"
+        ).fetchone()[0] == 3
+
+    @staticmethod
+    def _require(db, identifier):
+        if not isinstance(identifier, str) or not SESSION_ID.fullmatch(identifier):
+            raise SessionError("Invalid session identifier.")
+        if db.execute("SELECT 1 FROM sessions WHERE id=?", (identifier,)).fetchone() is None:
+            raise SessionError("Session not found.")
 
     @contextmanager
     def connect(self):
@@ -111,7 +135,7 @@ class SessionStore:
         # Keep the report path out of history and Web responses.
         view["report_path"] = Path(view["report_path"]).name if view["report_path"] else None
         with self.connect() as db:
-            db.execute("UPDATE sessions SET status=?, updated_at=?, result=? WHERE id=?",
+            db.execute("UPDATE sessions SET status=?, updated_at=?, result=? WHERE id=? AND result IS NULL",
                        (run.status, now(), json.dumps(view), identifier))
 
     def fail(self, identifier):
@@ -136,7 +160,7 @@ class SessionStore:
         with self.connect() as db:
             rows = db.execute("""SELECT id,alias,started_at,updated_at,status,parent FROM sessions
                                  WHERE instr(lower(alias),lower(?))>0 AND (? IS NULL OR status=?)
-                                 ORDER BY started_at DESC LIMIT 200""", (alias[:64], status, status)).fetchall()
+                                 ORDER BY started_at DESC, id DESC LIMIT 200""", (alias[:64], status, status)).fetchall()
         return [dict(row) for row in rows]
 
     def report_labels(self):
@@ -146,9 +170,8 @@ class SessionStore:
 
     def assets(self):
         with self.connect() as db:
-            rows = db.execute("""SELECT assets.alias, assets.created_at, count(sessions.id) AS sessions
-                                 FROM assets JOIN sessions USING(asset_key)
-                                 GROUP BY assets.asset_key ORDER BY assets.created_at DESC LIMIT 200""")
+            rows = db.execute("""SELECT alias, min(started_at) AS created_at, count(*) AS sessions
+                                 FROM sessions GROUP BY asset_key ORDER BY created_at DESC LIMIT 200""")
             return [dict(row) for row in rows]
 
     def decide(self, identifier, code, approved):
@@ -175,8 +198,9 @@ class SessionStore:
                 "second_only": sorted(right - left), "common": sorted(left & right)}
 
     def remember(self, identifier, answer):
-        self.get(identifier)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require(db, identifier)
             db.execute("INSERT INTO conversation(session_id,created_at,topic,answer) VALUES(?,?,?,?)",
                        (identifier, now(), answer.topic, json.dumps(asdict(answer))))
             db.execute("""DELETE FROM conversation WHERE session_id=? AND id NOT IN
@@ -184,8 +208,9 @@ class SessionStore:
                        (identifier, identifier))
 
     def conversation(self, identifier):
-        self.get(identifier)
         with self.connect() as db:
+            db.execute("BEGIN")
+            self._require(db, identifier)
             return [json.loads(row[0]) for row in db.execute(
                 "SELECT answer FROM conversation WHERE session_id=? ORDER BY id", (identifier,))]
 

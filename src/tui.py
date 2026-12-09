@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 import tarfile
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Event
 
 from rich.text import Text
@@ -41,7 +41,7 @@ from .industrial import capability_matrix
 from .industrial_lab import list_adapters, run_lab, compare_recordings, save_record
 from .report_exports import export_report
 from .report_view import Section, advisory_sections, evidence_sections, label, operation_summary, report_sections
-from .tui_components import ExportScreen, HelpScreen, Navigation, ReportScroll, render_sections, section_body
+from .tui_components import ExportScreen, HelpScreen, Navigation, OfflineReview, ReportScroll, render_sections, section_body
 
 
 NAVIGATION = (
@@ -213,6 +213,7 @@ class OperatorApp(App):
             with TabPane("Assessment History", id="history"):
                 with VerticalScroll():
                     yield Static("Assessment History", classes="section")
+                    yield Input(placeholder="Filter by asset name, then press Enter", id="history-filter")
                     yield Static("No saved assessments.", id="history-data", markup=False)
             with TabPane("Asset Intelligence", id="assets"):
                 with VerticalScroll():
@@ -333,6 +334,8 @@ class OperatorApp(App):
                 with Horizontal(classes="actions"):
                     yield Button("Start and validate", id="lab-run")
                     yield Button("Save evidence", id="lab-save", disabled=True)
+                with Horizontal(classes="actions"):
+                    yield Button("Review as assessment", id="lab-assess", disabled=True)
                 with Collapsible(title="Compare recorded remote lab evidence"):
                     yield Input(placeholder="Private lab ground-truth manifest", id="lab-manifest")
                     yield Input(placeholder="Local synthetic evidence file", id="lab-evidence")
@@ -448,7 +451,7 @@ class OperatorApp(App):
             self.action_focus_workspace()
 
     def check_action(self, action, parameters):
-        if isinstance(self.screen, (HelpScreen, ExportScreen)):
+        if isinstance(self.screen, (HelpScreen, ExportScreen, OfflineReview)) and action not in {"focus_next", "focus_previous"}:
             return False
         if action == "back" and isinstance(self.focused, Select) and self.focused.expanded:
             return False
@@ -584,7 +587,9 @@ class OperatorApp(App):
             self.load_report(Path(event.value))
 
     def on_input_submitted(self, event: Input.Submitted):
-        if event.input.id == "target-ip":
+        if event.input.id == "history-filter":
+            self.refresh_history()
+        elif event.input.id == "target-ip":
             self.review_scope()
         elif event.input.id == "chat-input":
             self.ask_copilot()
@@ -607,6 +612,8 @@ class OperatorApp(App):
             self.lookup_advisory(source, identifier, choice == "research-online")
         elif choice in {"check-updates", "prepare-update", "rollback-update"}:
             self.begin_update(choice)
+        elif choice == "lab-assess":
+            self.review_lab_assessment()
         elif choice == "lab-save":
             self.save_lab_evidence()
         elif choice in {"lab-run", "lab-compare"}:
@@ -656,9 +663,10 @@ class OperatorApp(App):
             self.workbench.query_one("#resume-select", Select).set_options([
                 (f"{row['started_at'][:19]} · {row['alias']} · {row['status']}", row["id"]) for row in rows
             ])
+            filtered = store.list(alias=self.workbench.query_one("#history-filter", Input).value.strip()) if store else []
             self.workbench.query_one("#history-data", Static).update("\n".join(
-                f"{row['started_at'][:19]} · {row['alias']} · {row['status']}" for row in rows
-            ) or "No saved assessments.")
+                f"{row['started_at'][:19]} · {row['alias']} · {row['status']}" for row in filtered
+            ) or "No assessments match this filter.")
             lines = [f"{row['alias']} · {row['sessions']} assessment(s)" for row in assets]
             lines.extend(f"{name} · {target.ip} · saved scope" for name, target in config.targets.items())
             self.workbench.query_one("#asset-overview", Static).update("\n".join(lines) or "No assessment assets yet.")
@@ -924,8 +932,32 @@ class OperatorApp(App):
         if saved is not None:
             self.lab_record = saved
             self.workbench.query_one("#lab-save", Button).disabled = False
+            self.workbench.query_one("#lab-assess", Button).disabled = False
         self.workbench.query_one("#lab-run", Button).disabled = False
         self.workbench.query_one("#lab-compare", Button).disabled = False
+
+    def review_lab_assessment(self):
+        if self.running or self.lab_busy or self.update_busy or self.lab_record is None:
+            self.notify("Wait for the current operation to finish.", severity="warning")
+            return
+        record = self.lab_record
+        target = record["evidence"]["target"]
+        plan = propose(target, Mode.FULL, offline=True)
+
+        def start(approved):
+            if not approved or self.running or self.lab_busy or self.update_busy:
+                return
+            try:
+                config = load_config(self.config_path, allow_missing=True)
+            except ConfigError as error:
+                self.notify(str(error), severity="error")
+                return
+            self.begin_assessment(plan.authorize(True), config, lab_record=record)
+
+        self.push_screen(OfflineReview(
+            f"{str(record['adapter']).upper()} lab · synthetic loopback evidence.\n"
+            f"{describe(plan)}\nThe workbench will save a session and report."
+        ), start)
 
     def refresh_chat(self):
         widget = self.workbench.query_one("#chat-answer", Static)
@@ -1105,6 +1137,10 @@ class OperatorApp(App):
         except ConfigError as error:
             message.update(str(error))
             return
+        message.update("")
+        self.begin_assessment(request, config)
+
+    def begin_assessment(self, request, config, *, lab_record=None):
         self.cancelled.clear()
         self.running = True
         self.last_result = None
@@ -1126,16 +1162,25 @@ class OperatorApp(App):
         self.workbench.query_one("#progress-state", Static).update("Validating exact scope before any observation.")
         for view_id in ("services-data", "findings-data", "siemens-data", "recommendations-data"):
             self.workbench.query_one(f"#{view_id}", Static).update("Assessment in progress.")
-        message.update("")
-        self.run_assessment(request, config.reports_dir, config.sessions_path)
+        self.run_assessment(request, config.reports_dir, config.sessions_path, lab_record)
 
     @work(thread=True, exit_on_error=False)
-    def run_assessment(self, request, output_dir, sessions_path) -> None:
-        try:
-            result = execute_session(
-                assess_target, request, SessionStore(sessions_path), output_dir=output_dir, cancelled=self.cancelled.is_set,
+    def run_assessment(self, request, output_dir, sessions_path, lab_record=None) -> None:
+        def execute(scoped_request):
+            return execute_session(
+                assess_target, scoped_request, SessionStore(sessions_path),
+                output_dir=output_dir, cancelled=self.cancelled.is_set,
                 emit=lambda event: self.call_from_thread(self.display_event, event),
             )
+
+        try:
+            if lab_record is None:
+                result = execute(request)
+            else:
+                with TemporaryDirectory(prefix="otsafe-assessment-") as directory:
+                    evidence = Path(directory) / "lab.json"
+                    save_record(evidence, lab_record)
+                    result = execute(replace(request, industrial_evidence=(evidence,)))
         except Exception:
             self.call_from_thread(self.display_error)
         else:

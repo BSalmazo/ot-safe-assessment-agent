@@ -166,5 +166,26 @@ def test_keyboard_lab_navigation_and_loopback_worker(tmp_path):
             capture = os.environ.get("OTS_CAPTURE_DIR")
             if capture:
                 app.save_screenshot(filename="industrial-test-lab.svg", path=capture)
+            await pilot.click("#lab-assess")
+            assert app.focused.id == "decline-offline"
+            await pilot.press("escape")
+            assert not app.running
+            await pilot.click("#lab-assess")
+            await pilot.press("shift+tab")
+            assert app.focused.id == "approve-offline"
+            await pilot.press("enter")
+            for _ in range(100):
+                if app.last_result is not None:
+                    break
+                await pilot.pause(.02)
+            assert app.last_result is not None, str(app.query_one("#progress-state").renderable)
+            assert app.last_result.industrial["fields"]["manufacturer"]["value"] == "Example Controls"
+            assert app.last_result.run.report_path.is_file()
+            assert app.query_one("#pages").current == "progress"
+            await pilot.press("ctrl+r")
+            await pilot.click("#current-report")
+            assert app.report_data["industrial"]["fields"]["encryption"]["value"] == "unencrypted"
+            if capture:
+                app.save_screenshot(filename="lab-assessment-report.svg", path=capture)
 
     asyncio.run(scenario())

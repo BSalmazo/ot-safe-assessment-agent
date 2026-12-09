@@ -142,3 +142,30 @@ class ExportScreen(ModalScreen[Path | None]):
 
     def action_cancel(self):
         self.dismiss(None)
+
+
+class OfflineReview(ModalScreen[bool]):
+    BINDINGS = [Binding("escape", "decline", show=False)]
+    CSS = """
+    OfflineReview { align: center middle; background: $background 80%; }
+    OfflineReview > Vertical { width: 61; max-width: 95%; height: auto; padding: 1 2; background: $panel; }
+    """
+    def __init__(self, summary: str):
+        super().__init__()
+        self.summary = summary
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("Review synthetic evidence", classes="section")
+            yield Static(self.summary, markup=False)
+            yield Button("Analyze and save", id="approve-offline", variant="primary")
+            yield Button("Decline", id="decline-offline")
+
+    def on_mount(self):
+        self.query_one("#decline-offline", Button).focus()
+
+    def action_decline(self):
+        self.dismiss(False)
+
+    def on_button_pressed(self, event: Button.Pressed):
+        self.dismiss(event.button.id == "approve-offline")
