@@ -15,7 +15,7 @@ from .operator_reports import read_report, report_paths
 from .target_cli import add_target_arguments, run_request
 from .target_models import Mode, TargetRequest
 
-COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy"}
+COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import"}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -26,6 +26,14 @@ def _parser() -> argparse.ArgumentParser:
     assess = commands.add_parser("assess", help="Assess a registered target by name or IP")
     add_target_arguments(assess, reusable=True)
     assess.add_argument("--format", choices=("plain", "json"), dest="assessment_format")
+    research = commands.add_parser("research", help="Look up a public CVE in the local cache or an official feed")
+    research.add_argument("cve")
+    research.add_argument("--source", default="nvd")
+    research.add_argument("--online", action="store_true", help="Allow this public advisory query")
+    advisory = commands.add_parser("research-import", help="Import a local official CSAF document")
+    advisory.add_argument("source")
+    advisory.add_argument("file", type=Path)
+    advisory.add_argument("--reference", required=True)
     commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
     commands.add_parser("tui", help="Open the optional Textual interface")
     commands.add_parser("web", help="Explain Web UI availability")
@@ -144,6 +152,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(_normalize(values))
     path = args.config or default_config_path()
     try:
+        if args.command in {"research", "research-import"}:
+            from .research_connectors import ResearchEngine, ResearchSource
+
+            engine = ResearchEngine(path.expanduser().absolute().parent / "research-cache")
+            source = ResearchSource(args.source)
+            response = (engine.lookup(source, args.cve, online=args.online) if args.command == "research"
+                        else engine.import_csaf(source, args.file, args.reference))
+            print(json.dumps(response, indent=2))
+            return 0
         if args.command == "doctor":
             from .diagnostics import dependency_status
 
