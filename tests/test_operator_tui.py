@@ -1,12 +1,14 @@
 import asyncio
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from threading import Event
 
 import pytest
 
 pytest.importorskip("textual")
-from textual.widgets import Select, Static, TabbedContent
+from rich.console import Console
+from textual.widgets import Select, Static
 
 from src.contracts import RunStatus
 from src.operator_config import RegisteredTarget, load_config
@@ -25,6 +27,24 @@ def configured(tmp_path):
     return path
 
 
+def rendered(app, selector, width=100):
+    output = StringIO()
+    Console(file=output, width=width).print(app.query_one(selector, Static).renderable)
+    return output.getvalue()
+
+
+async def navigate(app, pilot, destination):
+    from src.tui import NAVIGATION
+    nav = app.query_one("#navigation")
+    index = [page for _, page in NAVIGATION].index(destination)
+    await pilot.press("f2", "home")
+    if index:
+        await pilot.press(*(["down"] * index))
+    assert nav.get_option_at_index(nav.highlighted).id == destination
+    await pilot.press("enter")
+    assert app.query_one("#pages").current == destination
+
+
 async def wait_for(pilot, predicate):
     for _ in range(100):
         if predicate():
@@ -37,15 +57,15 @@ def test_navigation_assessment_and_report(tmp_path):
     async def scenario():
         app = OperatorApp(configured(tmp_path))
         async with app.run_test(size=(120, 35)) as pilot:
-            tabs = app.query_one(TabbedContent)
-            assert tabs.active == "dashboard"
+            tabs = app.query_one("#pages")
+            assert tabs.current == "dashboard"
             await pilot.press("ctrl+g")
-            assert tabs.active == "config"
+            assert tabs.current == "config"
             await pilot.press("f6")
-            assert tabs.active == "doctor"
+            assert tabs.current == "doctor"
             assert "PyYAML" in str(app.query_one("#doctor-data", Static).render())
             await pilot.press("ctrl+n")
-            assert tabs.active == "new"
+            assert tabs.current == "new"
             app.query_one("#target", Select).value = "sample-s7-1200"
             app.query_one("#mode", Select).value = "full"
             await pilot.click("#start")
@@ -56,10 +76,10 @@ def test_navigation_assessment_and_report(tmp_path):
             assert "LAB-0001" in str(app.query_one("#findings-data", Static).render())
             assert "review_configuration" in str(app.query_one("#recommendations-data", Static).render())
             await pilot.press("ctrl+r")
-            assert tabs.active == "reports"
+            assert tabs.current == "reports"
             app.query_one("#report-select", Select).value = str(app.last_result.run.report_path)
             await pilot.pause()
-            assert "single_target" in str(app.query_one("#report-data", Static).render())
+            assert "Executive summary" in rendered(app, "#report-data")
 
     asyncio.run(scenario())
 
@@ -86,12 +106,14 @@ def test_ui_remains_responsive_while_worker_runs_and_can_cancel(tmp_path, monkey
             await pilot.click("#start")
             await wait_for(pilot, started.is_set)
             await pilot.press("ctrl+r")
-            assert app.query_one(TabbedContent).active == "reports"
+            assert app.query_one("#pages").current == "reports"
             assert app.running
             await pilot.press("ctrl+x")
             assert app.cancelled.is_set()
+            await pilot.press("f1")
             release.set()
             await wait_for(pilot, lambda: app.last_result is not None)
+            await pilot.press("escape")
             assert app.last_result.run.status is RunStatus.CANCELLED
 
     asyncio.run(scenario())
@@ -119,7 +141,7 @@ def test_configuration_form_registers_target_and_handles_missing_fixture(tmp_pat
             await pilot.click("#start")
             await wait_for(pilot, lambda: app.last_result is not None)
             assert app.last_result.run.status is RunStatus.FAILED
-            assert "invalid_evidence_input" in str(app.query_one("#progress-state", Static).render())
+            assert "Invalid evidence input" in rendered(app, "#progress-state")
 
     asyncio.run(scenario())
 
@@ -140,12 +162,12 @@ def test_siemens_view_renders_provenance_and_candidates(tmp_path):
             await wait_for(pilot, lambda: app.last_result is not None)
             app.action_screen_tab("siemens")
             await pilot.pause()
-            assert app.query_one(TabbedContent).active == "siemens"
-            rendered = str(app.query_one("#siemens-data", Static).render())
-            assert "LAB1200-A" in rendered
-            assert "simulated · normalized_diagnostic_export" in rendered
-            assert "LAB-S7-0001: candidate" in rendered
-            assert "Unavailable: live PLC/simulator identity" in rendered
+            assert app.query_one("#pages").current == "siemens"
+            identity_text = str(app.query_one("#siemens-data", Static).render())
+            assert "LAB1200-A" in identity_text
+            assert "simulated · normalized_diagnostic_export" in identity_text
+            assert "LAB-S7-0001: candidate" in identity_text
+            assert "Unavailable: live PLC/simulator identity" in identity_text
 
     asyncio.run(scenario())
 
@@ -166,11 +188,11 @@ def test_siemens_view_renders_offline_capture_and_diagnostics(tmp_path):
             await wait_for(pilot, lambda: app.last_result is not None)
             app.action_screen_tab("siemens")
             await pilot.pause()
-            rendered = str(app.query_one("#siemens-data", Static).render())
-            assert "Offline PCAP (simulated): 3/4 target packets" in rendered
-            assert "tpkt_cotp_connection_confirm (observed)" in rendered
-            assert "OPC UA DI observations · simulated" in rendered
-            assert "Independently validated service identity: unavailable" in rendered
+            identity_text = str(app.query_one("#siemens-data", Static).render())
+            assert "Offline PCAP (simulated): 3/4 target packets" in identity_text
+            assert "tpkt_cotp_connection_confirm (observed)" in identity_text
+            assert "OPC UA DI observations · simulated" in identity_text
+            assert "Independently validated service identity: unavailable" in identity_text
 
     asyncio.run(scenario())
 
@@ -237,12 +259,13 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             session = store.list()[0]
             assert session["id"] == app.session_id
             screenshot("terminal-assessment-status")
-            app.query_one("#workspace-view", Select).value = "copilot"
+            await navigate(app, pilot, "copilot")
             await pilot.pause()
             await pilot.click("#ask")
             assert store.conversation(session["id"])
+            assert "What do we know about this device?" in rendered(app, "#chat-answer")
             screenshot("terminal-copilot")
-            app.query_one("#workspace-view", Select).value = "recommendations"
+            await navigate(app, pilot, "recommendations")
             await pilot.pause()
             code = app.last_result.recommendations[0].code
             app.query_one("#decision-code", Select).value = code
@@ -250,10 +273,10 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             assert store.decisions(session["id"])[code] == 0
             await pilot.press("ctrl+r")
             await pilot.click("#current-report")
-            assert "single_target" in str(app.query_one("#report-data", Static).render())
+            assert "Executive summary" in rendered(app, "#report-data")
             screenshot("terminal-report")
             await pilot.press("escape")
-            await pilot.click("#menu-resume")
+            await navigate(app, pilot, "resume")
             app.query_one("#resume-select", Select).value = session["id"]
             await pilot.click("#resume-session")
             assert app.session_id == session["id"]
@@ -279,7 +302,7 @@ def test_update_menu_displays_notes_before_operator_prepares_command(tmp_path, m
     async def scenario():
         app = OperatorApp(tmp_path / "config.json")
         async with app.run_test(size=(112, 33)) as pilot:
-            await pilot.click("#menu-updates")
+            await navigate(app, pilot, "updates")
             approve = app.query_one("#prepare-update", Button)
             assert approve.disabled
             await pilot.click("#check-updates")

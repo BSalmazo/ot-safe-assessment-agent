@@ -4,6 +4,8 @@ from html import escape
 from io import StringIO
 import json
 
+from .report_view import evidence_sections, report_sections
+
 
 def _cell(value):
     text = str(value if value is not None else "")
@@ -44,10 +46,20 @@ def export_report(report: dict, format_name: str) -> tuple[str, bytes]:
                 row(key, "", json.dumps(item, ensure_ascii=False), "", "")
         return "text/csv; charset=utf-8", stream.getvalue().encode()
     if format_name == "html":
-        content = escape(json.dumps(report, indent=2, ensure_ascii=False))
+        sections = []
+        for section in (*report_sections(report), *evidence_sections(report)):
+            body = "".join(f"<p>{escape(paragraph)}</p>" for paragraph in section.paragraphs)
+            if section.rows:
+                headings = "".join(f"<th scope='col'>{escape(column)}</th>" for column in section.columns)
+                rows = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
+                               for row in section.rows)
+                body += f"<table><thead><tr>{headings}</tr></thead><tbody>{rows}</tbody></table>"
+            sections.append(f"<section><h2>{escape(section.title)}</h2>{body}</section>")
         return "text/html; charset=utf-8", (
-            '<!doctype html><html lang="en"><meta charset="utf-8"><title>OTS assessment report</title>'
-            '<h1>OT Safe Assessment</h1><p>Evidence, observations and confidence</p><pre>'
-            + content + "</pre></html>"
+            '<!doctype html><html lang="en"><meta charset="utf-8"><title>OT Safe assessment report</title>'
+            '<style>body{font:1rem system-ui;max-width:76rem;margin:2rem auto;padding:0 1rem;color:#182831}'
+            'table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.45rem;'
+            'border-bottom:1px solid #b1bdc4;vertical-align:top}h2{border-top:1px solid #b1bdc4;padding-top:.7rem}'
+            '</style><h1>OT Safe assessment report</h1>' + "".join(sections) + "</html>"
         ).encode()
     raise ValueError("Unsupported report format.")

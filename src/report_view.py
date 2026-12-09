@@ -1,0 +1,222 @@
+"""Read-only, human-readable projections of existing assessment report schemas."""
+from dataclasses import dataclass
+from datetime import UTC, datetime
+import json
+
+from .adaptive_state import IDENTITY_FIELDS
+
+
+@dataclass(frozen=True)
+class Section:
+    title: str
+    paragraphs: tuple[str, ...] = ()
+    columns: tuple[str, ...] = ()
+    rows: tuple[tuple[str, ...], ...] = ()
+
+
+def label(value, default="Unknown") -> str:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return str(value).replace("_", " ")
+
+
+def _members(value):
+    return [item for item in (value or ()) if isinstance(item, dict)] if isinstance(value, (tuple, list)) else []
+
+
+def _text(value):
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False)
+    return label(value) if value is None else str(value)
+
+
+def _joined(values):
+    return ", ".join(label(value) for value in (values or ()))
+
+
+def _date(value):
+    try:
+        return datetime.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def evidence_sections(report: dict) -> tuple[Section, ...]:
+    state = report.get("assessment_state") or {}
+    items = [
+        Section(f"Evidence {index} · {label(row.get('field'))}", (
+            f"Value: {_text(row.get('value'))}",
+            f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
+            f"Reference: {row.get('evidence_ref') or 'None recorded'}",
+        ))
+        for index, row in enumerate(_members(state.get("facts")), 1) if row.get("confidence") != "unknown"
+    ]
+    siemens = report.get("siemens") or {}
+    for field, info in (siemens.get("fields") or {}).items():
+        for row in _members(info.get("observations")):
+            items.append(Section(f"Siemens evidence · {label(field)}", (
+                f"Value: {_text(row.get('value'))}",
+                f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
+                f"Reference: {row.get('evidence_ref') or 'None recorded'}",
+                f"Observed: {row.get('observed_at') or 'Unknown'}",
+            )))
+    identification = report.get("identification") or {}
+    capture = identification.get("capture") or {}
+    diagnostics = identification.get("diagnostic_export") or {}
+    if capture:
+        items.append(Section("Offline packet capture", (
+            f"{capture.get('scoped_packets', 0)} of {capture.get('packets_read', 0)} packets matched scope. "
+            f"Origin: {label(capture.get('origin'))}.",
+        ), ("Direction", "Port", "Service", "Confidence"), tuple((
+            label(row.get("direction")), label(row.get("target_port")), label(row.get("service")),
+            label(row.get("confidence")),
+        ) for row in _members(capture.get("flows")))))
+    if diagnostics:
+        items.append(Section("Diagnostic export", (
+            f"{diagnostics.get('supported_fields', 0)} OPC UA DI fields · {label(diagnostics.get('status'))}.",
+        )))
+    return tuple(items)
+
+
+def _identity(report: dict) -> Section:
+    siemens = report.get("siemens") or {}
+    fields = siemens.get("fields") or {}
+    device = report.get("device") or {}
+    rows = []
+    for field, attribute in IDENTITY_FIELDS.items():
+        info = fields.get(field) or {}
+        observations = _members(info.get("observations"))
+        provenance = tuple(dict.fromkeys(
+            f"{label(row.get('source'))} ({label(row.get('confidence'))})" for row in observations
+        ))
+        value = "Conflicting sources" if info.get("status") == "conflicting" else label(
+            info.get("value") if observations else device.get(attribute)
+        )
+        source = ", ".join(provenance) or (label(device.get("origin")) if device.get(attribute) else "Unavailable")
+        name = {"cpu_model": "CPU model"}.get(field, label(field).capitalize())
+        rows.append((name, value, source))
+    return Section("Device intelligence", (
+        "Independent device identity validation is unavailable.",
+    ), ("Field", "Value", "Provenance"), tuple(rows))
+
+
+def _finding_rows(entries):
+    rows = []
+    for item in entries or ():
+        if not isinstance(item, dict):
+            rows.append((str(item), "Unknown", "", ""))
+            continue
+        evidence = item.get("evidence_id") or item.get("evidence_ref") or item.get("source")
+        rows.append((
+            str(item.get("title") or item.get("cve") or item.get("id") or "Finding"),
+            label(item.get("severity")),
+            str(item.get("description") or item.get("explanation") or ""),
+            " · ".join(filter(None, (f"Evidence {evidence}" if evidence else "",
+                                      label(item.get("remediation") or item.get("recommended_action"), "")))),
+        ))
+    return tuple(rows)
+
+
+def advisory_sections(report: dict) -> Section:
+    rows = []
+    for row in _members(report.get("advisory_candidates")):
+        rows.append((str(row.get("id") or "Unknown"), "Unverified applicability", "Unknown",
+                     _joined(row.get("catalog_sources")) or "Local catalog match"))
+    for entry in _members((report.get("siemens") or {}).get("advisories")):
+        row = entry.get("advisory") or {}
+        notes = " · ".join(filter(None, (
+            _joined(entry.get("reasons")), row.get("remediation"), row.get("source_reference"),
+        )))
+        rows.append((str(row.get("identifier") or "Unknown"), label(entry.get("disposition")),
+                     label(row.get("severity")), notes))
+    return Section("Advisory applicability", (
+        "Advisory matches require independent applicability verification." if rows else "No advisory candidates recorded.",
+    ), ("Advisory", "Disposition", "Severity", "Evidence and remediation"), tuple(rows))
+
+
+def operation_summary(report: dict) -> str:
+    origin = report.get("origin")
+    observations = _members(report.get("observations"))
+    attempts = sum(row.get("state") != "not_observed" for row in observations)
+    capability = (report.get("capabilities") or {}).get("tcp_connect")
+    if origin == "live":
+        return f"{attempts} TCP connection attempt(s) recorded. No application payload was sent."
+    if origin == "simulated" or capability == "mocked":
+        return f"{attempts} simulated observation(s) recorded. No target traffic was sent."
+    if origin == "imported":
+        return "Local evidence was processed. No target traffic was sent."
+    if report.get("summary"):
+        return "Passive inventory analysis. No target traffic was sent."
+    return "No completed network operation was recorded."
+
+
+def report_sections(report: dict, *, target: str | None = None) -> tuple[Section, ...]:
+    state = report.get("assessment_state") or {}
+    observations = _members(report.get("observations"))
+    observed = sum(row.get("state") != "not_observed" for row in observations)
+    scope = report.get("scope") or {}
+    summary = report.get("summary") or {}
+    inventory = "findings" in report and not report.get("assessment_kind")
+    finding_rows = _finding_rows(report.get("findings") if inventory else report.get("confirmed_findings"))
+    advisories = advisory_sections(report)
+    started = _date(report.get("started_at") or summary.get("generated_at_utc"))
+    updated = _date(report.get("updated_at"))
+    elapsed = "Not recorded"
+    if started and updated and (started.tzinfo is None) == (updated.tzinfo is None):
+        elapsed = f"{max(0, (updated - started).total_seconds()):.2f} seconds"
+    if started and started.tzinfo is not None:
+        started = started.astimezone(UTC)
+    subject = target or report.get("alias") or report.get("target_ref") or ("Inventory" if inventory else "Unknown")
+    reasons = report.get("stop_reason") or report.get("reason")
+    status = label(report.get("status"), "Unavailable").capitalize()
+    details = (
+        f"Target: {subject}",
+        f"Started: {started.strftime('%Y-%m-%d %H:%M:%S UTC') if started else 'Not recorded'} · Duration: {elapsed}",
+        f"Profile: {label(report.get('profile') or scope.get('profile'))} · Mode: {label(report.get('mode'))}",
+        f"Scoped TCP ports: {_joined(scope.get('requested_ports')) or 'Not recorded'}"
+        + (f" · Budget: {scope['observation_budget_ms']} ms" if 'observation_budget_ms' in scope else ""),
+        f"Completion: {label(reasons).capitalize() if reasons else status}",
+        f"Completed offline checks: {len(state.get('completed_checks') or ())} · "
+        f"Blocked checks: {len(state.get('blocked_checks') or ())}",
+    )
+    network = tuple((
+        f"{label(row.get('port'))}/tcp", label(row.get("state")).capitalize(),
+        str(row.get("protocol_hint") or "Unknown"),
+        label(row.get("protocol_hint_confidence") or ("hypothesis" if row.get("protocol_hint") else "unavailable")),
+        f"{label(row.get('confidence'))} · {label(row.get('origin'))}",
+    ) for row in observations)
+    recommended = []
+    for row in _members(report.get("recommendations")):
+        parts = [label(row.get("code")).capitalize(), str(row.get("rationale") or "")]
+        prerequisites = _joined(row.get("prerequisites"))
+        if prerequisites:
+            parts.append(f"Prerequisites: {prerequisites}.")
+        if row.get("expected_impact"):
+            parts.append(f"Impact: {row['expected_impact']}.")
+        recommended.append(" ".join(filter(None, parts)))
+    explanations = (
+        f"{subject} · {status}. {operation_summary(report)}",
+        f"{observed} network observation(s) · {len(finding_rows)} "
+        f"{'inventory' if inventory else 'confirmed'} finding(s) · {len(advisories.rows)} advisory record(s).",
+        ("Inventory findings are based on declared inputs." if inventory else
+         "A completed run does not establish a device identity or confirm a vulnerability."),
+    )
+    limits = tuple(str(item) for item in (report.get("limitations") or ())) or (
+        "Active industrial identification and application protocol checks are unavailable.",
+        "Check the evidence before relying on identity or advisory applicability.",
+    )
+    return (
+        Section("Executive summary", explanations),
+        Section("Assessment details", details),
+        Section("Network observations", () if network else ("No network observations recorded.",),
+                ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
+        _identity(report),
+        Section("Inventory findings" if inventory else "Confirmed findings",
+                () if finding_rows else ("No confirmed findings recorded.",),
+                ("Finding", "Severity", "Explanation", "Evidence and remediation"), finding_rows),
+        advisories,
+        Section("Recommendations", tuple(recommended) or ("No defensive recommendations recorded.",)),
+        Section("Limitations", limits),
+    )

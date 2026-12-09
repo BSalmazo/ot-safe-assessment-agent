@@ -12,7 +12,11 @@ python -m pip install '.[tui]'
 
 ## Register a target once
 
-In an interactive terminal, run `otsafe` to open the main menu. New Assessment requires one IP. Review shows the exact scope and offers explicit authorization or decline, including for public IPs. The workspace selector stays available during the run. Escape returns to the main menu, Ctrl+N opens New Assessment, Ctrl+P shows progress, Ctrl+R opens reports, and F6 shows diagnostics. Resume Assessment opens a saved workspace without network activity.
+In an interactive terminal, run `otsafe` to open the dashboard. Use Up and Down to move in the sidebar and Enter to open a view. Use F2 to return to the sidebar or to the compact section menu on narrow screens. Tab and Shift+Tab move focus. Escape returns to the previous view, F1 opens contextual help and Ctrl+Q exits after any active run has been stopped or completed. Ctrl+N opens New assessment, Ctrl+R opens Reports, and Ctrl+P shows run status.
+
+New assessment accepts one authorized IP. Review shows the exact scope. Choose the separate authorization or decline action. Run status shows which work ran, evidence counts and the completion reason. Resume assessment reopens previously saved evidence and starts no new target activity.
+
+Reports use friendly names. Summary displays the readable result, Evidence contains expandable records, and Advanced provides raw JSON, JSON/HTML/CSV export and the saved path. Use Left and Right on the report tabs or report reading panes. Focus the content pane for Page Up, Page Down, Home and End. The local copilot accepts a suggested question or a supported topic such as identity, protocol, advisories or next steps.
 
 Commands default to `${XDG_CONFIG_HOME:-$HOME/.config}/otsafe/config.json`. Use a separate config file for an example or lab so its policies and reports stay isolated.
 

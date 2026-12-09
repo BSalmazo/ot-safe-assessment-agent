@@ -7,3 +7,6 @@ Phases 01–05B established scoped IP-first assessment, offline evidence, bounde
 RC.3 makes the terminal workbench the interactive entry point and adds one-run authorization, automatically recorded assets, shared workspace navigation, session reopening, follow-up decisions and an explicit public release checker. Release validation runs on the immutable tagged commit. The operator guide and capability matrix document supported and unavailable workflows.
 
 Remote Siemens identification, physical PLC interoperability and simulator interoperability remain unavailable. Automated assessment tests use simulations and isolated services.
+
+
+RC.4 redesigns the terminal navigation, dashboard, scope review, run status, copilot and report viewer. Textual interaction tests drive real key events, navigation, resizing and report access. The release matrix covers Linux AArch64 and x86_64 on Python 3.11, 3.12 and 3.13.5, with a Debian 13 AArch64 upgrade test from the public RC.3 bundle. No assessment transport changes were introduced.

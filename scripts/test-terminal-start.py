@@ -32,7 +32,7 @@ def check(command):
                     if error.errno != errno.EIO:
                         raise
                     break
-            if b"Resume Assessment" in output and b"System Diagnostics" in output:
+            if b"Assessment dashboard" in output and b"New assessment" in output:
                 return
         raise RuntimeError("The installed command did not render the operator main menu.")
     finally:

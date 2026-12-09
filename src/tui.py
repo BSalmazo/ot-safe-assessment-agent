@@ -1,17 +1,22 @@
 """Textual adapter. It consumes requests, events and results from the shared engine."""
 from dataclasses import replace
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import sqlite3
+from tempfile import NamedTemporaryFile
 from threading import Event
 
-from textual import work
+from rich.text import Text
+
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Grid, Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import (
-    Button, Checkbox, Collapsible, Footer, Header, Input, ProgressBar, Select, Static, TabbedContent, TabPane,
+    Button, Checkbox, Collapsible, ContentSwitcher, Input, OptionList, ProgressBar, Select, Static, TabbedContent, TabPane,
 )
+from textual.widgets.option_list import Option
 
 from .assessment_plan import describe, propose
 from .adaptive_state import Question
@@ -22,26 +27,40 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    event_text, finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
+    finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
 from .updates import check_release, installed_version, verified_upgrade_command
 from .target_assessment import assess_target
 from .target_models import FollowUp, Mode
+from .report_exports import export_report
+from .report_view import advisory_sections, evidence_sections, label, operation_summary, report_sections
+from .tui_components import ExportScreen, HelpScreen, Navigation, ReportScroll, render_sections, section_body
 
 
-MENU = (
-    ("New Assessment", "new"), ("Resume Assessment", "resume"), ("Assessment History", "history"),
-    ("Asset Intelligence", "assets"), ("Security Research", "research"), ("Intelligence Copilot", "copilot"),
-    ("Reports", "reports"), ("Settings", "config"), ("System Diagnostics", "doctor"),
-    ("Updates", "updates"), ("Exit", "exit"),
+NAVIGATION = (
+    ("Dashboard", "dashboard"), ("New assessment", "new"), ("Run status", "progress"),
+    ("Network", "services"), ("Device intelligence", "siemens"), ("Findings", "findings"),
+    ("Advisory research", "research"), ("Follow-ups", "recommendations"),
+    ("Copilot", "copilot"), ("Reports", "reports"), ("Resume assessment", "resume"),
+    ("Assessment history", "history"), ("Known assets", "assets"), ("Settings", "config"),
+    ("Diagnostics", "doctor"), ("Updates", "updates"), ("Exit", "exit"),
 )
-WORKSPACE = (
-    ("Status and progress", "progress"), ("Network and services", "services"), ("Findings and provenance", "findings"),
-    ("Device and firmware", "siemens"), ("Advisories and research", "research"),
-    ("Defensive follow-ups and decisions", "recommendations"), ("Intelligence Copilot", "copilot"),
-    ("Reports", "reports"),
-)
+VIEW_TITLES = {page: title for title, page in NAVIGATION}
+CHAT = {
+    Question.IDENTITY: "What do we know about this device?",
+    Question.PROTOCOL: "What do the port observations tell us?",
+    Question.ADVISORIES: "Which advisories should I review?",
+    Question.NEXT_STEPS: "What should I verify next?",
+}
+HELP = {
+    "dashboard": "Use the navigation list to open a workspace. Start with New assessment.",
+    "new": "Enter a literal target IP. Review the exact scope. Authorize the run or decline.",
+    "progress": "Run status summarizes completed work. Use Ctrl+X to stop after the current operation.",
+    "reports": "Select a saved report or open the current run. Use the report tabs for evidence, raw JSON and exports.",
+    "copilot": "Ask a suggested question or enter a supported topic such as identity, protocol, advisories or next steps.",
+}
+
 LOCAL_ERRORS = (ValueError, OSError, sqlite3.Error)
 
 
@@ -49,39 +68,62 @@ class OperatorApp(App):
     TITLE = "OT Safe Assessment Agent"
     SUB_TITLE = "Operator workbench"
     BINDINGS = [
-        Binding("escape", "screen_tab('dashboard')", "Main menu", priority=True),
-        Binding("ctrl+n", "screen_tab('new')", "New", priority=True),
-        Binding("ctrl+p", "screen_tab('progress')", "Progress", priority=True),
-        Binding("ctrl+r", "screen_tab('reports')", "Reports", priority=True),
-        Binding("ctrl+g", "screen_tab('config')", "Configuration", priority=True),
-        Binding("f6", "diagnostics", "Diagnostics", priority=True),
-        Binding("ctrl+x", "cancel_assessment", "Cancel run", priority=True),
+        Binding("escape", "back", priority=True, show=False),
+        Binding("f1", "help_view", priority=True, show=False),
+        Binding("f2", "focus_navigation", priority=True, show=False),
+        Binding("ctrl+n", "screen_tab('new')", priority=True, show=False),
+        Binding("ctrl+p", "screen_tab('progress')", priority=True, show=False),
+        Binding("ctrl+r", "screen_tab('reports')", priority=True, show=False),
+        Binding("ctrl+g", "screen_tab('config')", priority=True, show=False),
+        Binding("f6", "screen_tab('doctor')", priority=True, show=False),
+        Binding("ctrl+x", "cancel_assessment", priority=True, show=False),
+        Binding("ctrl+q", "safe_exit", priority=True, show=False),
     ]
     CSS = """
-    Screen { background: $surface; }
-    TabbedContent > ContentTabs { display: none; }
-    TabPane { padding: 1 2; }
-    #workspace-nav { height: 3; }
-    #workspace-view { width: 1fr; }
-    #workspace-context { width: 1fr; padding: 0 2; height: 2; color: $accent; }
-    #menu { grid-size: 2; grid-columns: 1fr 1fr; grid-rows: 3; grid-gutter: 0 2; height: auto; }
-    #menu Button { width: 100%; margin: 0; }
-    .actions { height: 4; }
+    Screen { background: #10191f; color: #e3edf2; }
+    #app-header { background: #192a33; color: #b7eeea; height: 1; padding: 0 1; text-style: bold; }
+    #workspace-context { height: 1; color: #bdcdd5; padding: 0 1; background: #14232b; }
+    #workbench { height: 1fr; }
+    #navigation { width: 23; height: 1fr; background: #14232b; color: #d7e5ec;
+                  border: none; padding: 0 1; scrollbar-size: 1 1; }
+    #navigation > .option-list--option-highlighted { color: #c4faf6; background: #29444f; text-style: bold; }
+    #navigation:focus > .option-list--option-highlighted { color: #091c21; background: #84d9d4; text-style: bold; }
+    #workspace-view { display: none; }
+    .narrow #navigation { display: none; }
+    .narrow #workspace-view { display: block; margin: 0 1; }
+    #pages { width: 1fr; height: 1fr; }
+    #pages > TabPane { padding: 0 1; }
+    #keys { height: 1; padding: 0 1; color: #b9d1da; background: #192a33; }
+    VerticalScroll { height: 1fr; scrollbar-size: 1 1; }
+    VerticalScroll:focus { border-left: tall #84d9d4; }
+    .actions { height: auto; margin: 0 0 1 0; }
     .actions Button { margin-right: 1; }
-    #new-state { height: auto; }
+    #scope-actions { layout: horizontal; height: auto; }
+    #start { width: 25; }
+    .small #scope-actions { layout: vertical; }
+    #new-state, #chat-answer, #update-data, #asset-overview { height: auto; }
     Collapsible { padding: 0; }
-    #new-fields { height: 1fr; }
-    #chat-answer, #update-data, #asset-overview { height: auto; }
-
-    VerticalScroll { height: 1fr; }
+    Collapsible Contents { padding: 0 1; }
     Input, Select, Checkbox, ProgressBar { margin: 0 0 1 0; }
-    Button { margin: 0 0 1 0; }
-    .section { text-style: bold; color: $accent; margin: 0 0 1 0; }
-    .status { color: $text-muted; margin: 0 0 1 0; }
+    Button { min-width: 0; width: auto; height: 1; padding: 0 1; border: none;
+             background: #263b45; color: #ecf8fa; }
+    Button.-primary { background: #28645f; color: #efffff; }
+    Button:focus { text-style: bold reverse; }
+    Button:disabled { color: #a6b0ba; opacity: 60%; }
+    .section { text-style: bold; color: #a6efea; margin: 0 0 1 0; }
+    .status { color: #b3c5cf; }
+    #report-tabs { height: 1fr; }
+    #report-tabs ContentTabs { height: 2; }
+    #report-tabs TabPane { padding: 0; }
+    #report-tabs VerticalScroll { height: 1fr; }
+    #report-export-actions { height: auto; }
+    #report-export-actions Button { margin: 0 0 1 0; }
+    .dashboard-metrics { color: #c9e2e8; }
     """
 
     def __init__(self, path: Path):
         super().__init__()
+        self.workbench = None
         self.config_path = path
         self.cancelled = Event()
         self.running = False
@@ -91,23 +133,42 @@ class OperatorApp(App):
         self.current_state = None
         self.current_target = ""
         self.available_release = None
+        self.version = installed_version()
+        self.page_history = []
+        self.report_data = None
+        self.report_path = None
+        self.report_target = None
+        self.context = "No assessment open"
+        self.progress_origin = ""
+        self.progress_kind = ""
+        self.progress_attempts = 0
+        self.active_report_status = None
 
     def compose(self) -> ComposeResult:
-        yield Header()
-        with Horizontal(id="workspace-nav"):
-            yield Static("No assessment open · Esc for main menu", id="workspace-context", markup=False)
-            yield Select(WORKSPACE, prompt="Assessment workspace", id="workspace-view")
-        with TabbedContent(initial="dashboard"):
-            with TabPane("Main menu", id="dashboard"):
-                with VerticalScroll():
-                    yield Static("Operator workbench", classes="section")
-                    yield Static("Choose a task with Tab and Enter. During a run, select any workspace view.", classes="status")
-                    with Grid(id="menu"):
-                        for label, page in MENU:
-                            yield Button(label, id=f"menu-{page}", variant="primary" if page == "new" else "default")
-                    yield Static("", id="dashboard-state", markup=False)
+        yield Static("OT SAFE  /  WORKBENCH     " + self.version, id="app-header", markup=False)
+        yield Static(self.context, id="workspace-context", markup=False)
+        yield Select(NAVIGATION, prompt="Navigate to a section", id="workspace-view")
+        with Horizontal(id="workbench"):
+            yield Navigation(*(Option(title, id=page) for title, page in NAVIGATION), id="navigation", wrap=False)
+            yield from self.compose_pages()
+        yield Static("", id="keys", markup=False)
+
+    def compose_pages(self) -> ComposeResult:
+        with ContentSwitcher(initial="dashboard", id="pages"):
+            with TabPane("Dashboard", id="dashboard"):
+                with VerticalScroll(id="dashboard-scroll"):
+                    yield Static("Assessment dashboard", classes="section")
+                    yield Button("New assessment   Ctrl+N", id="menu-new", variant="primary")
+                    yield Static("", id="dashboard-state", classes="dashboard-metrics", markup=False)
+                    yield Static("Recent assessments", classes="section")
+                    yield Static("No saved assessments.", id="dashboard-recent", markup=False)
+                    yield Static("Operating limits", classes="section")
+                    yield Static(
+                        "Live scope permits TCP connection attempts only. Remote industrial identity is unavailable.",
+                        classes="status", markup=False,
+                    )
             with TabPane("New Assessment", id="new"):
-                yield Static("New Assessment", classes="section")
+                yield Static("New assessment", classes="section")
                 with VerticalScroll(id="new-fields"):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
                     yield Input(placeholder="Target IP address", id="target-ip")
@@ -125,7 +186,7 @@ class OperatorApp(App):
                         yield Checkbox("Label PCAP as synthetic", id="pcap-synthetic")
                         yield Input(placeholder="Optional OPC UA DI diagnostic manifest", id="diagnostic-export")
                     yield Static("", id="new-state", markup=False)
-                with Horizontal(classes="actions"):
+                with Vertical(id="scope-actions", classes="actions"):
                     yield Button("Review scope", id="review-scope", variant="primary")
                     yield Button("Start assessment", id="start", disabled=True)
                     yield Button("Decline", id="decline-scope", disabled=True)
@@ -147,9 +208,13 @@ class OperatorApp(App):
                     yield Button("Open device evidence", id="open-device")
             with TabPane("Progress", id="progress"):
                 yield Static("Assessment progress", classes="section")
-                yield Static("No active run", id="progress-state", markup=False)
                 yield ProgressBar(total=1, show_eta=False, id="progress-bar")
-                yield Button("Stop after current operation", id="cancel", disabled=True)
+                with VerticalScroll(id="progress-scroll"):
+                    yield Static("No active assessment. Start a new run or reopen a saved assessment.",
+                                 id="progress-state", markup=False)
+                with Horizontal(classes="actions"):
+                    yield Button("Stop after current operation", id="cancel", disabled=True)
+                    yield Button("Read report", id="progress-report")
             with TabPane("Services", id="services"):
                 with VerticalScroll():
                     yield Static("Observed services", classes="section")
@@ -173,13 +238,29 @@ class OperatorApp(App):
                     yield Button("Reject", id="reject-check")
                 yield Static("", id="decision-data", markup=False)
             with TabPane("Reports", id="reports"):
-                yield Select([], prompt="Select a previous report", id="report-select")
+                yield Static("Assessment reports", classes="section")
+                yield Select([], prompt="Choose a saved report (UTC)", id="report-select")
                 with Horizontal(classes="actions"):
-                    yield Button("Refresh reports", id="refresh")
-                    yield Button("Open current report", id="current-report")
-                    yield Button("View evidence snapshot", id="partial-report")
-                with VerticalScroll():
-                    yield Static("No report selected.", id="report-data", markup=False)
+                    yield Button("Current report", id="current-report")
+                    yield Button("Live evidence", id="partial-report")
+                    yield Button("Refresh", id="refresh")
+                with TabbedContent(initial="report-summary", id="report-tabs"):
+                    with TabPane("Summary", id="report-summary"):
+                        with ReportScroll(id="report-scroll"):
+                            yield Static("Choose a report or open the current assessment.", id="report-data", markup=False)
+                    with TabPane("Evidence", id="report-evidence"):
+                        with ReportScroll(id="evidence-scroll"):
+                            yield Static("Select a report to inspect its evidence.", id="report-evidence-state", markup=False)
+                            yield Vertical(id="evidence-items")
+                    with TabPane("Advanced", id="report-advanced"):
+                        with ReportScroll(id="advanced-scroll"):
+                            with Vertical(id="report-export-actions"):
+                                yield Button("View raw JSON", id="raw-report")
+                                yield Button("Export JSON", id="export-json")
+                                yield Button("Export HTML report", id="export-html")
+                                yield Button("Export CSV evidence", id="export-csv")
+                                yield Button("Locate saved report", id="locate-report")
+                            yield Static("", id="report-advanced-data", markup=False)
             with TabPane("Config", id="config"):
                 with VerticalScroll():
                     yield Static("Register an authorized target", classes="section")
@@ -194,11 +275,14 @@ class OperatorApp(App):
                     yield Button("Save target", id="save", variant="primary")
                     yield Static("", id="config-state", markup=False)
             with TabPane("Copilot", id="copilot"):
-                yield Static("Evidence-grounded copilot", classes="section")
-                yield Select([(item.value, item.value) for item in Question], value=Question.IDENTITY.value, id="chat-topic")
-                yield Button("Explain current session", id="ask")
-                with VerticalScroll():
-                    yield Static("Run or resume an assessment for local explanations. No API key is required.", id="chat-answer", markup=False)
+                yield Static("Assessment copilot", classes="section")
+                yield Static("Deterministic · Local evidence · No provider or API key", classes="status", markup=False)
+                with VerticalScroll(id="chat-scroll"):
+                    yield Static("Run or resume an assessment for local explanations.", id="chat-answer", markup=False)
+                yield Select([(title, topic.value) for topic, title in CHAT.items()],
+                             value=Question.IDENTITY.value, id="chat-topic")
+                yield Input(placeholder="Ask about identity, protocol, advisories or next steps", id="chat-input")
+                yield Button("Ask", id="ask", variant="primary")
             with TabPane("Security Research", id="research"):
                 yield Static("Security Research", classes="section")
                 yield Static("Use a public CVE identifier. Network access is optional and receives only that identifier.", classes="status")
@@ -223,60 +307,208 @@ class OperatorApp(App):
                 with VerticalScroll():
                     yield Static("Dependency diagnostics", classes="section")
                     yield Static("Open this tab to inspect dependencies.", id="doctor-data", markup=False)
-        yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#config-path", Static).update(str(self.config_path))
+        self.workbench = self.screen
+        self.workbench.query_one("#config-path", Static).update(str(self.config_path))
+        available = dependency_status()["features"]["target_fixture_assessment"]["status"] == "available"
+        self.readiness = "Ready" if available else "Review system diagnostics"
         self.refresh_targets()
+        self.refresh_dashboard()
         self.refresh_reports()
-        self.query_one("#menu-new").focus()
+        self.apply_layout()
+        nav = self.workbench.query_one("#navigation", Navigation)
+        nav.highlighted = 1
+        self.action_focus_navigation()
+        self.update_footer()
 
-    def action_screen_tab(self, tab: str) -> None:
-        tabs = self.query_one(TabbedContent)
-        self.query_one("#workspace-view").focus()
-        tabs.active = tab
+    def on_resize(self, event):
+        self.apply_layout()
+
+    def apply_layout(self):
+        if self.workbench is None:
+            return
+        width = self.size.width
+        self.workbench.set_class(width < 76, "narrow")
+        self.workbench.set_class(width < 62, "small")
+        if width < 76 and isinstance(self.focused, Navigation):
+            self.workbench.query_one("#workspace-view", Select).focus()
+        self.update_footer()
+
+    def update_footer(self):
+        footer = self.workbench.query("#keys")
+        if not footer:
+            return
+        tab = self.workbench.query_one("#pages", ContentSwitcher).current
+        navigation = "F2 Menu" if self.size.width < 76 else "F2 Nav"
+        context = {"new": "Enter Review", "progress": "^X Stop", "reports": "←/→ Tabs",
+                   "copilot": "Enter Ask"}.get(tab, "↑/↓ Move")
+        keys = ["F1 Help", navigation, "Esc Back", "^N New", "^R Reports", "^Q Quit", context]
+        while len("   ".join(keys)) > self.size.width - 2 and len(keys) > 1:
+            keys.pop()
+        footer.first(Static).update("   ".join(keys))
+
+    def action_focus_navigation(self):
+        selector = "#workspace-view" if self.workbench.has_class("narrow") else "#navigation"
+        self.workbench.query_one(selector).focus()
+
+    def action_focus_workspace(self):
+        tab = self.workbench.query_one("#pages", ContentSwitcher).current
+        widget = self.workbench.query_one("#" + tab)
+        candidates = widget.query("Input, Select, Button, VerticalScroll")
+        for candidate in candidates:
+            if candidate.focusable:
+                candidate.focus()
+                return
+
+    def action_screen_tab(self, tab: str, *, remember=True) -> None:
+        tabs = self.workbench.query_one("#pages", ContentSwitcher)
+        if tab != tabs.current and remember and tabs.current:
+            self.page_history.append(tabs.current)
+            self.page_history = self.page_history[-40:]
+        # Release focus in the outgoing pane before changing panes.
+        self.screen.set_focus(None)
+        tabs.current = tab
+        self.refresh_page(tab)
+        navigation = self.workbench.query_one("#navigation", Navigation)
+        if tab in VIEW_TITLES:
+            navigation.highlighted = navigation.get_option_index(tab)
+        self.call_after_refresh(self.focus_page, tab)
+        self.update_footer()
+
+    def focus_page(self, tab):
+        if tab == "reports":
+            active = self.workbench.query_one("#report-tabs", TabbedContent).active
+            selector = {
+                "report-summary": "#report-scroll",
+                "report-evidence": "#evidence-scroll",
+                "report-advanced": "#advanced-scroll",
+            }[active]
+            self.workbench.query_one(selector).focus()
+            return
         focus = {
-            "dashboard": "#menu-new", "new": "#target-ip", "resume": "#resume-select",
-            "copilot": "#chat-topic", "reports": "#report-select", "research": "#research-id",
-            "updates": "#check-updates", "config": "#asset-name",
-        }.get(tab, "#workspace-view")
-        self.call_after_refresh(self.query_one(focus).focus)
+            "new": "#target-ip", "dashboard": "#dashboard-scroll", "resume": "#resume-select",
+            "copilot": "#chat-input", "progress": "#progress-scroll",
+            "research": "#research-id", "updates": "#check-updates", "config": "#asset-name",
+        }.get(tab)
+        if focus:
+            self.workbench.query_one(focus).focus()
+        else:
+            self.action_focus_workspace()
 
-    def action_diagnostics(self) -> None:
-        self.action_screen_tab("doctor")
+    def check_action(self, action, parameters):
+        if isinstance(self.screen, (HelpScreen, ExportScreen)):
+            return False
+        if action == "back" and isinstance(self.focused, Select) and self.focused.expanded:
+            return False
+        return super().check_action(action, parameters)
 
-    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        if event.pane.id in {"resume", "history", "assets"}:
+    def action_back(self):
+        tabs = self.workbench.query_one("#pages", ContentSwitcher)
+        if tabs.current == "new" and self.reviewed:
+            self.decline_scope()
+            self.workbench.query_one("#target-ip", Input).focus()
+            return
+        self.action_screen_tab(self.page_history.pop() if self.page_history else "dashboard", remember=False)
+        if tabs.current == "dashboard":
+            self.call_after_refresh(self.action_focus_navigation)
+
+    def action_help_view(self):
+        tab = self.workbench.query_one("#pages", ContentSwitcher).current
+        self.push_screen(HelpScreen(HELP.get(tab, "Use the navigation list to move between workbench sections.")))
+
+    def action_safe_exit(self):
+        if self.running:
+            self.notify("Stop the assessment and wait for its result before exiting.", severity="warning")
+        else:
+            self.exit()
+
+    @on(OptionList.OptionSelected, "#navigation")
+    def on_navigation_selected(self, event):
+        if event.option_id == "exit":
+            self.action_safe_exit()
+        else:
+            self.action_screen_tab(event.option_id)
+
+    def refresh_page(self, page):
+        if page in {"resume", "history", "assets"}:
             self.refresh_history()
-        if event.pane.id == "doctor":
-            self.query_one("#doctor-data", Static).update(json.dumps(dependency_status(), indent=2))
+        if page == "dashboard":
+            self.refresh_dashboard()
+        if page == "doctor":
+            self.workbench.query_one("#doctor-data", Static).update(json.dumps(dependency_status(), indent=2))
+        if page == "copilot":
+            self.refresh_chat()
 
     def refresh_targets(self) -> None:
-        selector = self.query_one("#target", Select)
+        selector = self.workbench.query_one("#target", Select)
         selection = selector.value
         try:
             config = load_config(self.config_path, allow_missing=True)
             selector.set_options([(f"{name} · {target.ip}", name) for name, target in config.targets.items()])
             if selection in config.targets:
                 selector.value = selection
-            self.query_one("#mode", Select).value = config.preferences.mode if config.targets else Mode.FULL.value
-            message = f"{len(config.targets)} registered target(s)."
-            if not config.targets:
-                message += " Enter an IP in New assessment to review its scope."
-        except ConfigError as error:
+            self.workbench.query_one("#mode", Select).value = config.preferences.mode if config.targets else Mode.FULL.value
+        except ConfigError:
             selector.set_options([])
-            message = str(error)
-        self.query_one("#dashboard-state", Static).update(message)
+
+    def refresh_dashboard(self):
+        target = self.workbench.query_one("#dashboard-state", Static)
+        recent = self.workbench.query_one("#dashboard-recent", Static)
+        try:
+            config = load_config(self.config_path, allow_missing=True)
+            saved = report_paths(config.reports_dir)
+            store = self._store() if config.sessions_path.is_file() else None
+            rows = store.list() if store else []
+            assets = {row["alias"] for row in store.assets()} if store else set()
+            assets.update(config.targets)
+            sample = rows[:5]
+            views = [store.get(row["id"])["result"] or {} for row in sample]
+            evidence = sum(len(evidence_sections(view)) for view in views)
+            findings = sum(len(view.get("confirmed_findings") or ()) for view in views)
+            advisories = sum(len(advisory_sections(view).rows) for view in views)
+            incomplete = sum(row["status"] in {"pending", "running", "partial", "cancelled", "failed"} for row in rows)
+            target.update(
+                f"{self.readiness} · {self.version}\n"
+                f"Known assets: {len(assets)}    Saved reports: {len(saved)}    Incomplete recent runs: {incomplete}\n"
+                f"Latest {len(sample)} runs · Evidence: {evidence}    Confirmed findings: {findings}    Advisories: {advisories}\n"
+            )
+            recent.update("\n".join(
+                f"{row['started_at'][:10]}   {row['alias']}   {label(row['status']).capitalize()}" for row in sample
+            ) or "No saved assessments. Start with one authorized IP.")
+        except LOCAL_ERRORS:
+            target.update("Review the local settings or database. Stored assessment information is unavailable.")
+            recent.update("")
 
     def refresh_reports(self) -> None:
+        selector = self.workbench.query_one("#report-select", Select)
+        selection = selector.value
         try:
-            directory = load_config(self.config_path, allow_missing=True).reports_dir
-            paths = report_paths(directory)
-        except (ConfigError, OSError):
-            paths = []
-        self.query_one("#report-select", Select).set_options([(path.name, str(path)) for path in paths])
-        if not paths:
-            self.query_one("#report-data", Static).update("No saved reports in the configured directory.")
+            config = load_config(self.config_path, allow_missing=True)
+            paths = report_paths(config.reports_dir)
+            sessions = {row["id"]: row for row in self._store().list()} if config.sessions_path.is_file() else {}
+            options = []
+            for path in paths[:200]:
+                prefix, _, suffix = path.stem.rpartition("_")
+                item = sessions.get(suffix)
+                stamp = (item["started_at"][:19].replace("T", " ") if item else
+                         datetime.fromtimestamp(path.stat().st_mtime, UTC).strftime("%Y-%m-%d %H:%M:%S"))
+                if prefix.startswith("target_assessment"):
+                    subject = item["alias"] if item else "Unlinked target"
+                    kind = "Target"
+                else:
+                    subject = "Passive review"
+                    kind = "Inventory"
+                alias = subject if len(subject) <= 23 else subject[:22] + "…"
+                options.append((f"{kind} · {stamp} · {alias}", str(path)))
+            if selection not in {value for _, value in options}:
+                selection = Select.BLANK
+            selector.set_options(options)
+            selector.value = selection
+            if not paths and self.report_data is None:
+                self.workbench.query_one("#report-data", Static).update("No saved reports in the configured directory.")
+        except LOCAL_ERRORS:
+            self.workbench.query_one("#report-data", Static).update("Reports are unavailable. Check the configured directory.")
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id in {"target", "mode"}:
@@ -284,47 +516,45 @@ class OperatorApp(App):
         if event.value is Select.BLANK:
             return
         if event.select.id == "workspace-view":
-            self.action_screen_tab(event.value)
+            if event.value == "exit":
+                self.action_safe_exit()
+            else:
+                self.action_screen_tab(event.value)
             event.select.clear()
             return
-        if event.select.id != "report-select":
-            return
-        try:
-            report = read_report(Path(event.value))
-            preview = json.dumps(report, indent=2)[:20_000]
-        except (OSError, ValueError, RecursionError):
-            preview = "Unable to read this report."
-        self.query_one("#report-data", Static).update(preview)
+        if event.select.id == "report-select":
+            self.load_report(Path(event.value))
+
+    def on_input_submitted(self, event: Input.Submitted):
+        if event.input.id == "target-ip":
+            self.review_scope()
+        elif event.input.id == "chat-input":
+            self.ask_copilot()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         choice = event.button.id
-        if choice.startswith("menu-"):
-            page = choice.removeprefix("menu-")
-            if page == "exit":
-                if self.running:
-                    self.notify("Stop the assessment and wait for its result before exiting.", severity="warning")
-                else:
-                    self.exit()
-            else:
-                self.action_screen_tab(page)
+        if choice == "menu-new":
+            self.action_screen_tab("new")
         elif choice == "open-device":
             self.action_screen_tab("siemens")
         elif choice == "resume-session":
             self.resume_session()
         elif choice == "decline-scope":
-            self.reviewed = None
-            self.sync_start_button()
-            self.query_one("#new-state", Static).update("Authorization declined. No target activity was started.")
+            self.decline_scope()
         elif choice in {"approve-check", "reject-check"}:
             self.record_decision(choice == "approve-check")
         elif choice in {"research-cache", "research-online"}:
-            identifier = self.query_one("#research-id", Input).value
-            source = ResearchSource(self.query_one("#research-source", Select).value)
+            identifier = self.workbench.query_one("#research-id", Input).value
+            source = ResearchSource(self.workbench.query_one("#research-source", Select).value)
             self.lookup_advisory(source, identifier, choice == "research-online")
         elif choice in {"check-updates", "prepare-update"}:
             self.update_release(choice == "prepare-update")
-        elif choice in {"current-report", "partial-report"}:
+        elif choice in {"current-report", "partial-report", "progress-report"}:
+            if choice == "progress-report":
+                self.action_screen_tab("reports")
             self.open_current_report(snapshot_only=choice == "partial-report")
+        elif choice in {"raw-report", "locate-report", "export-json", "export-html", "export-csv"}:
+            self.advanced_report(choice)
         elif choice == "review-scope":
             self.review_scope()
         elif choice == "start":
@@ -338,6 +568,11 @@ class OperatorApp(App):
         elif choice == "ask":
             self.ask_copilot()
 
+    def decline_scope(self):
+        self.reviewed = None
+        self.sync_start_button()
+        self.workbench.query_one("#new-state", Static).update("Authorization declined. No target activity was started.")
+
     def _store(self):
         return SessionStore(load_config(self.config_path, allow_missing=True).sessions_path)
 
@@ -347,51 +582,50 @@ class OperatorApp(App):
             store = self._store() if config.sessions_path.is_file() else None
             rows = store.list() if store else []
             assets = store.assets() if store else []
-            self.query_one("#resume-select", Select).set_options([
+            self.workbench.query_one("#resume-select", Select).set_options([
                 (f"{row['started_at'][:19]} · {row['alias']} · {row['status']}", row["id"]) for row in rows
             ])
-            self.query_one("#history-data", Static).update("\n".join(
-                f"{row['started_at'][:19]} · {row['alias']} · {row['status']} · {row['id']}" for row in rows
+            self.workbench.query_one("#history-data", Static).update("\n".join(
+                f"{row['started_at'][:19]} · {row['alias']} · {row['status']}" for row in rows
             ) or "No saved assessments.")
             lines = [f"{row['alias']} · {row['sessions']} assessment(s)" for row in assets]
             lines.extend(f"{name} · {target.ip} · saved scope" for name, target in config.targets.items())
-            self.query_one("#asset-overview", Static).update("\n".join(lines) or "No assessment assets yet.")
+            self.workbench.query_one("#asset-overview", Static).update("\n".join(lines) or "No assessment assets yet.")
         except LOCAL_ERRORS:
-            self.query_one("#history-data", Static).update("Assessment history is unavailable.")
+            self.workbench.query_one("#history-data", Static).update("Assessment history is unavailable.")
 
     def resume_session(self):
-        status = self.query_one("#resume-state", Static)
+        status = self.workbench.query_one("#resume-state", Static)
         if self.running:
             status.update("The current run is still active. Wait for it to finish before opening another session.")
             return
         try:
-            selected = self.query_one("#resume-select", Select).value
+            selected = self.workbench.query_one("#resume-select", Select).value
             record = self._store().get(selected)
             self.session_id = selected
             self.current_target = record["alias"]
             self.current_state = session_state(record)
+            self.active_report_status = record["status"]
             self.last_result = None
-            self.query_one("#progress-bar", ProgressBar).update(progress=0)
+            self.workbench.query_one("#progress-bar", ProgressBar).update(progress=0)
             self.render_result(record["result"])
             self.show_context(record["status"])
-            self.query_one("#progress-state", Static).update(
-                f"Saved session · {record['status']} · {record['alias']}. No new activity started."
-            )
+            self.show_progress_result(record["result"] or {"status": record["status"]}, resumed=True)
             self.action_screen_tab("progress")
         except LOCAL_ERRORS:
             status.update("Select an available saved session.")
 
     def record_decision(self, approved):
-        status = self.query_one("#decision-data", Static)
+        status = self.workbench.query_one("#decision-data", Static)
         try:
-            code = self.query_one("#decision-code", Select).value
+            code = self.workbench.query_one("#decision-code", Select).value
             self._store().decide(self.session_id, code, approved)
             self.display_decisions()
         except LOCAL_ERRORS:
             status.update("Select a recommendation from a completed assessment.")
 
     def display_decisions(self):
-        status = self.query_one("#decision-data", Static)
+        status = self.workbench.query_one("#decision-data", Static)
         try:
             decisions = self._store().decisions(self.session_id) if self.session_id else {}
             status.update("\n".join(
@@ -401,8 +635,47 @@ class OperatorApp(App):
         except LOCAL_ERRORS:
             status.update("Decisions are unavailable.")
 
+    def load_report(self, path: Path, target=None):
+        try:
+            report = read_report(path)
+            run_id = report.get("run_id")
+            config = load_config(self.config_path, allow_missing=True)
+            if not target and run_id and config.sessions_path.is_file():
+                try:
+                    target = self._store().get(run_id)["alias"]
+                except ValueError:
+                    pass
+            self.show_report(report, path, target)
+        except LOCAL_ERRORS + (TypeError, AttributeError, RecursionError):
+            self.show_report(None)
+            self.workbench.query_one("#report-data", Static).update("Unable to read this report.")
+
+    def show_report(self, report, path=None, target=None):
+        self.report_data = report
+        self.report_path = path
+        self.report_target = target
+        self.workbench.query_one("#report-tabs", TabbedContent).active = "report-summary"
+        self.workbench.query_one("#report-advanced-data", Static).update("")
+        content = self.workbench.query_one("#report-data", Static)
+        content.update(render_sections(report_sections(report, target=target)) if report is not None
+                       else "Choose a report or open the current assessment.")
+        self.workbench.query_one("#report-scroll", VerticalScroll).scroll_home(animate=False)
+        self.refresh_evidence()
+
+    def refresh_evidence(self):
+        container = self.workbench.query_one("#evidence-items", Vertical)
+        container.remove_children()
+        evidence = evidence_sections(self.report_data) if self.report_data is not None else ()
+        self.workbench.query_one("#report-evidence-state", Static).update(
+            "Expand an evidence record to see value, confidence and source." if evidence else
+            "No detailed evidence recorded."
+        )
+        if evidence:
+            container.mount(*(Collapsible(Static(section_body(section), markup=False), title=section.title)
+                              for section in evidence))
+
     def open_current_report(self, *, snapshot_only=False):
-        status = self.query_one("#report-data", Static)
+        self.workbench.query_one("#report-select", Select).clear()
         if not snapshot_only and self.session_id and not self.running:
             try:
                 view = self._store().get(self.session_id)["result"] or {}
@@ -410,19 +683,61 @@ class OperatorApp(App):
                 if filename:
                     config = load_config(self.config_path, allow_missing=True)
                     path = next(p for p in report_paths(config.reports_dir) if p.name == filename)
-                    status.update(json.dumps(read_report(path), indent=2)[:20_000])
+                    self.load_report(path, self.current_target)
                     return
             except LOCAL_ERRORS + (StopIteration,):
-                status.update("The saved report is unavailable.")
+                self.show_report(None)
+                self.workbench.query_one("#report-data", Static).update("The saved report is unavailable.")
                 return
         if self.current_state is not None:
-            status.update("Current evidence snapshot\n" + json.dumps(self.current_state, indent=2)[:20_000])
+            snapshot = {
+                "status": "running" if self.running else self.active_report_status or "partial",
+                "assessment_state": self.current_state,
+                "siemens": self.current_state.get("siemens"),
+                "identification": self.current_state.get("identification"),
+                "limitations": ["This is an evidence snapshot. Final observations and report details may be incomplete."],
+            }
+            self.show_report(snapshot, target=self.current_target)
+            self.workbench.query_one("#report-tabs", TabbedContent).active = "report-evidence"
+            self.workbench.query_one("#evidence-scroll", VerticalScroll).focus()
         else:
-            status.update("Run or resume an assessment to view its report.")
+            self.show_report(None)
+            self.workbench.query_one("#report-data", Static).update("Run or resume an assessment to view its report.")
+
+    def advanced_report(self, action):
+        output = self.workbench.query_one("#report-advanced-data", Static)
+        report = self.report_data
+        if report is None:
+            output.update("Select a report first.")
+            return
+        if action == "raw-report":
+            output.update(json.dumps(report, indent=2, ensure_ascii=False))
+            output.scroll_visible(animate=False)
+            return
+        if action == "locate-report":
+            output.update(str(self.report_path) if self.report_path else "This snapshot has no saved report file.")
+            return
+        format_name = action.removeprefix("export-")
+
+        def save(path):
+            if path is None:
+                return
+            try:
+                _, payload = export_report(report, format_name)
+                with NamedTemporaryFile(dir=path.parent) as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    path.hardlink_to(stream.name)
+            except LOCAL_ERRORS:
+                output.update("Unable to export. Choose a new writable path.")
+            else:
+                output.update(f"Exported report to {path}")
+
+        self.push_screen(ExportScreen(f"otsafe-report.{format_name}"), save)
 
     @work(thread=True, exclusive=True, group="research", exit_on_error=False)
     def lookup_advisory(self, source, identifier, online):
-        output = self.query_one("#research-data", Static)
+        output = self.workbench.query_one("#research-data", Static)
         self.call_from_thread(output.update, "Looking up advisory metadata…")
         try:
             config = load_config(self.config_path, allow_missing=True)
@@ -434,8 +749,8 @@ class OperatorApp(App):
 
     @work(thread=True, exclusive=True, group="updates", exit_on_error=False)
     def update_release(self, prepare):
-        status = self.query_one("#update-data", Static)
-        approve = self.query_one("#prepare-update", Button)
+        status = self.workbench.query_one("#update-data", Static)
+        approve = self.workbench.query_one("#prepare-update", Button)
         self.call_from_thread(status.update, "Checking official GitHub release data…")
         self.call_from_thread(setattr, approve, "disabled", True)
         try:
@@ -453,30 +768,59 @@ class OperatorApp(App):
         self.call_from_thread(status.update, message)
         self.call_from_thread(setattr, approve, "disabled", self.available_release is None)
 
-    def ask_copilot(self) -> None:
-        widget = self.query_one("#chat-answer", Static)
-        if self.current_state is None or self.session_id is None:
-            widget.update("Run an assessment first.")
+    def refresh_chat(self):
+        widget = self.workbench.query_one("#chat-answer", Static)
+        if self.session_id is None:
+            widget.update("Run or resume an assessment to ask questions about its evidence.")
             return
         try:
-            identifier = self.session_id
+            rows = self._store().conversation(self.session_id)
+            output = Text()
+            for row in rows:
+                if output:
+                    output.append("\n\n")
+                output.append(CHAT[Question(row["topic"])] + "\n", style="bold #a6efea")
+                output.append(row["explanation"])
+                if row["evidence_ids"]:
+                    output.append("\nEvidence: " + ", ".join(f"#{value}" for value in row["evidence_ids"]),
+                                  style="#b3c5cf")
+                if row["follow_up"]:
+                    output.append("\nFollow-up: " + ", ".join(label(item) for item in row["follow_up"]),
+                                  style="#b3c5cf")
+            widget.update(output if output else "Choose a suggested question or enter a supported topic below.")
+            self.workbench.query_one("#chat-scroll", VerticalScroll).scroll_end(animate=False)
+        except LOCAL_ERRORS:
+            widget.update("The local conversation is unavailable.")
+
+    def ask_copilot(self) -> None:
+        widget = self.workbench.query_one("#chat-answer", Static)
+        if self.current_state is None or self.session_id is None:
+            widget.update("Run or resume an assessment before asking a question.")
+            return
+        field = self.workbench.query_one("#chat-input", Input)
+        text = field.value.casefold().strip().rstrip("?")
+        topic = next((topic for topic, title in CHAT.items()
+                      if text in {topic.value, label(topic.value), title.casefold().rstrip("?")}), None)
+        if not text:
+            topic = Question(self.workbench.query_one("#chat-topic", Select).value)
+        if topic is None:
+            self.notify("Choose a suggested question or type identity, protocol, advisories or next steps.",
+                        severity="warning")
+            return
+        try:
             store = self._store()
-            previous = tuple(Question(row["topic"]) for row in store.conversation(identifier))
-            answer = Copilot().ask(self.current_state,
-                                   Question(self.query_one("#chat-topic", Select).value), previous)
-            store.remember(identifier, answer)
-            details = ["Evidence references: " + ", ".join(map(str, answer.evidence_ids))] if answer.evidence_ids else []
-            if answer.follow_up:
-                details.append("Defensive follow-ups: " + ", ".join(answer.follow_up))
-            widget.update("\n\n".join((answer.explanation, *details)))
+            previous = tuple(Question(row["topic"]) for row in store.conversation(self.session_id))
+            store.remember(self.session_id, Copilot().ask(self.current_state, topic, previous))
+            field.value = ""
+            self.refresh_chat()
         except LOCAL_ERRORS:
             widget.update("The local session is unavailable.")
 
     def save_target(self) -> None:
-        message = self.query_one("#config-state", Static)
+        message = self.workbench.query_one("#config-state", Static)
 
         def value(field: str) -> str:
-            return self.query_one(f"#asset-{field}", Input).value.strip()
+            return self.workbench.query_one(f"#asset-{field}", Input).value.strip()
 
         try:
             config = load_config(self.config_path, allow_missing=True)
@@ -489,28 +833,28 @@ class OperatorApp(App):
             registration = RegisteredTarget(
                 value("ip"), tuple(int(port.strip()) for port in value("ports").split(",")),
                 str(fixture) if fixture is not None else None,
-                self.query_one("#asset-live", Checkbox).value, int(value("timeout")),
-                self.query_one("#asset-public", Checkbox).value,
+                self.workbench.query_one("#asset-live", Checkbox).value, int(value("timeout")),
+                self.workbench.query_one("#asset-public", Checkbox).value,
             )
             target = validate_target(name, registration)
             replace(config, targets=config.targets | {name: target}).store()
             message.update(f"Registered {name}.")
             self.refresh_targets()
-            self.query_one("#target", Select).value = name
+            self.workbench.query_one("#target", Select).value = name
         except (ConfigError, ValueError) as error:
             message.update(str(error) if isinstance(error, ConfigError) else "Ports and budget must be integers.")
 
     def _ip_fields(self):
         return (
-            self.query_one("#target-ip", Input).value.strip(),
-            self.query_one("#target-port", Input).value.strip(),
-            Mode(self.query_one("#mode", Select).value),
-            self.query_one("#firmware", Checkbox).value,
-            self.query_one("#review", Checkbox).value,
+            self.workbench.query_one("#target-ip", Input).value.strip(),
+            self.workbench.query_one("#target-port", Input).value.strip(),
+            Mode(self.workbench.query_one("#mode", Select).value),
+            self.workbench.query_one("#firmware", Checkbox).value,
+            self.workbench.query_one("#review", Checkbox).value,
         )
 
     def review_scope(self) -> None:
-        status = self.query_one("#new-state", Static)
+        status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
             ip, port, mode, firmware, configuration = fields = self._ip_fields()
@@ -527,7 +871,7 @@ class OperatorApp(App):
         self.reviewed = (fields, plan)
         status.update(describe(plan))
         self.sync_start_button()
-        self.query_one("#start").focus()
+        self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id in {"target-ip", "target-port"}:
@@ -538,35 +882,35 @@ class OperatorApp(App):
             self.sync_start_button()
 
     def sync_start_button(self):
-        start = self.query_one("#start", Button)
+        start = self.workbench.query_one("#start", Button)
         if self.reviewed and self.reviewed[0] != self._ip_fields():
             self.reviewed = None
-            self.query_one("#new-state", Static).update("Scope changed. Review it again before starting.")
+            self.workbench.query_one("#new-state", Static).update("Scope changed. Review it again before starting.")
         public = self.reviewed and self.reviewed[1].public
         start.label = ("Authorize public scope" if public else "Authorize and start") if self.reviewed else "Start assessment"
-        has_ip = self.query_one("#target-ip", Input).value.strip()
-        saved = self.query_one("#target", Select).value is not Select.BLANK
+        has_ip = self.workbench.query_one("#target-ip", Input).value.strip()
+        saved = self.workbench.query_one("#target", Select).value is not Select.BLANK
         start.disabled = self.running or not (self.reviewed or (saved and not has_ip))
-        self.query_one("#decline-scope", Button).disabled = self.running or self.reviewed is None
+        self.workbench.query_one("#decline-scope", Button).disabled = self.running or self.reviewed is None
 
     def start_assessment(self) -> None:
         if self.running:
             return
-        message = self.query_one("#new-state", Static)
+        message = self.workbench.query_one("#new-state", Static)
         try:
             config = load_config(self.config_path, allow_missing=True)
-            selection = self.query_one("#target", Select).value
+            selection = self.workbench.query_one("#target", Select).value
 
-            mode = Mode(self.query_one("#mode", Select).value)
+            mode = Mode(self.workbench.query_one("#mode", Select).value)
             checks = tuple(check for check, widget in (
                 (FollowUp.FIRMWARE_ADVISORIES, "#firmware"), (FollowUp.CONFIGURATION_REVIEW, "#review"),
-            ) if mode is Mode.INTERACTIVE and self.query_one(widget, Checkbox).value)
+            ) if mode is Mode.INTERACTIVE and self.workbench.query_one(widget, Checkbox).value)
             if mode is Mode.INTERACTIVE and not checks:
                 raise ConfigError("Select at least one offline follow-up.")
             fields = self._ip_fields()
             if fields[0]:
                 if self.reviewed is None or self.reviewed[0] != fields:
-                    self.query_one("#start", Button).label = "Start assessment"
+                    self.workbench.query_one("#start", Button).label = "Start assessment"
                     raise ConfigError("Review the current IP scope before authorizing it.")
                 request = self.reviewed[1].authorize(True)
                 self.reviewed = None
@@ -575,17 +919,17 @@ class OperatorApp(App):
                 request = config.request(selection, mode, checks)
             else:
                 raise ConfigError("Enter a target IP or select a saved authorized target.")
-            identity = self.query_one("#identity-evidence", Input).value.strip()
+            identity = self.workbench.query_one("#identity-evidence", Input).value.strip()
             if identity:
                 request = replace(request, identity_evidence=Path(identity).expanduser().resolve())
-            siemens = self.query_one("#siemens-evidence", Input).value.strip()
-            catalog = self.query_one("#siemens-advisories", Input).value.strip()
-            advisory = self.query_one("#advisory-catalog", Input).value.strip()
-            capture = self.query_one("#pcap", Input).value.strip()
-            diagnostic = self.query_one("#diagnostic-export", Input).value.strip()
+            siemens = self.workbench.query_one("#siemens-evidence", Input).value.strip()
+            catalog = self.workbench.query_one("#siemens-advisories", Input).value.strip()
+            advisory = self.workbench.query_one("#advisory-catalog", Input).value.strip()
+            capture = self.workbench.query_one("#pcap", Input).value.strip()
+            diagnostic = self.workbench.query_one("#diagnostic-export", Input).value.strip()
             request = replace(
                 request, capture=Path(capture).expanduser().resolve() if capture else None,
-                capture_synthetic=self.query_one("#pcap-synthetic", Checkbox).value,
+                capture_synthetic=self.workbench.query_one("#pcap-synthetic", Checkbox).value,
                 diagnostic_export=Path(diagnostic).expanduser().resolve() if diagnostic else None,
                 siemens_evidence=(Path(siemens).expanduser().resolve(),) if siemens else (),
                 siemens_advisories=Path(catalog).expanduser().resolve() if catalog else None,
@@ -599,18 +943,22 @@ class OperatorApp(App):
         self.last_result = None
         self.session_id = None
         self.current_state = None
+        self.active_report_status = None
         self.current_target = request.target
-        self.query_one("#decision-code", Select).set_options([])
-        self.query_one("#decision-data", Static).update("")
-        self.query_one("#chat-answer", Static).update("Waiting for evidence from the current assessment.")
+        self.progress_kind = "TCP connection attempt" if request.live else "Offline evidence review"
+        self.progress_origin = "TCP handshake only" if request.live else "Local evidence only"
+        self.progress_attempts = 0
+        self.workbench.query_one("#decision-code", Select).set_options([])
+        self.workbench.query_one("#decision-data", Static).update("")
+        self.workbench.query_one("#chat-answer", Static).update("Waiting for evidence from the current assessment.")
         self.show_context("running")
         self.action_screen_tab("progress")
         self.sync_start_button()
-        self.query_one("#cancel", Button).disabled = False
-        self.query_one("#progress-bar", ProgressBar).update(total=len(request.ports), progress=0)
-        self.query_one("#progress-state", Static).update(f"{request.target} · {request.profile} · checking scope")
+        self.workbench.query_one("#cancel", Button).disabled = False
+        self.workbench.query_one("#progress-bar", ProgressBar).update(total=len(request.ports), progress=0)
+        self.workbench.query_one("#progress-state", Static).update("Validating exact scope before any observation.")
         for view_id in ("services-data", "findings-data", "siemens-data", "recommendations-data"):
-            self.query_one(f"#{view_id}", Static).update("Assessment in progress.")
+            self.workbench.query_one(f"#{view_id}", Static).update("Assessment in progress.")
         message.update("")
         self.run_assessment(request, config.reports_dir, config.sessions_path)
 
@@ -628,7 +976,7 @@ class OperatorApp(App):
 
     def show_context(self, status):
         target = self.current_target or "No assessment open"
-        self.query_one("#workspace-context", Static).update(f"{target} · {status}")
+        self.workbench.query_one("#workspace-context", Static).update(f"{target} · {status}")
 
     def display_event(self, event) -> None:
         self.session_id = event.run_id
@@ -636,46 +984,80 @@ class OperatorApp(App):
             self.current_state = event.assessment_state
         self.show_context(event.status)
         if event.completed is not None:
-            self.query_one("#progress-bar", ProgressBar).update(progress=event.completed)
-        text = event_text(event)
+            self.progress_attempts = event.completed
+            self.workbench.query_one("#progress-bar", ProgressBar).update(progress=event.completed)
+        if event.stage == "finished":
+            return
+        state = self.current_state or {}
+        evidence = sum(row.get("confidence") != "unknown" for row in state.get("facts", ()))
+        observations = sum(row.get("field") == "tcp_observation" for row in state.get("facts", ()))
+        stage = {"validating": "Validating scope", "authorized": "Scope authorized",
+                 "observation": "Collecting observations"}.get(event.stage, "Processing")
+        text = (
+            f"Stage: {stage}\n"
+            f"Operation: {self.progress_kind} · {self.progress_origin}\n"
+            f"Ports processed: {self.progress_attempts} · Observations: {observations}\n"
+            f"Completed offline checks: {len(state.get('completed_checks', ()))} · Evidence records: {evidence}\n"
+            "Device identity requires independent evidence."
+        )
         if self.cancelled.is_set():
-            text += " · stop requested"
-        self.query_one("#progress-state", Static).update(text)
+            text += "\nStop requested. The current attempt may finish first."
+        self.workbench.query_one("#progress-state", Static).update(text)
 
     def action_cancel_assessment(self) -> None:
         if self.running:
             self.cancelled.set()
-            self.query_one("#cancel", Button).disabled = True
-            self.query_one("#progress-state", Static).update("Stop requested · current attempt may finish first.")
+            self.workbench.query_one("#cancel", Button).disabled = True
+            self.workbench.query_one("#progress-state", Static).update("Stop requested · current attempt may finish first.")
 
     def _finished(self) -> None:
         self.running = False
         self.sync_start_button()
-        self.query_one("#cancel", Button).disabled = True
+        self.workbench.query_one("#cancel", Button).disabled = True
 
     def display_error(self) -> None:
         self._finished()
         self.show_context("failed")
-        self.query_one("#progress-state", Static).update("Assessment failed. No result was received.")
+        self.workbench.query_one("#progress-state", Static).update("Assessment failed. No result was received.")
 
     def display_result(self, result) -> None:
         self._finished()
         self.last_result = result
         self.session_id = result.run.run_id
         self.current_state = result.assessment_state
+        self.active_report_status = result.run.status
         self.show_context(result.run.status)
         view = result_view(result)
-        self.query_one("#progress-state", Static).update(
-            f"{view['status']} · {view['origin'] or 'no evidence'}"
-            + (f" · {view['reason']}" if view["reason"] else "")
-            + (f"\nReport saved · {Path(view['report_path']).name}" if view["report_path"] else "")
-        )
+        self.show_progress_result(view)
         self.render_result(view)
         self.refresh_reports()
 
+    def show_progress_result(self, view, *, resumed=False):
+        status = label(view.get("status")).capitalize()
+        reason = label(view.get("reason"), "Completed without an execution error").capitalize()
+        state = view.get("assessment_state") or self.current_state or {}
+        observations = sum(row.get("state") != "not_observed" for row in view.get("observations", ()))
+        evidence = len(evidence_sections(view | {"assessment_state": state}))
+        source = label(view.get("origin"), "No recorded origin")
+        details = [
+            f"Execution: {status} · {source}",
+            f"Completion: {reason}" if view.get("reason") or view.get("status") == "succeeded"
+            else "Completion: No completion reason recorded",
+            f"Operations: {operation_summary(view)}",
+            f"Observations: {observations} · Evidence records: {evidence}",
+            f"Offline checks: {len(state.get('completed_checks', ()))} completed · "
+            f"{len(state.get('blocked_checks', ()))} blocked",
+            explain_assessment(state, Question.IDENTITY) if state else
+            "Independent device identity validation is unavailable.",
+            "Report available in Reports." if view.get("report_path") else "No final report saved.",
+        ]
+        if resumed:
+            details.insert(0, "Saved assessment · no new target activity")
+        self.workbench.query_one("#progress-state", Static).update("\n\n".join(details))
+
     def render_result(self, view):
         view = view or {"observations": [], "device": None, "advisory_candidates": [], "recommendations": []}
-        self.query_one("#services-data", Static).update("\n".join(service_lines(view)) or "No observations.")
+        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view)) or "No observations.")
         findings = ["Confirmed vulnerability findings: 0", *finding_lines(view)]
         if self.current_state is not None:
             findings.append(explain_assessment(self.current_state, Question.IDENTITY))
@@ -684,14 +1066,14 @@ class OperatorApp(App):
             missing = self.current_state["missing_information"]
             if missing:
                 findings.append("Unknown: " + ", ".join(missing))
-        self.query_one("#findings-data", Static).update("\n".join(findings))
-        self.query_one("#siemens-data", Static).update("\n".join(siemens_lines(view) + identification_lines(view)) or
+        self.workbench.query_one("#findings-data", Static).update("\n".join(findings))
+        self.workbench.query_one("#siemens-data", Static).update("\n".join(siemens_lines(view) + identification_lines(view)) or
                                                      "No device or firmware evidence. Remote identity remains unavailable.")
-        self.query_one("#recommendations-data", Static).update(
+        self.workbench.query_one("#recommendations-data", Static).update(
             "\n\n".join(recommendation_lines(view)) or "No recommendations."
         )
-        self.query_one("#decision-code", Select).set_options([
+        self.workbench.query_one("#decision-code", Select).set_options([
             (item["code"].replace("_", " ").capitalize(), item["code"]) for item in view["recommendations"]
         ])
         self.display_decisions()
-        self.query_one("#chat-answer", Static).update("Select a topic to explain the current session.")
+        self.refresh_chat()
