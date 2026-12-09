@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from ipaddress import ip_address
 from pathlib import Path
+import re
 from time import monotonic
 
 from .authorization import (
@@ -37,9 +38,12 @@ def assess_target(
     emit: Callable[[RunEvent], None] = lambda event: None,
     cancelled: Callable[[], bool] = lambda: False,
     connector: Connector | None = None,
+    run_id: str | None = None,
     select_checks: Callable[[tuple[ServiceObservation, ...], DeviceEvidence | None], tuple[FollowUp, ...]] | None = None,
 ) -> TargetResult:
-    run = AssessmentRun()
+    if run_id is not None and not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        raise ValueError("Invalid run ID.")
+    run = AssessmentRun() if run_id is None else AssessmentRun(run_id=run_id)
     authorized = False
     rows = []
     device = None

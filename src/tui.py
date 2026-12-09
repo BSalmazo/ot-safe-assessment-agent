@@ -16,6 +16,7 @@ from .adaptive_state import Question
 from .brain import explain_assessment
 from .diagnostics import dependency_status
 from .operator_config import ConfigError, RegisteredTarget, load_config, validate_target
+from .sessions import SessionStore, execute_session
 from .operator_reports import read_report, report_paths
 from .presentation import UNAVAILABLE, event_text, finding_lines, recommendation_lines, result_view, service_lines, siemens_lines, identification_lines
 from .target_assessment import assess_target
@@ -256,13 +257,13 @@ class OperatorApp(App):
         for view_id in ("services-data", "findings-data", "siemens-data", "recommendations-data"):
             self.query_one(f"#{view_id}", Static).update("Assessment in progress.")
         message.update("")
-        self.run_assessment(request, config.reports_dir)
+        self.run_assessment(request, config.reports_dir, config.sessions_path)
 
     @work(thread=True, exit_on_error=False)
-    def run_assessment(self, request, output_dir) -> None:
+    def run_assessment(self, request, output_dir, sessions_path) -> None:
         try:
-            result = assess_target(
-                request, output_dir=output_dir, cancelled=self.cancelled.is_set,
+            result = execute_session(
+                assess_target, request, SessionStore(sessions_path), output_dir=output_dir, cancelled=self.cancelled.is_set,
                 emit=lambda event: self.call_from_thread(self.display_event, event),
             )
         except Exception:

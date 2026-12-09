@@ -68,6 +68,10 @@ class OperatorConfig:
     targets: dict[str, RegisteredTarget] = field(default_factory=dict)
 
     @property
+    def sessions_path(self) -> Path:
+        return self.path.parent / "sessions.sqlite3"
+
+    @property
     def reports_dir(self) -> Path:
         return (self.path.parent / self.preferences.reports_dir).resolve()
 

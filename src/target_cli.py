@@ -68,7 +68,7 @@ def run_target_command(args: Namespace) -> int:
 
 
 def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
-                output_format: str = "plain", modern: bool = False) -> int:
+                output_format: str = "plain", modern: bool = False, store=None, parent: str | None = None) -> int:
     def emit(event):
         if events:
             print(json.dumps(asdict(event)), file=sys.stderr, flush=True)
@@ -78,8 +78,10 @@ def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
     interactive_terminal = (
         not request.checks and sys.stdin.isatty() and output_format == "plain" and (not events or not modern)
     )
-    result = assess_target(
-        request, output_dir=output_dir, emit=emit,
+    from .sessions import execute_session
+
+    result = execute_session(
+        assess_target, request, store, parent=parent, output_dir=output_dir, emit=emit,
         select_checks=_prompt_checks if interactive_terminal else None,
     )
     view = result_view(result)

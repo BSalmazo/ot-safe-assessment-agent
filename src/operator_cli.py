@@ -4,6 +4,7 @@ from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import sys
+import sqlite3
 
 from .adaptive_state import Question
 from .brain import explain_assessment
@@ -15,7 +16,7 @@ from .operator_reports import read_report, report_paths
 from .target_cli import add_target_arguments, run_request
 from .target_models import Mode, TargetRequest
 
-COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import"}
+COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import", "sessions", "chat"}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,6 +35,24 @@ def _parser() -> argparse.ArgumentParser:
     advisory.add_argument("source")
     advisory.add_argument("file", type=Path)
     advisory.add_argument("--reference", required=True)
+    sessions = commands.add_parser("sessions", help="Inspect or maintain local assessment sessions")
+    actions = sessions.add_subparsers(dest="session_action", required=True)
+    history = actions.add_parser("list")
+    history.add_argument("--asset", default="")
+    history.add_argument("--status")
+    for action in ("show", "resume"):
+        actions.add_parser(action).add_argument("session")
+    compare = actions.add_parser("compare")
+    compare.add_argument("first")
+    compare.add_argument("second")
+    prune = actions.add_parser("prune")
+    prune.add_argument("--days", type=int, required=True)
+    for action in ("backup", "restore"):
+        actions.add_parser(action).add_argument("file", type=Path)
+    chat = commands.add_parser("chat", help="Explain session evidence using the optional copilot")
+    chat.add_argument("session")
+    chat.add_argument("--topic", type=Question, choices=list(Question))
+    chat.add_argument("--online-ai", action="store_true", help="Allow sanitized OpenAI egress for this conversation")
     commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
     commands.add_parser("tui", help="Open the optional Textual interface")
     commands.add_parser("web", help="Explain Web UI availability")
@@ -122,8 +141,71 @@ def _assess(args, path: Path) -> int:
                           diagnostic_export=args.diagnostic_export)
         output_dir = args.output_dir or config.reports_dir
         default_format = config.preferences.output_format
-    return run_request(request, output_dir=output_dir, events=args.events,
+    from .sessions import SessionStore
+
+    registry = load_config(path, allow_missing=True) if not args.policy else None
+    store = SessionStore(registry.sessions_path) if registry else None
+    return run_request(request, output_dir=output_dir, events=args.events, store=store,
                        output_format=args.assessment_format or args.format or default_format, modern=True)
+
+
+def _session_command(args, path: Path) -> int:
+    from .copilot import Copilot, OpenAICopilot
+    from .sessions import SessionStore, restore, session_state
+
+    config = load_config(path, allow_missing=True)
+    if args.command == "sessions" and args.session_action == "restore":
+        restore(args.file, config.sessions_path)
+        print(config.sessions_path)
+        return 0
+    store = SessionStore(config.sessions_path)
+    if args.command == "chat":
+        state = session_state(store.get(args.session))
+        model = config.preferences.ai_model or "gpt-4o-mini"
+        chat = Copilot(OpenAICopilot(approved=True, model=model) if args.online_ai else None)
+
+        def ask(topic):
+            previous = tuple(Question(row["topic"]) for row in store.conversation(args.session))
+            answer = chat.ask(state, topic, previous)
+            store.remember(args.session, answer)
+            print(json.dumps(asdict(answer)) if args.format == "json" else answer.explanation)
+
+        if args.topic:
+            ask(args.topic)
+        else:
+            print("Topics: " + ", ".join(item.value for item in Question) + ". Enter to exit.")
+            while True:
+                try:
+                    value = input("Topic> ").strip()
+                except EOFError:
+                    break
+                if not value:
+                    break
+                try:
+                    ask(Question(value))
+                except ValueError:
+                    print("Choose a listed topic.")
+        return 0
+    action = args.session_action
+    if action == "resume":
+        saved = store.get(args.session)
+        request = config.request(saved["alias"], Mode.QUICK)
+        return run_request(request, output_dir=config.reports_dir, events=False,
+                           output_format=args.format or "plain", modern=True, store=store, parent=args.session)
+    if action == "backup":
+        store.backup(args.file)
+        print(args.file)
+        return 0
+    if action == "list":
+        result = store.list(args.asset, args.status)
+    elif action == "show":
+        result = store.get(args.session)
+    elif action == "compare":
+        result = store.compare(args.first, args.second)
+    else:
+        result = {"pruned": store.prune(args.days)}
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 def _normalize(argv: list[str]) -> list[str]:
@@ -152,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(_normalize(values))
     path = args.config or default_config_path()
     try:
+        if args.command in {"sessions", "chat"}:
+            return _session_command(args, path)
         if args.command in {"research", "research-import"}:
             from .research_connectors import ResearchEngine, ResearchSource
 
@@ -208,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         print("OT Safe Assessment Agent")
         parser.print_help()
         return 0
-    except (ConfigError, OSError, ValueError, RecursionError) as error:
+    except (ConfigError, OSError, ValueError, RecursionError, sqlite3.Error) as error:
         reason = str(error) if isinstance(error, ConfigError) else "Could not read the requested local file."
         if args.format == "json" or getattr(args, "assessment_format", None) == "json":
             print(json.dumps({"status": "blocked", "reason": reason}))
