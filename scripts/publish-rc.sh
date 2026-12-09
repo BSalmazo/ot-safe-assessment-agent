@@ -12,10 +12,12 @@ remote=$(gh api "repos/$GH_REPO/git/ref/tags/$version" --jq .object.sha)
 if ! gh release view "$version" --json isDraft >/dev/null 2>&1; then
     gh release create "$version" --verify-tag --draft --prerelease --title "OT Safe Assessment Agent $version" --notes-file "$dist/RELEASE_NOTES.md"
 fi
-id=$(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.tag_name==\"$version\") | .id")
-[[ "$id" =~ ^[0-9]+$ ]]
+api_url=$(gh release view "$version" --json apiUrl --jq .apiUrl)
+prefix="https://api.github.com/repos/$GH_REPO/releases/"
+id=${api_url#"$prefix"}
+[[ "$api_url" == "$prefix"* && "$id" =~ ^[0-9]+$ ]] || { echo "The release lookup did not return a valid ID." >&2; exit 1; }
 metadata=$(gh api "repos/$GH_REPO/releases/$id")
-[[ $(jq -r .prerelease <<< "$metadata") == true ]]
+[[ $(jq -r .tag_name <<< "$metadata") == "$version" && $(jq -r .prerelease <<< "$metadata") == true ]]
 draft=$(jq -r .draft <<< "$metadata")
 for filename in otsafe-2.0.0-rc.2-linux-offline.tar.gz ot_safe_assessment_agent-2.0.0rc2-py3-none-any.whl ot_safe_assessment_agent-2.0.0rc2.tar.gz INSTALL.md RELEASE_NOTES.md VALIDATION.md SHA256SUMS; do
     local_hash=$(sha256sum "$dist/$filename" | cut -d' ' -f1)
@@ -27,5 +29,5 @@ for filename in otsafe-2.0.0-rc.2-linux-offline.tar.gz ot_safe_assessment_agent-
     [[ "$recorded" == "sha256:$local_hash" ]] || { echo "Remote integrity mismatch: $filename" >&2; exit 1; }
 done
 if [[ "$draft" == true ]]; then
-    gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq .html_url
+    gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F prerelease=true -f target_commitish="$rev" -f make_latest=false --jq .html_url
 fi
