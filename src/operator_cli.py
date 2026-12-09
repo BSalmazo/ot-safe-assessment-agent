@@ -55,8 +55,10 @@ def _parser() -> argparse.ArgumentParser:
     chat.add_argument("--online-ai", action="store_true", help="Allow sanitized OpenAI egress for this conversation")
     commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
     commands.add_parser("tui", help="Open the optional Textual interface")
-    commands.add_parser("web", help="Explain Web UI availability")
+    web = commands.add_parser("web", help="Run the local Web workbench")
+    web.add_argument("--port", type=int, default=8765)
     reports = commands.add_parser("reports", help="List or read local reports")
+    reports.add_argument("--export", choices=("json", "html", "csv"), help="Export the selected report to stdout")
     reports.add_argument("--show", metavar="FILENAME", help="Display a report from this directory")
     reports.add_argument("--explain", choices=list(Question), type=Question, help="Explain a typed evidence topic in the selected report")
     config = commands.add_parser("config", help="Set up or inspect local target authorization")
@@ -260,23 +262,30 @@ def main(argv: list[str] | None = None) -> int:
 
             return run_ui(path)
         if args.command == "web":
-            message = "Web UI is unavailable. Use otsafe or otsafe tui."
-            if args.format == "json":
-                print(json.dumps({"status": "unavailable", "reason": "web_ui_planned", "message": message}))
-            else:
-                print(message, file=sys.stderr)
-            return 3
+            from .web import serve
+
+            if not 0 <= args.port <= 65535:
+                raise ConfigError("Port must be between 0 and 65535.")
+            serve(path, args.port)
+            return 0
         if args.command == "reports":
             directory = load_config(path, allow_missing=True).reports_dir
             reports = report_paths(directory)
-            if args.explain and not args.show:
-                raise ConfigError("--explain requires --show FILENAME.")
+            if (args.explain or args.export) and not args.show:
+                raise ConfigError("--explain or --export requires --show FILENAME.")
             if args.show:
                 report = next((item for item in reports if item.name == args.show), None)
                 if report is None:
                     raise ConfigError("Report not found in the configured report directory.")
                 data = read_report(report)
-                if args.explain:
+                if args.export and args.explain:
+                    raise ConfigError("Choose either --explain or --export.")
+                if args.export:
+                    from .report_exports import export_report
+
+                    _, output = export_report(data, args.export)
+                    sys.stdout.write(output.decode() + ("\n" if not output.endswith(b"\n") else ""))
+                elif args.explain:
                     state = data.get("assessment_state")
                     if state is None:
                         raise ConfigError("This report predates adaptive assessment state.")

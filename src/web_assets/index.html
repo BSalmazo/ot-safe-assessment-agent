@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OT Safe · Workbench</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<aside aria-label="Navegação do Workbench">
+  <header class="brand"><span class="mark" aria-hidden="true">OT</span><div><strong>OT Safe</strong><small>Assessment Workbench</small></div></header>
+  <nav aria-label="Seções">
+    <button data-section="dashboard" aria-current="page">Visão geral</button>
+    <button data-section="new">Nova avaliação</button>
+    <button data-section="inventory">Ativos</button>
+    <button data-section="history">Histórico</button>
+    <button data-section="research">Pesquisa de advisories</button>
+    <button data-section="reports">Relatórios</button>
+    <button data-section="diagnostics">Configuração e diagnóstico</button>
+  </nav>
+  <div class="local"><i></i> Modo local</div>
+</aside>
+<main id="main">
+  <div class="top"><span>Workspace local</span><button id="theme" type="button" aria-pressed="false">Alternar tema</button></div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <section id="dashboard" class="view">
+    <div class="heading"><div><h1>Visão geral</h1><p>Ativos, evidências e avaliações do laboratório.</p></div><button class="primary" data-section="new">Nova avaliação</button></div>
+    <div class="stats">
+      <article><span>Ativos cadastrados</span><strong id="stat-assets">—</strong><small>Escopo autorizado na configuração</small></article>
+      <article><span>Sessões recentes</span><strong id="stat-sessions">—</strong><small>Histórico local</small></article>
+      <article><span>Avaliações em andamento</span><strong id="stat-running">—</strong><small>Observações e progresso</small></article>
+    </div>
+    <article class="panel"><div class="panel-heading"><h2>Atividade recente</h2><button data-section="history">Ver histórico</button></div><div id="recent"></div></article>
+  </section>
+  <section id="new" class="view" hidden><div class="heading"><div><h1>Nova avaliação</h1><p>Selecione um ativo do escopo atual.</p></div></div>
+    <form id="assessment" class="panel form"><label>Ativo <select id="target" required></select></label>
+    <label>Modo <select id="mode"><option value="quick">Quick · observações</option><option value="full">Full · correlação offline e recomendações</option></select></label>
+    <button class="primary">Iniciar avaliação</button></form>
+  </section>
+  <section id="inventory" class="view" hidden><div class="heading"><h1>Ativos</h1></div><article class="panel" id="asset-list"></article></section>
+  <section id="history" class="view" hidden><div class="heading"><h1>Histórico</h1></div>
+    <article class="panel"><label for="filter">Filtrar por ativo</label><input id="filter" type="search"><div id="history-list"></div></article>
+  </section>
+  <section id="research" class="view" hidden><div class="heading"><div><h1>Pesquisa de advisories</h1><p>Consulte referências públicas já importadas ou armazenadas no cache local.</p></div></div>
+    <form id="advisory-search" class="panel form"><label>CVE <input id="research-id" placeholder="CVE-2024-12345" required></label>
+    <label>Fonte <select id="research-source"><option>nvd</option><option>cve</option><option>kev</option><option>epss</option><option>productcert</option><option>cisa_ics</option><option>vendor</option></select></label>
+    <button>Consultar cache</button><pre id="research-result" aria-live="polite"></pre></form>
+  </section>
+  <section id="reports" class="view" hidden><div class="heading"><h1>Relatórios</h1></div><article class="panel" id="report-list"></article></section>
+  <section id="diagnostics" class="view" hidden><div class="heading"><h1>Configuração e diagnóstico</h1></div>
+    <article class="panel"><h2>Preferências</h2><p>Use <code>otsafe config</code> para alterar escopos e preferências locais.</p><pre id="preferences"></pre></article>
+    <article class="panel"><h2>Dependências e capacidades</h2><pre id="doctor"></pre></article>
+  </section>
+  <section id="session" class="view" hidden>
+    <div class="heading"><div><h1 id="session-title">Avaliação</h1><p id="session-ref"></p></div><span class="pill" id="session-status"></span></div>
+    <div class="session-controls"><button id="stop" type="button">Parar após a operação atual</button><button id="resume" type="button">Nova execução vinculada</button></div>
+    <div class="details">
+      <article class="panel"><h2>Observações de rede</h2><div id="observations" class="evidence-list"></div></article>
+      <article class="panel"><h2>Inteligência industrial</h2><div id="industrial" class="evidence-list"></div></article>
+      <article class="panel"><h2>Achados e advisories</h2><div id="findings" class="evidence-list"></div></article>
+      <article class="panel"><h2>Evidências e decisões</h2><div id="evidence" class="evidence-list"></div></article>
+    </div>
+    <article class="panel"><h2>Copiloto</h2><form id="chat" class="inline"><label for="topic">Tópico</label><select id="topic"><option value="identity">Identidade</option><option value="protocol">Protocolo</option><option value="advisories">Advisories</option><option value="next_steps">Próximos passos</option></select><button>Perguntar</button></form><pre id="answer" aria-live="polite"></pre></article>
+  </section>
+</main>
+</body></html>

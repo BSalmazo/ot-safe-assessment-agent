@@ -14,6 +14,7 @@ from textual.widgets import (
 
 from .adaptive_state import Question
 from .brain import explain_assessment
+from .copilot import Copilot
 from .diagnostics import dependency_status
 from .operator_config import ConfigError, RegisteredTarget, load_config, validate_target
 from .sessions import SessionStore, execute_session
@@ -112,6 +113,11 @@ class OperatorApp(App):
                     yield Checkbox("Allow this exact public IP", id="asset-public")
                     yield Button("Save target", id="save", variant="primary")
                     yield Static("", id="config-state", markup=False)
+            with TabPane("Copilot", id="copilot"):
+                yield Static("Evidence-grounded copilot", classes="section")
+                yield Select([(item.value, item.value) for item in Question], value=Question.IDENTITY.value, id="chat-topic")
+                yield Button("Explain current session", id="ask")
+                yield Static("Run an assessment to enable local explanations.", id="chat-answer", markup=False)
             with TabPane("Doctor", id="doctor"):
                 with VerticalScroll():
                     yield Static("Dependency diagnostics", classes="section")
@@ -184,6 +190,24 @@ class OperatorApp(App):
             self.refresh_reports()
         elif choice == "save":
             self.save_target()
+        elif choice == "ask":
+            self.ask_copilot()
+
+    def ask_copilot(self) -> None:
+        widget = self.query_one("#chat-answer", Static)
+        if self.last_result is None or self.last_result.assessment_state is None:
+            widget.update("Run an assessment first.")
+            return
+        try:
+            identifier = self.last_result.run.run_id
+            store = SessionStore(load_config(self.config_path).sessions_path)
+            previous = tuple(Question(row["topic"]) for row in store.conversation(identifier))
+            answer = Copilot().ask(self.last_result.assessment_state,
+                                   Question(self.query_one("#chat-topic", Select).value), previous)
+            store.remember(identifier, answer)
+            widget.update(answer.explanation)
+        except (ValueError, OSError):
+            widget.update("The local session is unavailable.")
 
     def save_target(self) -> None:
         message = self.query_one("#config-state", Static)

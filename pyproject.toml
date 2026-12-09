@@ -24,3 +24,6 @@ otsafe = "src.operator_cli:main"
 
 [tool.setuptools]
 packages = ["src"]
+
+[tool.setuptools.package-data]
+src = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js"]

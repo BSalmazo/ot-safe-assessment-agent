@@ -140,9 +140,11 @@ def test_registered_live_shortcut_is_limited_and_revocable(tmp_path, capsys):
     assert main(["--config", str(path), "loopback"]) == 3
 
 
-def test_web_unavailable_and_state_explanation(tmp_path, capsys):
-    assert main(["--format", "json", "web"]) == 3
-    assert json.loads(capsys.readouterr().out)["reason"] == "web_ui_planned"
+def test_web_launcher_and_state_explanation(tmp_path, capsys, monkeypatch):
+    opened = []
+    monkeypatch.setattr("src.web.serve", lambda path, port: opened.append((path, port)))
+    assert main(["--config", str(tmp_path / "config.json"), "web", "--port", "9876"]) == 0
+    assert opened == [(tmp_path / "config.json", 9876)]
     path = tmp_path / "config.json"
     register(path)
     capsys.readouterr()

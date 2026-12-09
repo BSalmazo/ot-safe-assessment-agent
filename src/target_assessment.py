@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from ipaddress import ip_address
 from pathlib import Path
+from datetime import UTC, datetime
 import re
 from time import monotonic
 
@@ -44,6 +45,7 @@ def assess_target(
     if run_id is not None and not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise ValueError("Invalid run ID.")
     run = AssessmentRun() if run_id is None else AssessmentRun(run_id=run_id)
+    started_at = datetime.now(UTC).isoformat()
     authorized = False
     rows = []
     device = None
@@ -266,6 +268,10 @@ def assess_target(
             "status": status,
             "stop_reason": reason,
             "target_ref": "asset-1",
+            "started_at": started_at,
+            "updated_at": datetime.now(UTC).isoformat(),
+            "scope": {"requested_ports": list(request.ports), "profile": request.profile,
+                      "observation_budget_ms": min(scope.timeout_ms, 30_000)},
             "profile": request.profile,
             "mode": request.mode,
             "origin": origin,

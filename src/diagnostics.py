@@ -45,7 +45,7 @@ def dependency_status() -> dict:
         "required": required,
         "optional": optional,
         "features": {
-            "web_ui": {"status": "unavailable", "reason": "web_ui_planned"},
+            "web_ui": {"status": core, "binding": "127.0.0.1"},
             "target_fixture_assessment": {"status": core},
             "target_tcp_connect": {"status": core, "requires_explicit_approval": True},
             "offline_inventory": {"status": core},
