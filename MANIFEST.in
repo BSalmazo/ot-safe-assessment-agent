@@ -1,4 +1,4 @@
-include AGENTS.md CHANGELOG.md DEVELOPMENT_STATUS.md README.md
+include AGENTS.md AUTONOMOUS_SPRINT.md CHANGELOG.md DEVELOPMENT_STATUS.md README.md
 include INSTALL.md RELEASE_READINESS.md RELEASE_NOTES.md
 include install.sh uninstall.sh rollback.sh release-constraints.txt requirements-core.txt requirements-dev.txt
 recursive-include docs *.md

@@ -19,7 +19,7 @@ def release_row(tag, *, draft=False, prerelease=True, origin=None):
     release = updates.Release(tag, "")
     return {
         "tag_name": tag, "draft": draft, "prerelease": prerelease, "body": "Public release notes",
-        "assets": [{"name": name, "size": 42, "browser_download_url": f"{origin or release.download}/{name}"}
+        "assets": [{"name": name, "size": 42, "digest": "sha256:" + "0" * 64, "browser_download_url": f"{origin or release.download}/{name}"}
                    for name in (release.bundle, "SHA256SUMS")],
     }
 
@@ -180,3 +180,12 @@ def test_platform_and_python_checks(monkeypatch):
     monkeypatch.setattr(updates.sys, "version_info", (3, 10))
     with pytest.raises(updates.UpdateError, match="CPython"):
         updates.compatibility()
+
+
+def test_update_rejects_replaced_manifest_even_if_archive_checksum_is_unchanged(monkeypatch):
+    manifest = f"{'a' * 64}  {BUNDLE}\n".encode()
+    release = updates.Release(TAG, "Test", 10, "sha256:" + "a" * 64,
+                              "sha256:" + hashlib.sha256(manifest).hexdigest())
+    monkeypatch.setattr(updates, "_get", lambda *args: manifest + b"\n")
+    with pytest.raises(updates.UpdateError, match="manifest disagrees"):
+        updates._digest(release)

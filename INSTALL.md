@@ -1,4 +1,4 @@
-# Install OT Safe Assessment Agent v2.0.0-rc.5
+# Install OT Safe Assessment Agent v2.0.0-rc.6
 
 The managed installer requires Linux x86_64 or AArch64, glibc compatible with manylinux2014, and CPython 3.11, 3.12 or 3.13 with the `venv` module. On Debian 13, use `OTSAFE_PYTHON=/usr/bin/python3` to select the system interpreter. If `python3 -m venv` reports that `ensurepip` is missing, ask your administrator to install `python3-venv` through APT. The installer creates a user-level venv and leaves the system Python unchanged.
 
@@ -7,7 +7,7 @@ The managed installer requires Linux x86_64 or AArch64, glibc compatible with ma
 Download the offline archive and `SHA256SUMS` from the official GitHub release. On the offline machine, place both files in the same directory and verify the exact archive before extracting it.
 
 ```bash
-bundle=otsafe-2.0.0-rc.5-linux-offline.tar.gz
+bundle=otsafe-2.0.0-rc.6-linux-offline.tar.gz
 awk -v file="$bundle" '$2 == file { print }' SHA256SUMS | sha256sum --strict -c - &&
   tar -xzf "$bundle" &&
   (cd "${bundle%.tar.gz}" && OTSAFE_PYTHON=/usr/bin/python3 ./install.sh --offline)
@@ -19,7 +19,7 @@ The archive contains the wheelhouse for the six architecture and Python combinat
 
 ## Online installation
 
-Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc5-py3-none-any.whl[tui]'`.
+Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc6-py3-none-any.whl[tui]'`.
 
 ## First assessment
 
@@ -44,8 +44,8 @@ Use `otsafe doctor` to inspect installed features and architecture. The wheelhou
 
 ## Integrated updates and rollback
 
-After installing RC.5 once using the verified bundle, run `otsafe update --check` to review the available release or `otsafe update` to review and approve installation. Use `--channel stable` or `--channel prerelease` to select a channel explicitly. The default follows the installed release. The prerelease channel also includes newer stable releases. Use `--yes` for explicitly approved noninteractive installation.
+On a managed RC.5 or later installation, run `otsafe update --check` to review the available release or `otsafe update` to review and approve installation. Use `--channel stable` or `--channel prerelease` to select a channel explicitly. The default follows the installed release. The prerelease channel also includes newer stable releases. Use `--yes` for explicitly approved noninteractive installation.
 
-The terminal **Updates** page provides channel selection, release notes, download progress, approval, rollback and restart. It contacts only the official public repository and GitHub release-asset hosts. The updater verifies SHA-256 and rejects unsafe archive members, stages privately, runs installer checks and restores the previous executable on installation failure. You can run `otsafe rollback` from RC.5 to restore the previous executable. If the restored release predates integrated rollback, retain its matching managed installer or reinstall RC.5 with the verified offline bundle.
+The terminal **Updates** page provides channel selection, release notes, download progress, approval, rollback and restart. It contacts only the official public repository and GitHub release-asset hosts. The updater verifies SHA-256 and rejects unsafe archive members, stages privately, runs installer checks and restores the previous executable on installation failure. You can run `otsafe rollback` to restore the previous executable. If the restored release predates integrated rollback, retain its matching managed installer or reinstall a compatible release with the verified offline bundle.
 
 Updates require the managed installer layout, Linux glibc 2.17 or newer, and CPython 3.11, 3.12 or 3.13 with venv support. Configuration, SQLite sessions and reports remain outside staged installations. A pip-only installation still follows its normal packaging workflow.

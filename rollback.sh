@@ -6,11 +6,20 @@ bin=${OTSAFE_BIN_DIR:-"$HOME/.local/bin"}
 "${OTSAFE_PYTHON:-python3}" - "$bin/otsafe" "$data/versions" <<'PY'
 from pathlib import Path
 from uuid import uuid4
+import fcntl
+import os
 import subprocess
 import sys
 
 entry, versions = map(Path, sys.argv[1:])
 versions = versions.resolve()
+if not versions.is_dir():
+    raise SystemExit("No active managed installation.")
+lock = os.open(versions.parent / ".update.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit("Another update or rollback is already running.") from None
 
 def managed(executable):
     return (executable.is_file() and executable.name == "otsafe" and executable.parent.name == "bin"

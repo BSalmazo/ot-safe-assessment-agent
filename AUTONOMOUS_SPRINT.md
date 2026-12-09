@@ -30,3 +30,22 @@ No physical equipment or internet-facing industrial target will be contacted. Ap
 - Implemented Basic Device Identification for a built-in synthetic loopback responder. The validated client checks transaction, unit and expected synthetic vendor/product/revision. Firmware stays unknown for this adapter.
 - Classic PCAP now recognizes a complete request/reply pair through scoped endpoints, transaction and unit within a bounded correlation window. The report retains structural observations, including multiple structures seen on one flow, and does not retain Modbus object strings. Truncated, unmatched and stale frames were tested. Existing COTP and OPC UA fixture tests remain intact.
 - Focused validation recorded 33 passed with Mosquitto skipped in the regular local environment. The native optional lab jobs exercise Mosquitto separately.
+
+## Cycle 3 — Evidence-linked research and copilot
+
+- The deterministic copilot cites numbered industrial observations in reports. Imported values and provenance remain outside the optional provider projection. Duplicate records collapse without erasing independently sourced conflicts.
+- Distinct CSAF imports for one public CVE now coexist in the cache. An identical document re-import deduplicates by ID and official URL. The terminal research screen displays provenance, published and modified dates, remediation, and reference/applicability context. Control characters and bidi overrides are removed from normalized research display text and rejected in normalized industrial imports.
+- The configured runtime pins were checked against the public OSV service. It returned no matches for the ten pinned PyPI runtime packages at the time of this sprint. This check covers known package advisories in that dataset.
+
+## Cycle 4 — Upgrade integrity and release checks
+
+- The public discovery path now requires GitHub SHA-256 metadata for the archive and for its manifest. The updater rejects a modified manifest even if the embedded bundle checksum is unchanged. Existing trusted-origin and archive member checks remain in force.
+- RC.6 supports upgrading through the existing RC.5 manager. CI rehearses activation against a verified RC.5 bundle using controlled bytes. After publication the real RC.5 command upgrades through the public feed, with configuration, SQLite history and report preservation checked before and after rollback.
+- Repeat the local history and CLI benchmark with `PYTHONPATH=. python scripts/benchmark-workbench.py`. Use the same interpreter, synthetic history and executor for a fair comparison.
+
+## Remaining priorities
+
+1. Validate additional maintained external simulators under isolated, authorized lab conditions. The new Modbus responder is a minimal fixture, with no external Modbus or physical-device claim.
+2. Expand bounded passive parsing for explicitly supported stream and link formats. Current Modbus evidence assumes complete frames in individual segments. More protocol names alone would add no coverage.
+3. Evaluate publisher attestations, formal verification of offline provenance, and a lock protocol compatible with old and new standalone installers. Concurrent integrated updates already share an exclusive lock.
+4. Add performance samples on low-memory ARM hardware and optional, versioned diagnostics for file formats with durable public specifications. PDF currently uses browser printing from HTML.

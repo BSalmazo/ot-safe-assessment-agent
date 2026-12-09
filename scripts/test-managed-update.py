@@ -36,14 +36,12 @@ def check(baseline: Path, bundle: Path, *, public=False):
             before = json.loads(subprocess.check_output([entry, "sessions", "list"]))
 
             if public:
-                release = updates.check_release("2.0.0rc4", "prerelease")
-                assert release is not None and release.tag == "v2.0.0-rc.5"
-                updates.install_release(release, installation)
+                subprocess.run([entry, "update", "--channel", "prerelease", "--yes"], check=True)
             else:
                 checksum = sha256(bundle.read_bytes()).hexdigest()
-                release = updates.Release("v2.0.0-rc.5", "Controlled release feed", bundle.stat().st_size,
-                                          f"sha256:{checksum}")
                 manifest = f"{checksum}  {bundle.name}\n".encode()
+                release = updates.Release("v2.0.0-rc.6", "Controlled release feed", bundle.stat().st_size,
+                                          f"sha256:{checksum}", f"sha256:{sha256(manifest).hexdigest()}")
                 with patch.object(updates, "_get", return_value=manifest), patch.object(
                     updates, "_open", side_effect=lambda url: bundle.open("rb")
                 ):

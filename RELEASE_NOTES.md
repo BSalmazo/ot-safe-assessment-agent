@@ -1,11 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.5
+# OT Safe Assessment Agent v2.0.0-rc.6
 
-The terminal workbench now includes a vendor-neutral protocol registry, target-bound industrial evidence, and separate identity, encryption, certificate, advisory and conflict views. Imported security modes remain distinct from observed transport protection. Existing Siemens and OPC UA offline import paths remain available.
+Run an isolated Test Lab validation, choose **Review as assessment**, and save a normal offline session and human-readable report. The integrated path keeps review explicit, omits manual JSON handling, and never replays the simulator operation. The history page can filter by asset name. Modal Tab and Shift+Tab navigation now works, including in the lab review.
 
-Industrial Test Lab runs synthetic HTTP and verified HTTPS locally. The optional Mosquitto adapter validates one clean MQTT session. Lab endpoints bind to loopback and shut down after validation. The remote lab workflow compares files exported by an operator-owned private lab against independently recorded ground truth.
+The built-in Modbus TCP lab verifies Basic Device Identification against synthetic ground truth. Classic PCAP analysis recognizes a scoped, complete matching exchange without exporting device strings. The observed exchange does not establish physical-device identity. Existing Siemens, OPC UA and target scope boundaries are unchanged.
 
-Managed installations can use the Updates menu or `otsafe update` to select a stable or prerelease channel, review notes, approve installation, and track progress. The updater checks its public GitHub origin, SHA-256, archive contents and installation before the new version is accepted. `otsafe rollback` restores the previous installed executable. Operator configuration, sessions and reports remain in place.
+Industrial copilot citations now resolve to numbered report evidence. The research cache retains distinct official CSAF documents for the same CVE and presents source references, dates, status and remediation in the terminal. The updater verifies the checksum manifest itself against GitHub release metadata before accepting the archive digest.
 
-Active industrial discovery and physical PLC interoperability remain unavailable. Registered protocol names document transport and validation limits. The ordinary install includes no third-party simulator tools.
-
-[Installation and update guide](INSTALL.md) · [Industrial lab guide](docs/industrial-lab.md) · [Capability matrix](docs/capability-matrix.md)
+[Installation and updates](INSTALL.md) · [Industrial lab guide](docs/industrial-lab.md) · [Capability matrix](docs/capability-matrix.md) · [Engineering sprint](AUTONOMOUS_SPRINT.md)

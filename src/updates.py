@@ -48,6 +48,7 @@ class Release:
     notes: str
     size: int = 0
     digest: str | None = None
+    manifest_digest: str | None = None
 
     @property
     def bundle(self):
@@ -154,12 +155,16 @@ def check_release(installed: str, channel: str | None = None) -> Release | None:
             metadata = selected.get(release.bundle)
             if metadata is None or "SHA256SUMS" not in selected:
                 continue
-            size, digest = metadata["size"], metadata.get("digest")
+            size, digest = metadata["size"], metadata["digest"]
+            manifest = selected["SHA256SUMS"]
             if type(size) is not int or not 1 <= size <= MAX_BUNDLE:
                 raise UpdateError("Invalid bundle size in release metadata.")
-            if digest is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-                raise UpdateError("Invalid bundle digest in release metadata.")
-            candidates.append((_version_key(match), Release(tag, release.notes, size, digest)))
+            if type(manifest["size"]) is not int or not 1 <= manifest["size"] <= 16_384:
+                raise UpdateError("Invalid manifest size in release metadata.")
+            if not all(isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                       for value in (digest, manifest["digest"])):
+                raise UpdateError("GitHub release metadata is missing an asset digest.")
+            candidates.append((_version_key(match), Release(tag, release.notes, size, digest, manifest["digest"])))
         except (ValueError, KeyError, TypeError):
             raise UpdateError("Invalid release metadata for a supported tag.") from None
     return max(candidates, key=lambda item: item[0])[1] if candidates else None
@@ -168,8 +173,11 @@ def check_release(installed: str, channel: str | None = None) -> Release | None:
 def _digest(release):
     if not _RELEASE_TAG.fullmatch(release.tag):
         raise UpdateError("Invalid release tag.")
+    raw = _get(f"{release.download}/SHA256SUMS", 16_384)
+    if release.manifest_digest and not hmac.compare_digest(release.manifest_digest, f"sha256:{sha256(raw).hexdigest()}"):
+        raise UpdateError("The SHA-256 manifest disagrees with GitHub release metadata.")
     checksums = {}
-    for line in _get(f"{release.download}/SHA256SUMS", 16_384).decode("ascii").splitlines():
+    for line in raw.decode("ascii").splitlines():
         match = _MANIFEST_LINE.fullmatch(line)
         if not match or match[2] in checksums or match[2] in {".", ".."}:
             raise UpdateError("Invalid SHA-256 manifest.")

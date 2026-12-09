@@ -1,4 +1,4 @@
-# RC.5 release readiness
+# RC.6 release readiness
 
 The release pipeline builds the wheel, source distribution and offline bundle from the tagged commit. It reviews every distributable file before publication. Six native Ubuntu jobs cover Python 3.11, 3.12 and 3.13.5 on x86_64 and AArch64. A Debian 13 container on a native ARM64 runner exercises Debian's Python and user-level installation. Consult the release's `VALIDATION.md` and commit checks for observed results.
 
