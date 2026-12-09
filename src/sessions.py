@@ -139,6 +139,11 @@ class SessionStore:
                                  ORDER BY started_at DESC LIMIT 200""", (alias[:64], status, status)).fetchall()
         return [dict(row) for row in rows]
 
+    def report_labels(self):
+        with self.connect() as db:
+            rows = db.execute("SELECT id,alias,started_at FROM sessions")
+            return {row["id"]: dict(row) for row in rows}
+
     def assets(self):
         with self.connect() as db:
             rows = db.execute("""SELECT assets.alias, assets.created_at, count(sessions.id) AS sessions

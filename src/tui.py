@@ -486,9 +486,9 @@ class OperatorApp(App):
         try:
             config = load_config(self.config_path, allow_missing=True)
             paths = report_paths(config.reports_dir)
-            sessions = {row["id"]: row for row in self._store().list()} if config.sessions_path.is_file() else {}
+            sessions = self._store().report_labels() if config.sessions_path.is_file() else {}
             options = []
-            for path in paths[:200]:
+            for path in paths:
                 prefix, _, suffix = path.stem.rpartition("_")
                 item = sessions.get(suffix)
                 stamp = (item["started_at"][:19].replace("T", " ") if item else
