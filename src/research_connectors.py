@@ -31,7 +31,7 @@ class ResearchSource(StrEnum):
 LIVE = {
     ResearchSource.NVD: "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={}",
     ResearchSource.CVE: "https://cveawg.mitre.org/api/cve/{}",
-    ResearchSource.KEV: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+    ResearchSource.KEV: "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json",
     ResearchSource.EPSS: "https://api.first.org/data/v1/epss?cve={}",
 }
 IMPORT_HOSTS = {

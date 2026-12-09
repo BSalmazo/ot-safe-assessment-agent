@@ -46,3 +46,17 @@ def test_nvd_preserves_cvss_and_ranges():
     }}]}, "https://services.nvd.nist.gov/", "CVE-2024-12345")
     assert row.cvss[0]["baseScore"] == 7.3
     assert row.applicability == ("cpe:test versionEndExcluding=2",)
+
+
+def test_kev_uses_cisa_maintained_mirror_without_target_data(tmp_path):
+    def fetch(url):
+        assert url == "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
+        return json.dumps({"vulnerabilities": [
+            {"cveID": "CVE-2024-12345", "requiredAction": "Review official guidance"},
+            {"cveID": "CVE-2024-54321", "requiredAction": "Unrelated"},
+        ]}).encode()
+
+    result = ResearchEngine(tmp_path, fetch=fetch).lookup(ResearchSource.KEV, "CVE-2024-12345", online=True)
+    assert result["availability"] == "online"
+    record, = result["records"]
+    assert record["identifier"] == "CVE-2024-12345" and record["status"] == "reference_only"

@@ -11,7 +11,7 @@ O RC é voltado a uma estação local de operador. Entrega avaliação IP-first,
 ## Limites aceitos no RC
 
 - Identificação Siemens remota, PLC físico, PLCSIM e compatibilidade de operação no laboratório não foram validados. Dados industriais usados nos testes são offline, importados ou simulados. A autorização não permite exploração automática nem escrita industrial.
-- Os conectores de pesquisa foram exercitados com dublês. ProductCERT e CISA ICS usam importação CSAF. PDFs/HTML de fornecedor precisam de curadoria. Um candidato de advisory não é um achado confirmado.
+- Os conectores de pesquisa foram exercitados com dublês e uma verificação pública do CVE-2021-44228, sem dados de avaliação. ProductCERT e CISA ICS usam importação CSAF. PDFs/HTML de fornecedor precisam de curadoria. Um candidato de advisory não é um achado confirmado.
 - A IA opcional foi testada com provider falso. A Web/TUI usa o copiloto determinístico. A Web é local, sem gestão multiusuário; cadastro e importações usam CLI/TUI.
 - A retomada cria uma nova execução vinculada após revalidação. Não continua conexões interrompidas. PDF é produzido pela impressão do HTML no navegador.
 - Native ARM64 do core e do instalador é avaliado na matriz. Capturas do navegador e interoperabilidade industrial em AArch64 ficam pendentes.
