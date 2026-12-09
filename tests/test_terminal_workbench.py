@@ -222,3 +222,17 @@ def test_normalized_siemens_identity_renders_without_legacy_device():
     assert rows["Device family"][0] == "siemens s7 1500"
     assert rows["Hardware model"] == ("Controller_15", "normalized diagnostic export (imported)")
     assert rows["Firmware version"][0] == "Conflicting sources"
+
+
+def test_public_scope_renders_full_controls_on_ordinary_terminal(tmp_path):
+    async def scenario():
+        app = OperatorApp(tmp_path / "config.json")
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("ctrl+n", *"8.8.8.8", "enter")
+            screen = capture(app, tmp_path, "public-scope-preview", (80, 24))
+            assert "Authorize public IP" in screen and "Decline" in screen and "public opt-in" in screen
+            await pilot.press("enter")
+            assert not app.running
+            assert not load_config(app.config_path, allow_missing=True).sessions_path.exists()
+
+    asyncio.run(scenario())

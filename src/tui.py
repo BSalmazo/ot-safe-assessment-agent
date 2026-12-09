@@ -887,7 +887,7 @@ class OperatorApp(App):
             self.reviewed = None
             self.workbench.query_one("#new-state", Static).update("Scope changed. Review it again before starting.")
         public = self.reviewed and self.reviewed[1].public
-        start.label = ("Authorize public scope" if public else "Authorize and start") if self.reviewed else "Start assessment"
+        start.label = ("Authorize public IP" if public else "Authorize and start") if self.reviewed else "Start assessment"
         has_ip = self.workbench.query_one("#target-ip", Input).value.strip()
         saved = self.workbench.query_one("#target", Select).value is not Select.BLANK
         start.disabled = self.running or not (self.reviewed or (saved and not has_ip))

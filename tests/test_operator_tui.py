@@ -243,7 +243,7 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             assert app.query_one("#start", Button).disabled
             await pilot.click("#review-scope")
             assert "no application payload" in str(app.query_one("#new-state", Static).render())
-            assert ("Authorize public scope" if public else "Authorize and start") in str(app.query_one("#start", Button).label)
+            assert ("Authorize public IP" if public else "Authorize and start") in str(app.query_one("#start", Button).label)
             screenshot("terminal-scope-review")
             await pilot.click("#decline-scope")
             assert not captured
