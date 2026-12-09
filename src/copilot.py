@@ -8,6 +8,7 @@ from urllib.request import Request, build_opener
 
 from .adaptive_state import IDENTITY_FIELDS, UNKNOWN_FIELDS, Knowledge, Question, explain
 from .research_connectors import _NoRedirect
+from .evidence_index import industrial_observations
 
 FIELDS = frozenset((*IDENTITY_FIELDS, *UNKNOWN_FIELDS, "tcp_observation", "protocol_hint", "advisory_candidate"))
 TOPICS = {
@@ -15,6 +16,16 @@ TOPICS = {
     Question.PROTOCOL: frozenset({"tcp_observation", "protocol_hint", "protocol_identity", "service_identity"}),
     Question.ADVISORIES: frozenset({"advisory_candidate", "firmware_version", "hardware_revision"}),
     Question.NEXT_STEPS: FIELDS,
+}
+
+
+_INDUSTRIAL_TOPICS = {
+    Question.IDENTITY: {"manufacturer", "product_family", "device_category", "hardware_model",
+                        "order_number", "hardware_revision", "device_revision", "firmware", "software_version"},
+    Question.PROTOCOL: {"protocol_family", "protocol_variant", "encryption", "tls_version", "cipher",
+                        "certificate_sha256", "security_configuration", "communication_interfaces"},
+    Question.ADVISORIES: {"manufacturer", "product_family", "firmware", "hardware_revision"},
+    Question.NEXT_STEPS: {"protocol_family", "firmware", "security_configuration", "encryption"},
 }
 
 
@@ -53,7 +64,10 @@ class Copilot:
         context = _projection(state, topic)
         context["previous_topics"] = [item.value for item in previous[-5:]]
         fallback = explain(state, topic)
-        ids = tuple(row["id"] for row in context["facts"] if row["confidence"] != "unknown")[:8]
+        relevant = _INDUSTRIAL_TOPICS[topic]
+        industrial_ids = [index for index, field, _ in industrial_observations(state) if field in relevant]
+        legacy_ids = [row["id"] for row in context["facts"] if row["confidence"] != "unknown"]
+        ids = tuple((industrial_ids + legacy_ids)[:8])
         next_steps = tuple(
             check["capability"] for check in state.get("applicable_checks", [])
             if check.get("capability") in {"firmware_advisories", "configuration_review"}

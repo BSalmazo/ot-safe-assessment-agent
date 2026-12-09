@@ -22,7 +22,7 @@ class AssessmentPlan:
 
 
 def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None = False,
-            checks: tuple[FollowUp, ...] = (), offline: bool = False) -> AssessmentPlan:
+            checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -36,7 +36,7 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
     if allow_public is None:
         # The terminal presents the appropriate approval wording in the scope review.
         allow_public = public
-    name = "target-" + uuid4().hex[:16]
+    name = name if name is not None else "target-" + uuid4().hex[:16]
     profile = RegisteredTarget(address, (port,), authorized_live=not offline, timeout_ms=3000,
                                allow_public=allow_public and not offline)
     try:

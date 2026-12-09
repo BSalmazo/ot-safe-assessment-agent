@@ -1,8 +1,11 @@
 """Public advisory research. Transport accepts public identifiers only."""
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from fcntl import LOCK_EX, flock
 from enum import StrEnum
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 from time import monotonic, time
@@ -16,6 +19,7 @@ from .persistence import atomic_write_json
 CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,10}")
 MAX_BYTES = 6 * 1024 * 1024
 CACHE_TTL = 24 * 3600
+_UNSAFE_DISPLAY = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 
 class ResearchSource(StrEnum):
@@ -37,7 +41,10 @@ LIVE = {
 IMPORT_HOSTS = {
     ResearchSource.PRODUCTCERT: {"cert-portal.siemens.com", "www.siemens.com"},
     ResearchSource.CISA_ICS: {"www.cisa.gov", "cisa.gov"},
-    ResearchSource.VENDOR: {"support.industry.siemens.com", "docs.tia.siemens.cloud"},
+    ResearchSource.VENDOR: {
+        "support.industry.siemens.com", "docs.tia.siemens.cloud", "www.se.com",
+        "www.rockwellautomation.com", "library.e.abb.com", "www.ia.omron.com", "www.mitsubishielectric.com",
+    },
 }
 
 
@@ -58,7 +65,7 @@ class AdvisoryRecord:
 
 
 def clean_text(value, limit=1200):
-    return " ".join(str(value).split())[:limit] if isinstance(value, (str, int, float)) else ""
+    return " ".join(_UNSAFE_DISPLAY.sub(" ", str(value)).split())[:limit] if isinstance(value, (str, int, float)) else ""
 
 
 def _text_rows(rows, field):
@@ -216,11 +223,7 @@ class ResearchEngine:
                         "import_required" if source not in LIVE else "offline")
         marker = self.cache / f"{source.value}-last.json"
         # Serialize rate decisions across requests and processes on the local cache.
-        from fcntl import LOCK_EX, flock
-
-        self.cache.mkdir(parents=True, exist_ok=True)
-        with (self.cache / f"{source.value}.lock").open("a") as lock:
-            flock(lock, LOCK_EX)
+        with self._source_lock(source):
             latest = self._cached(marker)
             if latest and self.clock() - latest["cached_at"] < 6:
                 return dict(saved or {"records": []}, availability="rate_limited")
@@ -247,9 +250,29 @@ class ResearchEngine:
         raw = read_regular_file(path, MAX_BYTES)
         records, = normalize(source, json.loads(raw), reference)
         result = {"cached_at": self.clock(), "sha256": sha256(raw).hexdigest(), "records": [asdict(records)]}
-        for cve in records.cves:
-            atomic_write_json(self.cache / f"{source.value}-{cve}.json", result)
+        with self._source_lock(source):
+            for cve in records.cves:
+                key = self.cache / f"{source.value}-{cve}.json"
+                saved = self._cached(key) or {}
+                history = [item for item in (saved.get("records") or ()) if isinstance(item, dict)]
+                identity = records.identifier, records.reference
+                records_for_cve = [
+                    item for item in history if (item.get("identifier"), item.get("reference")) != identity
+                ]
+                primary, = result["records"]
+                stored = {**primary, "document_sha256": result["sha256"]}
+                atomic_write_json(key, {
+                    "cached_at": result["cached_at"], "records": [stored, *records_for_cve[:31]],
+                })
         return dict(result, availability="imported")
+
+    @contextmanager
+    def _source_lock(self, source):
+        self.cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+        fd = os.open(self.cache / f"{source.value}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "rb") as lock:
+            flock(lock, LOCK_EX)
+            yield
 
     @staticmethod
     def _cached(path: Path):

@@ -117,7 +117,15 @@ def explain(state: dict, question: Question) -> str:
         if industrial:
             protection = industrial["fields"]["encryption"]
             value = protection["value"] or protection["status"]
-            return f"Recorded encryption status: {value}. Review its provenance in the evidence section."
+            protocol = industrial["fields"].get("protocol_family", {}).get("value")
+            summary = f"Recorded protocol: {protocol.replace('_', ' ') if protocol else 'unknown'}. "
+            return summary + f"Recorded encryption status: {value}. Review the cited provenance."
+        capture = (state.get("identification") or {}).get("capture") or {}
+        events = {item for row in capture.get("flows", ()) for item in row.get("structural_observations", ())}
+        if events:
+            return ("The supplied capture contains structural observations: "
+                    + ", ".join(sorted(event.replace("_", " ") for event in events))
+                    + ". Capture evidence does not establish physical-device identity.")
         return "Protocol hints are hypotheses based on conventional TCP ports. A handshake cannot establish the protocol."
     if question is Question.ADVISORIES:
         candidates = industrial.get("advisory_candidates", ())
@@ -128,5 +136,14 @@ def explain(state: dict, question: Question) -> str:
             )
         return "Local catalog matches are applicability candidates. Confirm hardware, firmware and vendor guidance."
     if question is Question.NEXT_STEPS:
+        if industrial:
+            attention = [
+                name.replace("_", " ") for name in ("manufacturer", "product_family", "firmware", "encryption")
+                if industrial["fields"].get(name, {}).get("status") in {"unknown", "conflicting"}
+            ]
+            if attention:
+                return ("Resolve evidence gaps or conflicts for " + ", ".join(attention)
+                        + ". Use an authorized inventory export or independent source before evaluating applicability.")
+            return "Review provenance and compare the reported firmware with the vendor's official affected ranges."
         return "Review missing information, then select an offline advisory comparison or configuration review."
     raise ValueError("unsupported explanation")

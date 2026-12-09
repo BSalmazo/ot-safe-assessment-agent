@@ -60,3 +60,19 @@ def test_kev_uses_cisa_maintained_mirror_without_target_data(tmp_path):
     assert result["availability"] == "online"
     record, = result["records"]
     assert record["identifier"] == "CVE-2024-12345" and record["status"] == "reference_only"
+
+
+def test_csaf_cache_preserves_independent_documents_and_deduplicates_reimport(tmp_path):
+    cve = "CVE-2024-12345"
+    engine = ResearchEngine(tmp_path / "cache", clock=lambda: 100)
+    for name in ("first", "second", "first"):
+        document = tmp_path / (name + ".json")
+        document.write_text(json.dumps({
+            "document": {"title": "Synthetic\u001b[21m advisory", "tracking": {"id": name}},
+            "vulnerabilities": [{"cve": cve}],
+        }))
+        engine.import_csaf(ResearchSource.VENDOR, document, "https://www.se.com/advisories/" + name)
+    records = engine.lookup(ResearchSource.VENDOR, cve)["records"]
+    assert [record["identifier"] for record in records] == ["first", "second"]
+    assert all(len(record["document_sha256"]) == 64 for record in records)
+    assert all("\x1b" not in record["summary"] for record in records)

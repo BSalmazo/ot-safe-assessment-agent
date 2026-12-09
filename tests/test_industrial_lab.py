@@ -184,6 +184,10 @@ def test_keyboard_lab_navigation_and_loopback_worker(tmp_path):
             assert app.last_result is not None, str(app.query_one("#progress-state").renderable)
             assert app.last_result.industrial["fields"]["manufacturer"]["value"] == "Example Controls"
             assert app.last_result.run.report_path.is_file()
+            from src.sessions import SessionStore
+            from src.operator_config import load_config
+            cfg = load_config(app.config_path, allow_missing=True)
+            assert SessionStore(cfg.sessions_path).list()[0]["alias"] == "lab-http"
             assert app.query_one("#pages").current == "progress"
             await pilot.press("ctrl+r")
             await pilot.click("#current-report")

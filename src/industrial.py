@@ -149,7 +149,7 @@ def capability_matrix():
 
 def _text(value, maximum=256):
     if (not isinstance(value, str) or not 1 <= len(value) <= maximum
-            or not value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+            or not value.strip() or re.search(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", value)):
         raise ValueError("Invalid industrial evidence text.")
     return value
 
@@ -199,11 +199,16 @@ def import_evidence(path, target):
 def summarize(evidence):
     result = {}
     for field in Field:
-        items = [
-            {"value": row.values[field], "source": row.source, "reference": row.reference,
-             "observed_at": row.observed_at, "confidence": row.source}
-            for row in evidence if field in row.values and row.values[field] != "unknown"
-        ]
+        items = []
+        seen = set()
+        for row in evidence:
+            value = row.values.get(field)
+            key = (value, row.source, row.reference, row.observed_at)
+            if value is None or value == "unknown" or key in seen:
+                continue
+            seen.add(key)
+            items.append({"value": value, "source": row.source, "reference": row.reference,
+                          "observed_at": row.observed_at, "confidence": row.source})
         values = {item["value"] for item in items}
         state = "unknown" if not values else "conflicting" if len(values) > 1 else "recorded"
         result[field] = {"value": next(iter(values)) if len(values) == 1 else None, "status": state,

@@ -822,7 +822,23 @@ class OperatorApp(App):
         try:
             config = load_config(self.config_path, allow_missing=True)
             data = ResearchEngine(config.path.parent / "research-cache").lookup(source, identifier, online=online)
-            message = json.dumps(data, indent=2)
+            sections = [Section(f"{identifier} · {label(data.get('availability')).capitalize()}", (
+                "Public source records are references. Product and firmware applicability require verification.",
+            ))]
+            for record in data.get("records") or ():
+                summary = record.get("summary") or "No summary supplied."
+                notes = [summary, f"Source: {record.get('reference') or 'Unknown'}"]
+                dates = [f"{name.capitalize()}: {record[name]}" for name in ("published", "modified") if record.get(name)]
+                if dates:
+                    notes.append(" · ".join(dates))
+                if record.get("remediation"):
+                    notes.append("Remediation: " + record["remediation"])
+                if isinstance(record.get("epss"), (int, float)):
+                    notes.append(f"EPSS estimate: {record['epss']:.1%}")
+                if record.get("applicability"):
+                    notes.append("Published applicability: " + ", ".join(record["applicability"][:6]))
+                sections.append(Section(record.get("identifier") or identifier, tuple(notes)))
+            message = render_sections(sections)
         except LOCAL_ERRORS:
             message = "Research is unavailable. Check the CVE identifier, selected source and connectivity."
         self.call_from_thread(output.update, message)
@@ -942,7 +958,7 @@ class OperatorApp(App):
             return
         record = self.lab_record
         target = record["evidence"]["target"]
-        plan = propose(target, Mode.FULL, offline=True)
+        plan = propose(target, Mode.FULL, offline=True, name=f"lab-{record['adapter']}")
 
         def start(approved):
             if not approved or self.running or self.lab_busy or self.update_busy:

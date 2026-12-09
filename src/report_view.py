@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import json
 
 from .adaptive_state import IDENTITY_FIELDS
+from .evidence_index import industrial_observations
 
 
 @dataclass(frozen=True)
@@ -62,15 +63,13 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
                 f"Reference: {row.get('evidence_ref') or 'None recorded'}",
                 f"Observed: {row.get('observed_at') or 'Unknown'}",
             )))
-    industrial = report.get("industrial") or {}
-    for field, info in (industrial.get("fields") or {}).items():
-        for row in _members(info.get("observations")):
-            items.append(Section(f"Industrial evidence · {label(field)}", (
-                f"Value: {_text(row.get('value'))}",
-                f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
-                f"Reference: {row.get('reference') or 'None recorded'}",
-                f"Observed: {row.get('observed_at') or 'Unknown'}",
-            )))
+    for index, field, row in industrial_observations(state, report.get("industrial")):
+        items.append(Section(f"Evidence {index} · {label(field)}", (
+            f"Value: {_text(row.get('value'))}",
+            f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
+            f"Reference: {row.get('reference') or 'None recorded'}",
+            f"Observed: {row.get('observed_at') or 'Unknown'}",
+        )))
     identification = report.get("identification") or {}
     capture = identification.get("capture") or {}
     diagnostics = identification.get("diagnostic_export") or {}
