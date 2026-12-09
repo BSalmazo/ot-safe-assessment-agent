@@ -7,6 +7,8 @@ Baseline auditado: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. Branch: `feature/
 - [x] 08 · Sessões SQLite, histórico, comparação e manutenção de dados.
 - [x] 09 · Interface Web local compartilhando o motor e os relatórios.
 - [x] 10 · Revisão integrada, testes, documentação de segurança e validação de plataforma.
-- [ ] 11 · Wheel/sdist, bundle offline, instalador, upgrade, SHA256 e preparação do PR.
+- [x] 11 · Wheel/sdist, bundle offline, instalador, upgrade, SHA256 e preparação do PR.
 
 Limitações de partida: nenhuma identificação Siemens remota ou interoperabilidade com simulador/PLC validada; AArch64 nativo pendente. Publicação depende da permissão do repositório.
+
+O RC contém CLI, TUI, Web, pesquisa pública controlada, copiloto e sessões persistentes. A matriz do PR inclui Python 3.11/3.12 em Linux x86_64 e AArch64. O relatório final distribuído registra a execução dos checks para o commit de release e a instalação/upgrade do bundle.

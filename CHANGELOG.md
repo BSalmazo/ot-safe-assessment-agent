@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased · v2 foundation
+## 2.0.0-rc.1
+
+- Add bounded NVD, CVE.org, KEV and EPSS queries, offline CSAF imports and cache provenance.
+- Add a deterministic copilot with explicitly opted-in OpenAI, isolated SQLite sessions and local Web controls.
+- Add JSON/HTML/CSV exports, a user-level offline installer, atomic upgrade and release checksums.
+
+## Foundation through Phase 05B
 
 - Add bounded offline classic PCAP metadata and target-bound OPC UA DI NodeSet2 diagnostic imports, with provenance and explicit remote-identity limits.
 

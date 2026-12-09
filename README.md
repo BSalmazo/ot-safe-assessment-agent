@@ -1,5 +1,7 @@
 # OT Safe Assessment Agent
 
+**Release candidate 2.0.0-rc.1.** Consulte [instalação e upgrade](INSTALL.md) ou [notas do RC](RELEASE_NOTES.md). A interface local não exige conta, senha ou provedor de IA.
+
 Local assessment foundation for authorized OT work. The Workbench supports passive inventory reporting and a bounded single-target workflow using offline evidence or authorized TCP connections. Linux x86_64 and AArch64 are target platforms for Python 3.11 and 3.12.
 
 ## Installed operator CLI
@@ -46,6 +48,21 @@ See [IP-first product requirements](docs/product-requirements.md) for the eviden
 See the [Siemens intelligence guide](docs/siemens-intelligence.md) for target-bound offline identity, advisory applicability and simulator validation status.
 
 See the [industrial identification and laboratory guide](docs/industrial-identification.md) for offline PCAP and OPC UA DI diagnostic imports.
+
+## Histórico, pesquisa e Workbench Web
+
+```bash
+otsafe sessions list
+otsafe web
+otsafe research CVE-2024-12345 --source nvd
+```
+
+A Web escuta em loopback e usa o mesmo escopo que CLI e TUI. A URL impressa no terminal abre a sessão local. O cache de pesquisa funciona offline; `--online` autoriza uma consulta pública por CVE, sem enviar dados do alvo. O copiloto funciona sem IA e pode usar OpenAI explicitamente pela CLI.
+
+- [Workbench local](docs/web.md)
+- [Sessões, backup e retenção](docs/sessions.md)
+- [Pesquisa e cache](docs/security-research.md)
+- [Copiloto e egress opcional](docs/copilot.md)
 
 ## Migration from the audited baseline
 

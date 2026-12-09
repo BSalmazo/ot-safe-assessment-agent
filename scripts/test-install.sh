@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+bundle=$(cd -- "${1:?Usage: test-install.sh BUNDLE_DIRECTORY}" && pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export OTSAFE_DATA_DIR="$tmp/data"
+export OTSAFE_BIN_DIR="$tmp/bin"
+export XDG_CONFIG_HOME="$tmp/config"
+export OTSAFE_PYTHON=${OTSAFE_PYTHON:-python3}
+config="$XDG_CONFIG_HOME/otsafe/config.json"
+"$bundle/install.sh" --offline "${@:2}"
+command="$OTSAFE_BIN_DIR/otsafe"
+"$command" config add sample-s7-1200 192.0.2.10 \
+    --fixture "$bundle/examples/data/target_fixtures/s7-1200.json" --port 102
+"$command" --format json sample-s7-1200 > "$tmp/result.json"
+"$OTSAFE_PYTHON" - "$tmp/result.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+result = json.loads(Path(sys.argv[1]).read_text())
+assert result["status"] == "succeeded" and result["origin"] == "simulated"
+assert result["observations"][0]["port"] == 102
+PY
+test -s "$config"
+before=$(sha256sum "$config")
+count=$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)
+test "$count" = 1
+old_path=$(readlink "$command")
+"$bundle/install.sh" --offline "${@:2}"
+test "$old_path" != "$(readlink "$command")"
+test "$before" = "$(sha256sum "$config")"
+test "$count" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)"
+"$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'
+"$bundle/uninstall.sh"
+test ! -e "$command"
+test -s "$config"
+test -s "$XDG_CONFIG_HOME/otsafe/sessions.sqlite3"
+printf 'Offline installation, upgrade and removal verified.\n'
