@@ -6,3 +6,4 @@
 - Every assessment transport stays behind exact scope, operation authorization and budgets. No automatic exploitation, credential attacks, protection bypass, industrial writes, state changes or arbitrary execution.
 - Keep evidence, advisory applicability and confirmed findings distinct. Public research receives only public identifiers. Optional AI receives a minimal typed projection and has no assessment authority.
 - Maintain `DEVELOPMENT_STATUS.md`, test each phase before committing, and record remaining limitations.
+- Write all project-owned interfaces, diagnostics, reports, documentation, comments, tests, release materials, and PR descriptions in English. Preserve original external evidence and operator-provided data.

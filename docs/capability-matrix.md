@@ -51,12 +51,15 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 | Separate installers and CAI comparisons · `update`, `scripts/update_linux.sh`, CAI scripts | Operational code retained as separate utilities; current integration unverified | OS packages and external tooling | Invoke separately from assessments. Install only reviewed versions and artifacts | No installers or external services exercised |
 | S7 protocol client, PLCSIM integration and TUI/Web UI | Not implemented at baseline or Phase 02B | Future adapter, simulator and UI choices | Begin with passive inventory and provenance; keep authorization and presentation separate | Passive synthetic inventory only |
 
-## RC 2.0.0-rc.1
+## RC.3 operator capabilities
 
-| Capacidade | Estado |
+| Capability | Status and limits |
 |---|---|
-| Pesquisa pública NVD/CVE/KEV/EPSS, importação CSAF | Implementado com cache e testes por dublês. Siemens ProductCERT e CISA ICS usam importação local; PDF/HTML nativo e coleta automática específica de fabricante permanecem fora do RC. |
-| Copiloto, histórico e relatórios | Operacional offline. Provedor OpenAI opt-in e testado com dublê; sem teste com chave real. |
-| Web | Workbench local operacional; configuração de escopo e ingestão de arquivos são mantidas na CLI/TUI. |
-| Sessões e retomada | SQLite com snapshot, decisão e histórico. A retomada cria uma nova execução vinculada e não retoma transporte anterior. |
-| Siemens remoto e PLCSIM | Sem adapter ativo validado. Evidência Siemens, PCAP e diagnósticos NodeSet2 são processados offline. |
+| Unified terminal workbench | `otsafe` opens the TUI in an interactive terminal. CLI automation and optional loopback Web use the shared engine. |
+| First-run assessment | Enter one IP, review its exact port and limits, and explicitly authorize one run. Plans are ephemeral. Declining causes no target traffic or asset creation. Public scopes receive explicit approval in the same view. |
+| Network observations | One TCP connection attempt by default. Service and protocol hints remain hypotheses unless supported by evidence. No application payload is sent. |
+| Sessions, assets and reports | SQLite persists approved runs, evidence and decisions. Reopening a workspace is local. Linked CLI/Web reruns require a registered scope and revalidation. |
+| Copilot and defensive follow-ups | Offline typed explanations, evidence references and manual review decisions. The optional OpenAI integration remains CLI opt-in. |
+| Advisory research | NVD, CVE Services, KEV and EPSS with cache and explicit public lookup. ProductCERT and CISA ICS use local CSAF. Candidates are separate from confirmed findings. |
+| Siemens and other OT identity | Normalized imports, PCAP and OPC UA DI evidence are supported offline. Remote identification, physical PLC interoperability and live PLCSIM operations are unavailable. |
+| Updates | Optional anonymous GitHub check. Approval displays a SHA-256-gated upgrade command using the managed installer. Installation is run by the operator. |

@@ -58,6 +58,14 @@ class SessionStore:
                 version = 2
             if version != VERSION:
                 raise SessionError("Unsupported session database version.")
+            # Additive table: RC.2 can still read and write its session tables after rollback.
+            db.execute("CREATE TABLE IF NOT EXISTS assets(asset_key TEXT PRIMARY KEY, alias TEXT NOT NULL, created_at TEXT NOT NULL)")
+            db.execute("INSERT OR IGNORE INTO assets SELECT asset_key,alias,started_at FROM sessions")
+            db.execute("""CREATE TABLE IF NOT EXISTS follow_up_decisions(
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                code TEXT NOT NULL, approved INTEGER NOT NULL, decided_at TEXT NOT NULL,
+                PRIMARY KEY(session_id, code)
+            )""")
 
     @contextmanager
     def connect(self):
@@ -80,8 +88,9 @@ class SessionStore:
             if parent:
                 row = db.execute("SELECT asset_key,status FROM sessions WHERE id=?", (parent,)).fetchone()
                 if not row or row["asset_key"] != key or row["status"] not in FINAL:
-                    raise SessionError("A completed session for the same registered asset is required.")
+                    raise SessionError("A completed session for the same scoped asset is required.")
             stamp = now()
+            db.execute("INSERT OR IGNORE INTO assets VALUES(?,?,?)", (key, request.asset_id, stamp))
             db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,NULL,NULL)",
                        (identifier, request.asset_id, key, stamp, stamp, "pending", parent))
         return identifier
@@ -129,6 +138,28 @@ class SessionStore:
                                  WHERE instr(lower(alias),lower(?))>0 AND (? IS NULL OR status=?)
                                  ORDER BY started_at DESC LIMIT 200""", (alias[:64], status, status)).fetchall()
         return [dict(row) for row in rows]
+
+    def assets(self):
+        with self.connect() as db:
+            rows = db.execute("""SELECT assets.alias, assets.created_at, count(sessions.id) AS sessions
+                                 FROM assets JOIN sessions USING(asset_key)
+                                 GROUP BY assets.asset_key ORDER BY assets.created_at DESC LIMIT 200""")
+            return [dict(row) for row in rows]
+
+    def decide(self, identifier, code, approved):
+        record = self.get(identifier)
+        items = (record["result"] or {}).get("recommendations", [])
+        if type(approved) is not bool or not any(item["code"] == code for item in items):
+            raise SessionError("Select an available recommendation from the completed session.")
+        with self.connect() as db:
+            db.execute("""INSERT INTO follow_up_decisions VALUES(?,?,?,?)
+                          ON CONFLICT(session_id,code) DO UPDATE SET
+                          approved=excluded.approved, decided_at=excluded.decided_at""",
+                       (identifier, code, approved, now()))
+
+    def decisions(self, identifier):
+        with self.connect() as db:
+            return dict(db.execute("SELECT code,approved FROM follow_up_decisions WHERE session_id=?", (identifier,)))
 
     def compare(self, first, second):
         a, b = self.get(first), self.get(second)

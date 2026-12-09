@@ -16,7 +16,7 @@ if [[ -d "$data/versions" ]]; then
             "$versions/"*/bin/otsafe) rm -- "$entry" ;;
         esac
     fi
-    for directory in "$versions"/rc1.* "$versions"/rc2.*; do
+    for directory in "$versions"/rc1.* "$versions"/rc2.* "$versions"/rc3.*; do
         if [[ -d "$directory" && ! -L "$directory" && -f "$directory/.otsafe-managed" ]]; then
             rm -rf -- "$directory"
         fi

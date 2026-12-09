@@ -1,52 +1,43 @@
-# Instalação do OT Safe Assessment Agent v2.0.0-rc.2
+# Install OT Safe Assessment Agent v2.0.0-rc.3
 
-Requisitos: Linux x86_64 ou AArch64 com glibc compatível com manylinux2014, Python 3.11, 3.12 ou 3.13 e módulo `venv`. A CLI, o modo offline e a Web local não exigem conta, chave de API, senha, GitHub autenticado ou privilégios administrativos.
+The managed installer requires Linux x86_64 or AArch64, glibc compatible with manylinux2014, and CPython 3.11, 3.12 or 3.13 with the `venv` module. On Debian 13, use `OTSAFE_PYTHON=/usr/bin/python3` to select the system interpreter. If `python3 -m venv` reports that `ensurepip` is missing, ask your administrator to install `python3-venv` through APT. The installer creates a user-level venv and leaves the system Python unchanged.
 
-## Bundle offline
+## Offline installation and upgrade
 
-Verifique a soma recebida por um canal confiável e extraia:
+Download the offline archive and `SHA256SUMS` from the official GitHub release. On the offline machine, place both files in the same directory and verify the exact archive before extracting it.
 
 ```bash
-sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf otsafe-2.0.0-rc.2-linux-offline.tar.gz
-cd otsafe-2.0.0-rc.2-linux-offline
-./install.sh --offline --tui   # omita --tui para instalar somente o core
+bundle=otsafe-2.0.0-rc.3-linux-offline.tar.gz
+awk -v file="$bundle" '$2 == file { print }' SHA256SUMS | sha256sum --strict -c - &&
+  tar -xzf "$bundle" &&
+  (cd "${bundle%.tar.gz}" && OTSAFE_PYTHON=/usr/bin/python3 ./install.sh --offline)
 export PATH="$HOME/.local/bin:$PATH"
-otsafe doctor
+otsafe
 ```
 
-O bundle contém wheels PyYAML para as seis combinações de arquitetura e Python. O wheel do Workbench e as dependências da TUI são portáveis. O script verifica as somas internas e chama pip com `--no-index`. A opção OpenAI fica fora do bundle.
+The archive contains the wheelhouse for the six architecture and Python combinations. The installer verifies its internal checksums and uses pip without a package index. The terminal workbench is included by default. Choose `--cli-only` for a smaller automation installation. OpenAI dependencies are optional and excluded from the bundle.
 
-## Wheel ou código-fonte
+## Online installation
 
-Em um ambiente virtual escolhido pelo operador, instale o wheel explicitamente com `python -m pip install ./ot_safe_assessment_agent-2.0.0rc2-py3-none-any.whl`. A instalação por código-fonte com `./install.sh` ou `pip install .` pode consultar o PyPI para dependências públicas. Use `--tui` ou `pip install '.[tui]'` para a interface opcional.
+Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc3-py3-none-any.whl[tui]'`.
 
-## Primeiro uso sem rede de assessment
+## First assessment
 
-A partir do diretório do bundle:
+Run `otsafe` in an interactive terminal. Choose **New Assessment**, enter one authorized IP, and choose **Review scope**. Read the exact destination, TCP port, operation and time budget. Approve this run or choose **Decline**. Use **Assessment workspace** to switch between observations, device evidence, copilot, follow-ups and reports. The first run creates a local asset and session after approval. No AI account is required.
+
+To try a synthetic assessment from the extracted offline bundle:
 
 ```bash
 otsafe config add sample-s7-1200 192.0.2.10 \
   --fixture examples/data/target_fixtures/s7-1200.json --port 102 --port 4840
 otsafe sample-s7-1200 --mode full
 otsafe sessions list
-otsafe web
 ```
 
-Os dados são sintéticos. Nenhuma avaliação é executada durante a instalação. Abra a URL local apresentada pelo comando Web.
+## Rollback, uninstall and data
 
-## Upgrade e remoção
+Run the new installer to upgrade. It prepares and checks a private version directory before atomically updating the executable link. `./rollback.sh` switches back to the previous managed executable. `./uninstall.sh` removes managed release candidate environments and their command link. Configuration, SQLite sessions and reports remain in place. Use `otsafe sessions backup FILE` for a database backup and copy configuration and reports separately.
 
-Rode o instalador da nova cópia. O script prepara e testa um ambiente virtual separado antes de trocar o link do executável de forma atômica. Mantém versões anteriores para recuperação local. Configuração, sessões e relatórios não estão no diretório de versões. Para restaurar o executável anterior, execute `./rollback.sh` no bundle RC.2; os dados não são revertidos. Use `otsafe sessions backup ARQUIVO` e copie a configuração separadamente para um backup completo do operador. `./uninstall.sh` remove os ambientes do RC gerenciados por este instalador e o link correspondente. Preserva dados do operador. Não substitui comandos de outras instalações.
+The default executable directory is `$HOME/.local/bin`. Managed installations live in `${XDG_DATA_HOME:-$HOME/.local/share}/otsafe`. Use `OTSAFE_BIN_DIR` and `OTSAFE_DATA_DIR` to override them. Operator data defaults to `${XDG_CONFIG_HOME:-$HOME/.config}/otsafe`. Use `--config` to select a different configuration path.
 
-Os padrões são `$HOME/.local/bin` e `${XDG_DATA_HOME:-$HOME/.local/share}/otsafe`. Para um prefixo alternativo use `OTSAFE_BIN_DIR` e `OTSAFE_DATA_DIR`. A configuração usa `${XDG_CONFIG_HOME:-$HOME/.config}/otsafe` ou `--config`.
-
-## Diagnóstico
-
-- **Comando ausente:** confira o PATH usado pelo terminal, ou execute o arquivo `otsafe` no diretório de instalação.
-- **Criar venv falha:** instale o suporte a venv pelo mecanismo da sua distribuição antes de continuar. O instalador não se eleva nem instala pacotes do sistema.
-- **Wheel incompatível:** confira `uname -m`, Python 3.11/3.12/3.13, glibc e a soma do bundle. Alpine/musl não é coberto pelo wheelhouse.
-- **Web indisponível:** confirme que a porta local está livre ou use `otsafe web --port 0`. Use a URL completa impressa na sessão atual.
-- **TUI ausente:** instale com `--tui`; CLI, Web e análises locais continuam disponíveis sem Textual.
-
-Em Debian 13, se `python3 -m venv` informar que `ensurepip` está ausente, peça ao administrador para executar `sudo apt install python3-venv`. O instalador não instala pacotes do sistema. Use `OTSAFE_PYTHON=/usr/bin/python3` para indicar explicitamente o interpretador do Debian.
+Use `otsafe doctor` to inspect installed features and architecture. The wheelhouse targets glibc Linux. The optional local Web interface uses `otsafe web`. Use `--port 0` to choose a free loopback port.

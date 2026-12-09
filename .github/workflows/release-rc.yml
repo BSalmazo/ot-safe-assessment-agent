@@ -1,7 +1,7 @@
 name: RC distribution
 on:
   push:
-    tags: [v2.0.0-rc.2]
+    tags: [v2.0.0-rc.3]
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +12,7 @@ on:
         required: true
 permissions:
   contents: read
-concurrency: otsafe-rc2-publication
+concurrency: otsafe-rc3-publication
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -29,9 +29,9 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.2 ]]
+          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.3 ]]
           test "$(git rev-parse HEAD)" = "$REQUESTED"
-          grep -Fx 'version = "2.0.0rc2"' pyproject.toml
+          grep -Fx 'version = "2.0.0rc3"' pyproject.toml
           echo "rev=$REQUESTED" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +44,7 @@ jobs:
           python scripts/review-artifacts.py dist "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
-          name: rc2-reviewed
+          name: rc3-reviewed
           path: dist/
           if-no-files-found: error
   matrix:
@@ -65,27 +65,27 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@v4
         with:
-          name: rc2-reviewed
+          name: rc3-reviewed
           path: dist
       - run: |
           python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
           python -m pytest -q
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.2-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.2-linux-offline --tui
+          tar -xzf dist/otsafe-2.0.0-rc.3-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.3-linux-offline --tui
   debian:
     needs: build
     runs-on: ubuntu-24.04-arm
     container: debian:13
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates
+      - run: apt-get update && apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates curl
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.build.outputs.rev }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc2-reviewed
+          name: rc3-reviewed
           path: dist
       - run: |
           set -eux
@@ -93,8 +93,13 @@ jobs:
           cat /etc/os-release
           python3 --version
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.2-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.2-linux-offline --tui
+          tar -xzf dist/otsafe-2.0.0-rc.3-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.3-linux-offline --tui
+          previous=otsafe-2.0.0-rc.2-linux-offline.tar.gz
+          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.2/$previous"
+          printf '%s  %s\n' f7a39e5c05785b746d9a4f9f4b51a53cd128ca2e093f0216d4ec8849e7b8060c "$previous" | sha256sum --strict -c -
+          tar -xzf "$previous"
+          OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.3-linux-offline --tui
           python3 -m venv /tmp/otsafe-debian-online
           /tmp/otsafe-debian-online/bin/pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
           /tmp/otsafe-debian-online/bin/python -m pytest -q
@@ -110,14 +115,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc2-reviewed
+          name: rc3-reviewed
           path: dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REV: ${{ needs.build.outputs.rev }}
         run: |
           set -euo pipefail
-          printf '# RC.2 validation\n\nCommit: %s\n\nPassed: six native Ubuntu Python jobs (3.11, 3.12, 3.13.5) on x86_64/AArch64, and the Debian 13 container on a native ARM64 runner.\n\nThe full logs contain test counts, Debian patch version, installation, rollback, and checksums. Browser smoke is opt-in. No real PLC was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
+          printf '# RC.3 validation\n\nCommit: %s\n\nPassed: six native Ubuntu Python jobs (3.11, 3.12, 3.13.5) on x86_64/AArch64, and the Debian 13 container on a native ARM64 runner.\n\nThe full logs contain test counts, Debian point release, terminal startup, fresh installation, RC.2 upgrade, rollback, uninstall, and checksums. Browser smoke is opt-in. No real PLC was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
           (cd dist && sha256sum VALIDATION.md >> SHA256SUMS)
           python3 scripts/review-artifacts.py dist "$REV"
-          bash scripts/publish-rc.sh v2.0.0-rc.2 "$REV" dist
+          bash scripts/publish-rc.sh v2.0.0-rc.3 "$REV" dist

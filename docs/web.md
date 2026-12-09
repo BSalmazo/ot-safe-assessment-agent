@@ -1,11 +1,11 @@
-# Workbench Web local
+# Optional local Web workbench
 
-Execute `otsafe web` e abra a URL impressa no terminal. Use `--port 0` para uma porta local livre. O Workbench escuta exclusivamente em `127.0.0.1` e não pede cadastro ou senha. O fragmento da URL contém um token aleatório desta instância. O navegador o remove da barra de endereço e mantém o token somente na aba. Não compartilhe a URL com o fragmento. O processo não registra URLs ou tokens.
+Run `otsafe web` and open the URL printed in the terminal. Use `--port 0` for a free local port. The service listens only on `127.0.0.1`. Its URL fragment carries an instance token. The browser removes the fragment from the address bar and keeps the token in the current tab.
 
-- Cadastre e aprove alvos pela CLI ou TUI. A Web exibe o inventário e as preferências sem editar a política.
-- **Nova avaliação** executa Quick ou Full pelo motor central. O progresso é consultado a cada 650 ms. Parar pede cancelamento cooperativo. Nova execução vinculada revalida o cadastro e não retoma um socket.
-- **Histórico** lista e filtra sessões. A página de sessão separa rede, inteligência industrial, achados, evidências e decisões. O copiloto Web é local e determinístico.
-- **Pesquisa** consulta o cache de advisories sem chamadas externas. Preencha o cache pela CLI. **Relatórios** exporta JSON, HTML ou CSV. Para PDF use a impressão do navegador a partir do HTML.
-- **Configuração e diagnóstico** exibe preferências e dependências. Use `otsafe config` para alterações de escopo.
+- **New assessment** accepts an exact IP scope for review and one-run approval. It also supports saved targets. Cancellation is cooperative. A linked run revalidates the saved scope before new activity.
+- **History** lists and filters sessions. The session page contains observations, industrial intelligence, findings, evidence and deterministic copilot.
+- **Advisory research** reads the local research cache. Populate it from the terminal workbench or CLI.
+- **Reports** exports JSON, HTML and CSV. Use browser printing from HTML for PDF.
+- **Configuration and diagnostics** displays preferences and dependencies. Manage saved scopes and local evidence imports through the terminal or CLI.
 
-A API rejeita Host fora do loopback exato, origens cruzadas e requisições sem token. Há CSP restritiva, sem cookies de login ou CORS, e os dados da sessão são inseridos como texto. O acesso foi projetado para uma estação de operador confiável, não para multiusuário ou publicação por proxy. A importação de arquivos arbitrários na interface Web permanece desabilitada; use CLI/TUI para ingestão offline. Não encaminhe a porta para outra rede.
+The API requires the instance token and exact loopback Host, rejects cross-origin requests, and uses a restrictive Content Security Policy. The service is intended for a single local operator.

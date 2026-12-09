@@ -9,10 +9,11 @@ export OTSAFE_BIN_DIR="$tmp/bin"
 export XDG_CONFIG_HOME="$tmp/config"
 export OTSAFE_PYTHON=${OTSAFE_PYTHON:-python3}
 config="$XDG_CONFIG_HOME/otsafe/config.json"
-"$bundle/install.sh" --offline "${@:2}"
+baseline=${OTSAFE_UPGRADE_BASELINE:-"$bundle"}
+"$baseline/install.sh" --offline "${@:2}"
 command="$OTSAFE_BIN_DIR/otsafe"
 "$command" config add sample-s7-1200 192.0.2.10 \
-    --fixture "$bundle/examples/data/target_fixtures/s7-1200.json" --port 102
+    --fixture "$baseline/examples/data/target_fixtures/s7-1200.json" --port 102
 "$command" --format json sample-s7-1200 > "$tmp/result.json"
 "$OTSAFE_PYTHON" - "$tmp/result.json" <<'PY'
 import json
@@ -25,17 +26,24 @@ PY
 test -s "$config"
 before=$(sha256sum "$config")
 count=$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)
+report_digest=$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f -exec sha256sum {} +)
 test "$count" = 1
 old_path=$(readlink "$command")
 "$bundle/install.sh" --offline "${@:2}"
 test "$old_path" != "$(readlink "$command")"
+"$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'
+case " $* " in
+  *" --tui "*) "$OTSAFE_PYTHON" "$(dirname -- "${BASH_SOURCE[0]}")/test-terminal-start.py" "$command" ;;
+esac
 if [[ -x "$bundle/rollback.sh" ]]; then
     new_path=$(readlink "$command")
     "$bundle/rollback.sh"
     test "$(readlink "$command")" = "$old_path"
+    "$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'
     ln -sfn "$new_path" "$command"
 fi
 test "$before" = "$(sha256sum "$config")"
+test "$report_digest" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f -exec sha256sum {} +)"
 test "$count" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)"
 "$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'
 "$bundle/uninstall.sh"

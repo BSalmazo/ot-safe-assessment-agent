@@ -17,4 +17,4 @@ Phase 05 delivers the [offline Siemens identity and advisory layer](siemens-inte
 
 Phase 05B adds bounded [offline capture and NodeSet2 diagnostic adapters](industrial-identification.md). Next validate a licensed isolated simulator and actual approved exports before implementing or claiming remotely validated PLC or simulator identity.
 
-As fases 06–11 do RC acrescentam [pesquisa pública](security-research.md), [copiloto](copilot.md), [sessões](sessions.md), [Workbench Web](web.md), validação integrada e distribuição offline. O backlog mantém aquisição remota Siemens validada em simulador, edição Web de políticas, ingestão Web e conectores adicionais de documentação.
+Phases 06–11 added public research, copilot, sessions, the optional local Web workbench, integrated validation and offline distribution. RC.3 unifies the terminal workflow. The backlog includes simulator validation for Siemens identification, richer evidence import interfaces and additional documentation connectors.

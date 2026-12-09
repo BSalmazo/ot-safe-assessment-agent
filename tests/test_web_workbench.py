@@ -12,7 +12,19 @@ from src.web import LocalServer
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_web_authorization_engine_and_export(tmp_path):
+def test_web_authorization_engine_and_export(tmp_path, monkeypatch):
+    from src.target_assessment import assess_target
+    from src.target_models import PortState
+
+    seen = []
+
+    def simulate(request, **kwargs):
+        def connector(address, port, timeout):
+            seen.append((str(address), port))
+            return PortState.OPEN
+        return assess_target(request, connector=connector if request.live else None, **kwargs)
+
+    monkeypatch.setattr("src.web.assess_target", simulate)
     path = tmp_path / "config.json"
     cfg = load_config(path, allow_missing=True)
     replace(cfg, targets={"sample-s7-1200": RegisteredTarget(
@@ -58,6 +70,30 @@ def test_web_authorization_engine_and_export(tmp_path):
             report = session["result"]["report_path"]
             assert request("GET", "/api/reports/export?name=" + report + "&format=html")[0] == 200
             assert request("GET", "/api/reports/export?name=../config.json")[0] == 400
+
+            public = {"target": "8.8.8.8", "mode": "full", "port": 102, "public": False}
+            assert request("POST", "/api/plan", public)[0] == 400
+            public["public"] = True
+            code, response = request("POST", "/api/plan", public)
+            assert code == 200 and not seen
+            plan = json.loads(response)["id"]
+            assert request("POST", "/api/cancel-plan", {"id": plan})[0] == 200
+            assert request("POST", "/api/start-plan", {"id": plan, "approved": True})[0] == 400
+            assert not seen
+            _, response = request("POST", "/api/plan", public)
+            plan = json.loads(response)["id"]
+            approved = {"id": plan, "approved": True}
+            code, response = request("POST", "/api/start-plan", approved)
+            assert code == 202
+            assert request("POST", "/api/start-plan", approved)[0] == 400
+            new_session = json.loads(response)["id"]
+            for _ in range(100):
+                _, response = request("GET", "/api/session/" + new_session)
+                if json.loads(response)["result"]:
+                    break
+                sleep(.01)
+            assert json.loads(response)["status"] == "succeeded"
+            assert seen == [("8.8.8.8", 102)]
         finally:
             server.shutdown()
             worker.join(timeout=3)

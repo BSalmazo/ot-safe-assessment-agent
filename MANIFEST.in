@@ -5,4 +5,4 @@ recursive-include docs *.md
 recursive-include config *.yaml
 recursive-include data *.json *.xml *.pcap
 recursive-include tests *.py
-recursive-include scripts release-bundle.sh test-install.sh publish-rc.sh review-artifacts.py
+recursive-include scripts release-bundle.sh test-install.sh test-terminal-start.py publish-rc.sh review-artifacts.py

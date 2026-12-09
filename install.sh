@@ -7,12 +7,13 @@ python=${OTSAFE_PYTHON:-python3}
 data=${OTSAFE_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/otsafe}
 bin=${OTSAFE_BIN_DIR:-"$HOME/.local/bin"}
 offline=false
-extra=""
+extra='[tui]'
 while (($#)); do
     case "$1" in
         --offline) offline=true ;;
+        --cli-only) extra="" ;;
         --tui) extra='[tui]' ;;
-        --help) printf 'Usage: %s [--offline] [--tui]\n' "$0"; exit 0 ;;
+        --help) printf 'Usage: %s [--offline] [--tui|--cli-only]\n' "$0"; exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
     esac
     shift
@@ -42,7 +43,7 @@ if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     (cd -- "$root/wheels" && sha256sum --quiet --check SHA256SUMS)
 fi
 
-version=$(mktemp -d "$data/versions/rc2.XXXXXXXX")
+version=$(mktemp -d "$data/versions/rc3.XXXXXXXX")
 cleanup() {
     if [[ -n "$version" && $(readlink -- "$entry" 2>/dev/null || true) != "$version/bin/otsafe" ]]; then
         rm -rf -- "$version"
@@ -56,7 +57,7 @@ if ! "$python" -m venv "$version"; then
 fi
 if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install --no-index --only-binary=:all: \
-        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc2"
+        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc3"
 else
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install \
         -c "$root/release-constraints.txt" "$root$extra"

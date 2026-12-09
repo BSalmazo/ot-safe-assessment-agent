@@ -1,10 +1,10 @@
-# Sessões e histórico
+# Sessions and history
 
-A CLI com cadastro e a TUI salvam sessões em `sessions.sqlite3`, junto da configuração do operador. A chave do ativo é opaca e vinculada ao alias e IP. O histórico não guarda o IP nem caminhos de evidência; cada execução tem ID próprio, snapshots transacionais, estado final e referências a evidências. Avaliações explícitas antigas continuam gravando os relatórios JSON.
+The operator interfaces save sessions in an SQLite database next to the configuration. Records contain an opaque asset key, transactional snapshots, final status, evidence references, recommendations and report filenames. First-time assessments create an internal asset only after explicit authorization. The history does not retain raw target IP addresses or evidence paths.
 
-- `otsafe sessions list --asset ALIAS` filtra histórico; `sessions show ID` mostra estado parcial ou final.
-- `otsafe sessions compare ID1 ID2` compara observações TCP.
-- `otsafe chat ID --topic identity` explica a sessão e guarda o histórico de tópicos.
-- `otsafe sessions resume ID` inicia **uma nova execução vinculada** com o cadastro atual do mesmo ativo, que é reavaliado pelo autorizador. Não continua uma conexão interrompida nem reenvia evidência armazenada. Use a CLI completa para adicionar novas fontes.
-- `otsafe sessions backup ARQUIVO` publica um backup consistente e recusa sobrescrita. `otsafe --config NOVO/config.json sessions restore ARQUIVO` restaura em uma base nova. Copie a configuração separadamente, se necessário.
-- `otsafe sessions prune --days 90` aplica retenção aos registros finalizados, incluindo conversas associadas. Relatórios JSON não são apagados pela retenção do banco. Após uma interrupção abrupta, um registro em andamento pode permanecer disponível como snapshot parcial. A execução antiga não é automaticamente retomada.
+- **Assessment History** lists stored runs. **Resume Assessment** opens the selected snapshot or result in the current terminal workspace, where reports and deterministic copilot remain available.
+- `otsafe sessions list --asset ALIAS` filters history. `otsafe sessions show ID` displays a partial or final state. `otsafe sessions compare ID1 ID2` compares TCP observations.
+- `otsafe chat ID --topic identity` explains stored evidence and records conversation topics.
+- `otsafe sessions resume ID` starts a linked execution for a registered scope after revalidating it. A first-run scope expires after one run. Review another scope in New Assessment to perform new work.
+- `otsafe sessions backup FILE` creates a consistent backup and refuses an existing destination. `otsafe --config NEW/config.json sessions restore FILE` restores to a new database. Copy configuration and reports separately.
+- `otsafe sessions prune --days 90` prunes completed sessions and related conversation and decisions. JSON reports remain on disk. A stopped process can leave a partial snapshot available for review.

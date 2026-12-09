@@ -41,6 +41,8 @@ Inventory metadata is untrusted. JSON export uses opaque asset aliases, catalog-
 
 The current state adapter uses atomic replacement. Concurrent use of the same legacy state key would still need transactions or locking to preserve read-modify-write updates. The passive pipeline does not use this mutable state.
 
-## Controles do RC
+## Release candidate controls
 
-A interface Web escuta somente em loopback e exige token efêmero por instância, Host local exato e origem compatível. A sessão persistente armazena projeções de evidência e históricos sem IP bruto, e uma execução vinculada revalida o mesmo ativo. Pesquisa pública aceita apenas CVEs validados e fontes fixas. A egress OpenAI é opt-in na CLI e recebe só referências, classes e confiança. HTML exportado é escapado e as células CSV neutralizam prefixos de fórmulas.
+A reviewed first-run scope expires after one run. The first-run scope permits an exact address and one TCP port with no application payload. The same review and explicit authorization apply to private and public scopes, with an explicit public-scope confirmation. The history uses an opaque asset alias and the copilot cannot authorize transport.
+
+The optional Web service binds to loopback and requires an ephemeral token and matching origin. Public research receives only validated public CVE references. Optional OpenAI egress is limited to sanitized fact types, confidence and numeric references. HTML exports escape evidence and CSV protects against spreadsheet formulas.

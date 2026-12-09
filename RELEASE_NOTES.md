@@ -1,7 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.2
+# OT Safe Assessment Agent v2.0.0-rc.3
 
-O release candidate reúne avaliação IP-first, evidência industrial offline, advisories estruturados, copiloto determinístico com OpenAI opcional, histórico SQLite e interfaces CLI, TUI e Web local. A distribuição offline foi preparada para Linux x86_64/AArch64 e CPython 3.11/3.12/3.13.
+Running `otsafe` in an interactive terminal now opens the unified operator workbench. Start with one authorized IP, review the exact TCP scope, and explicitly approve one run. The same terminal session shows observations, evidence, deterministic copilot answers, defensive recommendations, decision history and reports. New assessments create internal asset records automatically after approval. Existing CLI automation and the optional loopback Web interface remain available.
 
-O release não valida interoperabilidade industrial remota, PLCSIM ou PLC físico. A evidência de protocolo offline nunca promove um indício de porta a identidade confirmada. Consulte [prontidão](RELEASE_READINESS.md), [instalação](INSTALL.md) e [laboratório](docs/industrial-identification.md).
+Updates can query public GitHub release metadata on request. The operator reviews release notes and approves generation of a checksum-gated command for the managed installer. Existing operator data stays in place during upgrade and rollback.
 
-O RC.2 acrescenta suporte ao Python 3.13, rodas PyYAML para AArch64 e x86_64, rollback do executável e um pipeline com validação independente antes da publicação.
+The offline bundle covers Linux AArch64 and x86_64 with CPython 3.11, 3.12 and 3.13. Siemens identity evidence, PCAP and diagnostics remain offline imports. Active industrial identity, simulator interoperability and physical PLC interoperability are unavailable. Advisory candidates require independent applicability verification.
+
+[Installation and rollback](INSTALL.md) · [Capability matrix](docs/capability-matrix.md) · [Release readiness](RELEASE_READINESS.md)

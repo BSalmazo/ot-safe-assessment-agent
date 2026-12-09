@@ -11,16 +11,16 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd -- "$root"
 
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
-name=otsafe-2.0.0-rc.2-linux-offline
+name=otsafe-2.0.0-rc.3-linux-offline
 bundle="$tmp/$name"
 mkdir -p "$bundle/wheels" "$bundle/examples"
 "$python" -m build --outdir "$tmp/dist"
 cp "$tmp/dist/"*.whl "$bundle/wheels/"
 cp "$tmp/dist/"*.whl "$out/"
 mkdir "$tmp/source"
-tar -xzf "$tmp/dist/ot_safe_assessment_agent-2.0.0rc2.tar.gz" -C "$tmp/source"
+tar -xzf "$tmp/dist/ot_safe_assessment_agent-2.0.0rc3.tar.gz" -C "$tmp/source"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-    -C "$tmp/source" -cf - ot_safe_assessment_agent-2.0.0rc2 | gzip -n > "$out/ot_safe_assessment_agent-2.0.0rc2.tar.gz"
+    -C "$tmp/source" -cf - ot_safe_assessment_agent-2.0.0rc3 | gzip -n > "$out/ot_safe_assessment_agent-2.0.0rc3.tar.gz"
 cp install.sh uninstall.sh rollback.sh release-constraints.txt INSTALL.md RELEASE_NOTES.md "$bundle/"
 cp -r config "$bundle/examples/"
 mkdir "$bundle/examples/data"
@@ -38,5 +38,5 @@ done
 (cd "$bundle/wheels" && sha256sum -- *.whl > SHA256SUMS)
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
     -C "$tmp" -cf - "$name" | gzip -n > "$out/$name.tar.gz"
-(cd "$out" && sha256sum -- ot_safe_assessment_agent-2.0.0rc2-*.whl \
-    ot_safe_assessment_agent-2.0.0rc2.tar.gz "$name.tar.gz" > SHA256SUMS)
+(cd "$out" && sha256sum -- ot_safe_assessment_agent-2.0.0rc3-*.whl \
+    ot_safe_assessment_agent-2.0.0rc3.tar.gz "$name.tar.gz" > SHA256SUMS)

@@ -49,4 +49,4 @@ jobs:
           (cd "$bundle/wheels" && sha256sum -- *.whl > SHA256SUMS)
           cp install.sh uninstall.sh release-constraints.txt "$bundle/"
           cp -r data/target_fixtures "$bundle/examples/data/"
-          OTSAFE_PYTHON="$(command -v python)" bash scripts/test-install.sh "$bundle"
+          OTSAFE_PYTHON="$(command -v python)" bash scripts/test-install.sh "$bundle" --cli-only

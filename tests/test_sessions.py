@@ -48,6 +48,7 @@ def test_v1_migration_and_retention(tmp_path):
     identifier = store.create(request())
     with sqlite3.connect(path) as db:
         db.execute("DROP TABLE conversation")
+        db.execute("DROP TABLE assets")
         db.execute("PRAGMA user_version=1")
         db.execute("UPDATE sessions SET status='failed',updated_at='2000-01-01' WHERE id=?", (identifier,))
     migrated = SessionStore(path)

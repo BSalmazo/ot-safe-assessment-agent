@@ -60,7 +60,7 @@ def test_unregistered_address_has_no_assessment_io(tmp_path, monkeypatch, capsys
     assert main(["--config", str(path), "--format", "json", "127.0.0.1"]) == 3
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "blocked"
-    assert ("not authorized" if configured else "Configuration missing") in result["reason"]
+    assert "Authorization is required" in result["reason"]
     assert not (tmp_path / "reports").exists()
 
 
@@ -153,3 +153,30 @@ def test_web_launcher_and_state_explanation(tmp_path, capsys, monkeypatch):
     report = Path(result["report_path"]).name
     assert main(["--config", str(path), "reports", "--show", report, "--explain", "identity"]) == 0
     assert "Independent device identity validation is unavailable" in capsys.readouterr().out
+
+
+def test_first_run_preview_and_authorized_loopback(tmp_path, capsys):
+    from src.sessions import SessionStore
+
+    path = tmp_path / "config.json"
+    cfg = load_config(path, allow_missing=True)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(1)
+        port = listener.getsockname()[1]
+        args = ["--config", str(path), "assess", "127.0.0.1", "--tcp-port", str(port), "--format", "json"]
+        assert main([*args, "--review"]) == 0
+        assert json.loads(capsys.readouterr().out)["tcp_ports"] == [port]
+        assert not cfg.sessions_path.exists()
+        assert main([*args, "--approve", "--events"]) == 0
+        console = capsys.readouterr()
+        result = json.loads(console.out)
+        assert result["origin"] == "live"
+        assert all(json.loads(line)["run_id"] == result["run_id"] for line in console.err.splitlines())
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(1)
+            assert connection.recv(1) == b""
+    assert SessionStore(cfg.sessions_path).assets()[0]["alias"].startswith("target-")
+    assert not path.exists()

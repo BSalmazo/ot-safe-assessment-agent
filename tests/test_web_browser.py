@@ -34,23 +34,24 @@ def test_local_dashboard_and_assessment_in_browser(tmp_path):
                 page.goto(server.origin + "/#" + server.token)
                 sync_api.expect(page.locator("#stat-assets")).to_have_text("1")
                 assert "#" not in page.url
-                page.locator("nav").get_by_role("button", name="Nova avaliação").click()
+                page.locator("nav").get_by_role("button", name="New assessment").click()
+                page.get_by_text("Use a saved authorized target", exact=True).click()
                 page.select_option("#target", "sample-s7-1200")
                 page.select_option("#mode", "full")
-                page.get_by_role("button", name="Iniciar avaliação").click()
+                page.get_by_role("button", name="Start saved assessment").click()
                 sync_api.expect(page.locator("#session-status")).to_contain_text("simulated")
                 assert "102/tcp" in page.locator("#observations").inner_text()
-                page.get_by_role("button", name="Perguntar").click()
+                page.get_by_role("button", name="Ask").click()
                 sync_api.expect(page.locator("#answer")).not_to_be_empty()
                 assert not errors
                 capture = os.environ.get("OTS_CAPTURE_DIR")
                 if capture:
                     page.screenshot(path=str(Path(capture) / "web-session.png"), full_page=True)
-                page.locator("nav").get_by_role("button", name="Visão geral").click()
+                page.locator("nav").get_by_role("button", name="Overview").click()
                 sync_api.expect(page.locator("#stat-sessions")).to_have_text("1")
                 if capture:
                     page.screenshot(path=str(Path(capture) / "web-dashboard.png"), full_page=True)
-                page.locator("nav").get_by_role("button", name="Relatórios").click()
+                page.locator("nav").get_by_role("button", name="Reports").click()
                 with page.expect_download() as downloaded:
                     page.get_by_role("button", name="CSV", exact=True).click()
                 assert downloaded.value.suggested_filename.endswith(".csv")

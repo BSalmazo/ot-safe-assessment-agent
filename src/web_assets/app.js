@@ -25,7 +25,7 @@ async function api(path, body) {
 }
 async function data(path, body) { return (await api(path, body)).json(); }
 async function safely(action) {
-  try { await action(); } catch (error) { notice(error.message || "Operação indisponível."); }
+  try { await action(); } catch (error) { notice(error.message || "Operation unavailable."); }
 }
 function section(name) {
   document.querySelectorAll(".view").forEach((view) => { view.hidden = view.id !== name; });
@@ -53,10 +53,10 @@ function row(parent, label, action) {
 function listSessions(id, records) {
   const parent = $(id);
   parent.replaceChildren();
-  if (!records.length) { row(parent, "Nenhuma sessão registrada."); return; }
+  if (!records.length) { row(parent, "No sessions recorded."); return; }
   for (const item of records) {
-    row(parent, [item.alias, item.status, new Date(item.started_at).toLocaleString("pt-BR")].join(" · "),
-        button("Abrir sessão", () => openSession(item.id)));
+    row(parent, [item.alias, item.status, new Date(item.started_at).toLocaleString("en")].join(" · "),
+        button("Open session", () => openSession(item.id)));
   }
 }
 async function refreshSessions() {
@@ -78,16 +78,16 @@ async function refreshInventory() {
   $("target").replaceChildren();
   $("mode").value = inventory.preferences.mode === "full" ? "full" : "quick";
   for (const asset of inventory.assets) {
-    row($("asset-list"), [asset.alias, asset.source, "portas " + asset.ports.join(", ")].join(" · "));
+    row($("asset-list"), [asset.alias, asset.source, "ports " + asset.ports.join(", ")].join(" · "));
     $("target").append(new Option(asset.alias, asset.alias));
   }
-  if (!inventory.assets.length) row($("asset-list"), "Cadastre um ativo com otsafe config add.");
+  if (!inventory.assets.length) row($("asset-list"), "No saved assets. Start with a target IP.");
 }
 async function refreshReports() {
   const reports = await data("/api/reports");
   const parent = $("report-list");
   parent.replaceChildren();
-  if (!reports.length) row(parent, "Nenhum relatório salvo.");
+  if (!reports.length) row(parent, "No saved reports.");
   for (const name of reports) {
     const exports = document.createElement("div");
     for (const format of ["json", "html", "csv"]) {
@@ -102,7 +102,7 @@ async function refreshReports() {
     row(parent, name, exports);
   }
 }
-function evidenceList(id, entries, fallback = "Nenhum registro.") {
+function evidenceList(id, entries, fallback = "No records.") {
   const parent = $(id);
   parent.replaceChildren();
   if (!entries.length) { row(parent, fallback); return; }
@@ -140,19 +140,19 @@ async function refreshSession(id) {
       ...field.observations.map(item => [item.confidence, item.source].join(" · "))].filter(Boolean).join(" · ")]) : [];
   const capture = (result.identification || snapshot.identification)?.capture;
   if (capture) for (const flow of capture.flows) industrial.push([
-    flow.transport + "/" + flow.target_port, [flow.service || "serviço desconhecido", flow.confidence].join(" · "),
+    flow.transport + "/" + flow.target_port, [flow.service || "unknown service", flow.confidence].join(" · "),
   ]);
-  evidenceList("industrial", industrial, "Nenhuma identidade industrial validada.");
+  evidenceList("industrial", industrial, "No industrial identity has been validated.");
   const findings = [];
-  for (const item of result.advisory_candidates || []) findings.push([item.id, "Aplicabilidade potencial"]);
+  for (const item of result.advisory_candidates || []) findings.push([item.id, "Potential applicability"]);
   for (const item of siemens?.advisories || []) findings.push([item.advisory.identifier, item.disposition]);
   for (const item of result.recommendations || []) findings.push([item.code, item.rationale]);
-  evidenceList("findings", findings, "Nenhum achado confirmado.");
+  evidenceList("findings", findings, "No confirmed findings.");
   const evidence = (snapshot.facts || []).filter(item => item.confidence !== "unknown")
     .map(item => [item.field, [item.value, item.confidence, item.source].filter(Boolean).join(" · ")]);
   for (const decision of snapshot.operator_decisions || []) evidence.push([decision.capability, decision.decision]);
-  for (const missing of snapshot.missing_information || []) evidence.push([missing, "Desconhecido"]);
-  if (result.reason || snapshot.stop_reason) evidence.unshift(["Motivo da parada", result.reason || snapshot.stop_reason]);
+  for (const missing of snapshot.missing_information || []) evidence.push([missing, "Unknown"]);
+  if (result.reason || snapshot.stop_reason) evidence.unshift(["Stop reason", result.reason || snapshot.stop_reason]);
   evidenceList("evidence", evidence);
   $("stop").hidden = terminal.has(session.status);
   $("resume").hidden = !terminal.has(session.status);
@@ -175,6 +175,48 @@ $("advisory-search").addEventListener("submit", (event) => {
     display("research-result", JSON.stringify(result, null, 2));
   });
 });
+let planId = null;
+function clearPlan() {
+  planId = null;
+  $("scope-review").hidden = true;
+}
+$("ip-assessment").addEventListener("input", clearPlan);
+$("cancel-plan").addEventListener("click", () => safely(async () => {
+  const id = planId;
+  clearPlan();
+  if (id) await data("/api/cancel-plan", {id});
+}));
+$("ip-assessment").addEventListener("submit", (event) => {
+  event.preventDefault();
+  safely(async () => {
+    notice();
+    clearPlan();
+    const settings = {target: $("target-ip").value, mode: $("ip-mode").value,
+      port: Number($("target-port").value), public: $("target-public").checked};
+    const plan = await data("/api/plan", settings);
+    // Discard a response if the operator edited the request while it was loading.
+    if (settings.target !== $("target-ip").value || settings.mode !== $("ip-mode").value
+        || settings.port !== Number($("target-port").value)
+        || settings.public !== $("target-public").checked) return;
+    planId = plan.id;
+    const scope = plan.scope;
+    display("scope-details", [
+      scope.target + " · TCP/" + scope.tcp_ports[0] + " · " + scope.mode,
+      scope.operation, scope.follow_up,
+      "Limits: 2 seconds per connection; 3 seconds total.",
+      "Approval applies to this run only." + (scope.public_opt_in ? " Public IP opt-in enabled." : ""),
+    ].join("\n"));
+    $("scope-review").hidden = false;
+    $("approve-plan").focus();
+  });
+});
+$("approve-plan").addEventListener("click", () => safely(async () => {
+  if (!planId) return;
+  const id = planId;
+  clearPlan();
+  const result = await data("/api/start-plan", {id, approved: true});
+  await openSession(result.id);
+}));
 $("assessment").addEventListener("submit", (event) => {
   event.preventDefault();
   safely(async () => {
@@ -192,7 +234,7 @@ $("chat").addEventListener("submit", (event) => {
 });
 $("stop").addEventListener("click", () => safely(async () => {
   await data("/api/stop", {id: activeId});
-  notice("Parada solicitada. A operação atual pode terminar primeiro.");
+  notice("Stop requested. The current operation may finish first.");
 }));
 $("resume").addEventListener("click", () => safely(async () => {
   const reply = await data("/api/resume", {id: selectedSession.id});

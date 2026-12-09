@@ -5,9 +5,11 @@ import json
 from pathlib import Path
 import secrets
 from threading import Event, Lock, Thread
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from .adaptive_state import Question
+from .assessment_plan import AssessmentPlan, propose
 from .copilot import Copilot
 from .diagnostics import dependency_status
 from .operator_config import ConfigError, load_config
@@ -27,12 +29,44 @@ class LocalServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.lock = Lock()
         self.active: dict[str, Event] = {}
+        self.plans: dict[str, tuple[float, AssessmentPlan]] = {}
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
 
     def launch(self, target: str, mode: Mode, parent: str | None = None):
         config = load_config(self.config_path)
-        request = config.request(target, mode)
+        return self._launch(config.request(target, mode), config.reports_dir, parent)
+
+    def plan(self, target, mode, port, public):
+        if mode is Mode.INTERACTIVE or type(public) is not bool:
+            raise ConfigError("Choose Quick or Full and review the exact scope.")
+        plan = propose(target, mode, port=port, allow_public=public)
+        identifier = secrets.token_urlsafe(24)
+        with self.lock:
+            now = monotonic()
+            self.plans = {key: value for key, value in self.plans.items() if value[0] > now}
+            if len(self.plans) >= 32:
+                raise ConfigError("Too many pending scopes. Wait for older proposals to expire.")
+            self.plans[identifier] = (now + 180, plan)
+        return {"id": identifier, "scope": plan.summary}
+
+    def cancel_plan(self, identifier):
+        if not isinstance(identifier, str):
+            raise ConfigError("Invalid proposal identifier.")
+        with self.lock:
+            self.plans.pop(identifier, None)
+
+    def launch_plan(self, identifier, confirmed):
+        if not isinstance(identifier, str) or confirmed is not True:
+            raise ConfigError("Review and explicitly authorize this scope before starting.")
+        with self.lock:
+            saved = self.plans.pop(identifier, None)
+        if saved is None or saved[0] <= monotonic():
+            raise ConfigError("This proposal expired or was used. Review the scope again.")
+        config = load_config(self.config_path, allow_missing=True)
+        return self._launch(saved[1].authorize(confirmed), config.reports_dir)
+
+    def _launch(self, request, output_dir, parent=None):
         with self.lock:
             if self.active:
                 raise SessionError("An assessment is already running.")
@@ -43,7 +77,7 @@ class LocalServer(ThreadingHTTPServer):
         def run():
             try:
                 execute_session(assess_target, request, self.store, identifier=identifier,
-                                output_dir=config.reports_dir, cancelled=stop.is_set)
+                                output_dir=output_dir, cancelled=stop.is_set)
             finally:
                 with self.lock:
                     self.active.pop(identifier, None)
@@ -182,10 +216,19 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("invalid body")
             self._post(urlsplit(self.path).path, body)
-        except (ConfigError, SessionError, ValueError, OSError, TypeError, RecursionError):
+        except ConfigError as error:
+            self._json({"error": str(error)}, 400)
+        except (SessionError, ValueError, OSError, TypeError, RecursionError):
             self._json({"error": "Action unavailable or input invalid. Check the registered scope and session."}, 400)
 
     def _post(self, path, body):
+        if path == "/api/plan" and set(body) == {"target", "mode", "port", "public"}:
+            return self._json(self.server.plan(body["target"], Mode(body["mode"]), body["port"], body["public"]))
+        if path == "/api/cancel-plan" and set(body) == {"id"}:
+            self.server.cancel_plan(body["id"])
+            return self._json({"status": "cancelled"})
+        if path == "/api/start-plan" and set(body) == {"id", "approved"}:
+            return self._json({"id": self.server.launch_plan(body["id"], body["approved"])}, 202)
         if path == "/api/assess" and set(body) == {"target", "mode"}:
             if not isinstance(body["target"], str):
                 raise ValueError("invalid target")
@@ -209,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(config_path: Path, port: int):
     with LocalServer(config_path, port) as server:
-        print(f"Workbench local: {server.origin}/#{server.token}", flush=True)
+        print(f"Local workbench: {server.origin}/#{server.token}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

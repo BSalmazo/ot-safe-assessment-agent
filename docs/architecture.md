@@ -53,6 +53,6 @@ The catalog and sample CVE mappings illustrate report plumbing. They are declare
 
 The [Siemens architecture and evidence guide](siemens-intelligence.md) defines separate identity parsing and normalization, advisory applicability and capability/recommendation projection. The existing engine validates target binding before transport, incorporates the Siemens view into assessment snapshots and renders the same result in CLI and TUI. No duplicate transport path or authorization rule is added.
 
-## Integração do release
+## Release integration
 
-`src/sessions.py` liga eventos e resultados do motor a sessões SQLite versionadas. CLI, TUI e Web usam o mesmo adaptador de execução persistente nos fluxos cadastrados. A interface local recupera snapshots, sem possuir autoridade para ampliar o escopo. `src/research_connectors.py` guarda registros de fontes públicas independentemente da evidência de alvo. O copiloto projeta a evidência para leitura determinística ou, com aprovação explícita, para um provedor opcional. `src/report_exports.py` fornece JSON, HTML e CSV para CLI e Web.
+`src/operator_cli.py` opens `src/tui.py` in interactive terminals. The terminal workbench is the primary adapter and shares requests, events and evidence with the CLI and optional Web. `src/assessment_plan.py` creates immutable bounded first-run scopes. The engine independently validates scope and authorization before allowing transport. `src/sessions.py` persists engine snapshots, assets, follow-up decisions and report references. `src/research_connectors.py` handles public advisory lookups separately from any target. `src/updates.py` reads public release data and verifies the bundle digest in the operator-run upgrade command.

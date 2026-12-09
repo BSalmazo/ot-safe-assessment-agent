@@ -24,8 +24,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="Local operator configuration JSON")
     parser.add_argument("--format", choices=("plain", "json"), help="Output format")
     commands = parser.add_subparsers(dest="command")
-    assess = commands.add_parser("assess", help="Assess a registered target by name or IP")
+    assess = commands.add_parser("assess", help="Review and assess an IP or a previously registered target")
     add_target_arguments(assess, reusable=True)
+    assess.add_argument("--tcp-port", type=int, default=102, help="Single port for a first-run IP assessment (default 102)")
+    assess.add_argument("--allow-public", action="store_true", help="Opt in to the exact public IP for this run")
+    assess.add_argument("--review", action="store_true", help="Show the proposed scope without running it")
     assess.add_argument("--format", choices=("plain", "json"), dest="assessment_format")
     research = commands.add_parser("research", help="Look up a public CVE in the local cache or an official feed")
     research.add_argument("cve")
@@ -54,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     chat.add_argument("--topic", type=Question, choices=list(Question))
     chat.add_argument("--online-ai", action="store_true", help="Allow sanitized OpenAI egress for this conversation")
     commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
-    commands.add_parser("tui", help="Open the optional Textual interface")
+    commands.add_parser("tui", help="Open the terminal workbench")
     web = commands.add_parser("web", help="Run the local Web workbench")
     web.add_argument("--port", type=int, default=8765)
     reports = commands.add_parser("reports", help="List or read local reports")
@@ -123,7 +126,9 @@ def _config_command(args, path: Path) -> int:
 
 def _assess(args, path: Path) -> int:
     checks = tuple(args.check or ())
-    if args.policy or args.asset_id or args.port or args.fixture or args.live or args.approve or args.profile:
+    if args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile:
+        if args.review:
+            raise ConfigError("Scope preview is available for the IP-first workflow.")
         if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export)):
             raise ConfigError("Explicit assessment needs --policy, --asset-id, --port and one evidence source or --live.")
         request = TargetRequest(
@@ -136,8 +141,30 @@ def _assess(args, path: Path) -> int:
         output_dir = args.output_dir or Path("data/reports")
         default_format = "plain"
     else:
-        config = load_config(path)
-        request = replace(config.request(args.target, args.mode, checks), advisory_catalog=args.advisory_catalog,
+        from .assessment_plan import describe, propose
+
+        config = load_config(path, allow_missing=True)
+        registered = args.target in config.targets or any(
+            row.ip == args.target for row in config.targets.values()
+        )
+        if registered and not args.review:
+            if args.allow_public or args.tcp_port != 102:
+                raise ConfigError("Saved scopes cannot be expanded. Use the existing authorized scope.")
+            request = config.request(args.target, args.mode, checks)
+        else:
+            plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
+                           allow_public=args.allow_public, checks=checks)
+            if args.review:
+                print(json.dumps(plan.summary) if (args.assessment_format or args.format) == "json" else describe(plan))
+                return 0
+            if (args.assessment_format or args.format or config.preferences.output_format) == "plain" and not args.events:
+                print(describe(plan), file=sys.stderr)
+            confirmed = args.approve
+            if not confirmed and sys.stdin.isatty() and not args.events and (args.assessment_format or args.format or config.preferences.output_format) == "plain":
+                print("Type YES to authorize this exact scope: ", end="", file=sys.stderr, flush=True)
+                confirmed = sys.stdin.readline().strip() == "YES"
+            request = plan.authorize(confirmed)
+        request = replace(request, advisory_catalog=args.advisory_catalog,
                           identity_evidence=args.identity_evidence, siemens_evidence=tuple(args.siemens_evidence or ()),
                           siemens_advisories=args.siemens_advisories, capture=args.pcap, capture_synthetic=args.pcap_synthetic,
                           diagnostic_export=args.diagnostic_export)
@@ -145,8 +172,7 @@ def _assess(args, path: Path) -> int:
         default_format = config.preferences.output_format
     from .sessions import SessionStore
 
-    registry = load_config(path, allow_missing=True) if not args.policy else None
-    store = SessionStore(registry.sessions_path) if registry else None
+    store = SessionStore(config.sessions_path) if not args.policy else None
     return run_request(request, output_dir=output_dir, events=args.events, store=store,
                        output_format=args.assessment_format or args.format or default_format, modern=True)
 
@@ -257,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             return _assess(args, path)
         if args.command == "config":
             return _config_command(args, path)
-        if args.command == "tui":
+        if args.command == "tui" or (args.command is None and sys.stdin.isatty() and sys.stdout.isatty()):
             from .ui import run_ui
 
             return run_ui(path)
@@ -299,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n".join(item.name for item in reports) or "No saved reports.")
             return 0
         print("OT Safe Assessment Agent")
+        print("Start with: otsafe assess IP --review")
         parser.print_help()
         return 0
     except (ConfigError, OSError, ValueError, RecursionError, sqlite3.Error) as error:

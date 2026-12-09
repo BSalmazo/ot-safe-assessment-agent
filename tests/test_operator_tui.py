@@ -41,7 +41,7 @@ def test_navigation_assessment_and_report(tmp_path):
             assert tabs.active == "dashboard"
             await pilot.press("ctrl+g")
             assert tabs.active == "config"
-            await pilot.press("ctrl+d")
+            await pilot.press("f6")
             assert tabs.active == "doctor"
             assert "PyYAML" in str(app.query_one("#doctor-data", Static).render())
             await pilot.press("ctrl+n")
@@ -171,5 +171,124 @@ def test_siemens_view_renders_offline_capture_and_diagnostics(tmp_path):
             assert "tpkt_cotp_connection_confirm (observed)" in rendered
             assert "OPC UA DI observations · simulated" in rendered
             assert "Independently validated service identity: unavailable" in rendered
+
+    asyncio.run(scenario())
+
+
+def test_terminal_entry_point_selects_unified_workbench(tmp_path, monkeypatch):
+    from src.operator_cli import main
+
+    opened = []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr(OperatorApp, "run", lambda app: opened.append(app))
+    assert main(["--config", str(tmp_path / "config.json")]) == 0
+    assert len(opened) == 1
+
+
+@pytest.mark.parametrize("target,public", [("10.2.3.4", False), ("8.8.8.8", True)])
+def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, target, public):
+    import os
+    from textual.widgets import Button, Input
+    from src.sessions import SessionStore
+    from src.target_assessment import assess_target
+    from src.target_models import PortState
+
+    captured = []
+    path = tmp_path / "config.json"
+
+    def simulate(request, **kwargs):
+        def connector(address, port, timeout):
+            captured.append((str(address), port, timeout))
+            return PortState.OPEN
+        return assess_target(request, connector=connector, **kwargs)
+
+    monkeypatch.setattr("src.tui.assess_target", simulate)
+
+    async def scenario():
+        app = OperatorApp(path)
+        async with app.run_test(size=(112, 33)) as pilot:
+            capture = os.environ.get("OTS_CAPTURE_DIR") if not public else None
+
+            def screenshot(name):
+                if capture:
+                    app.save_screenshot(filename=name + ".svg", path=capture)
+
+            screenshot("terminal-main-menu")
+            await pilot.click("#menu-new")
+            app.query_one("#target-ip", Input).value = target
+            await pilot.pause()
+            assert app.query_one("#start", Button).disabled
+            await pilot.click("#review-scope")
+            assert "no application payload" in str(app.query_one("#new-state", Static).render())
+            assert ("Authorize public scope" if public else "Authorize and start") in str(app.query_one("#start", Button).label)
+            screenshot("terminal-scope-review")
+            await pilot.click("#decline-scope")
+            assert not captured
+            assert not load_config(path, allow_missing=True).sessions_path.exists()
+            await pilot.click("#review-scope")
+            await pilot.click("#start")
+            await wait_for(pilot, lambda: app.last_result is not None)
+            assert app.last_result.run.status is RunStatus.SUCCEEDED
+            assert captured[0][:2] == (target, 102)
+            assert not path.exists()
+            store = SessionStore(load_config(path, allow_missing=True).sessions_path)
+            assert len(store.assets()) == 1 and store.assets()[0]["alias"].startswith("target-")
+            session = store.list()[0]
+            assert session["id"] == app.session_id
+            screenshot("terminal-assessment-status")
+            app.query_one("#workspace-view", Select).value = "copilot"
+            await pilot.pause()
+            await pilot.click("#ask")
+            assert store.conversation(session["id"])
+            screenshot("terminal-copilot")
+            app.query_one("#workspace-view", Select).value = "recommendations"
+            await pilot.pause()
+            code = app.last_result.recommendations[0].code
+            app.query_one("#decision-code", Select).value = code
+            await pilot.click("#reject-check")
+            assert store.decisions(session["id"])[code] == 0
+            await pilot.press("ctrl+r")
+            await pilot.click("#current-report")
+            assert "single_target" in str(app.query_one("#report-data", Static).render())
+            screenshot("terminal-report")
+            await pilot.press("escape")
+            await pilot.click("#menu-resume")
+            app.query_one("#resume-select", Select).value = session["id"]
+            await pilot.click("#resume-session")
+            assert app.session_id == session["id"]
+            assert len(captured) == 1
+
+    asyncio.run(scenario())
+
+
+def test_update_menu_displays_notes_before_operator_prepares_command(tmp_path, monkeypatch):
+    from textual.widgets import Button
+    from src.updates import Release
+
+    requests = []
+    release = Release("v2.0.0-rc.3", "Official release notes")
+    monkeypatch.setattr("src.tui.check_release", lambda installed: release)
+
+    def prepare(selected):
+        requests.append(selected)
+        return "verified installer command"
+
+    monkeypatch.setattr("src.tui.verified_upgrade_command", prepare)
+
+    async def scenario():
+        app = OperatorApp(tmp_path / "config.json")
+        async with app.run_test(size=(112, 33)) as pilot:
+            await pilot.click("#menu-updates")
+            approve = app.query_one("#prepare-update", Button)
+            assert approve.disabled
+            await pilot.click("#check-updates")
+            await wait_for(pilot, lambda: not approve.disabled)
+            data = app.query_one("#update-data", Static)
+            assert "Official release notes" in str(data.render())
+            assert not requests
+            await pilot.click("#prepare-update")
+            await wait_for(pilot, lambda: "verified installer command" in str(data.render()))
+            assert requests == [release]
 
     asyncio.run(scenario())

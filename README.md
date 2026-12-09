@@ -1,24 +1,19 @@
 # OT Safe Assessment Agent
 
-**Release candidate 2.0.0-rc.2.** Consulte [instalação e upgrade](INSTALL.md) ou [notas do RC](RELEASE_NOTES.md). A interface local não exige conta, senha ou provedor de IA.
+**Release candidate 2.0.0-rc.3.** See [installation and upgrade](INSTALL.md) and [release notes](RELEASE_NOTES.md).
 
-Local assessment foundation for authorized OT work. The Workbench supports passive inventory reporting and a bounded single-target workflow using offline evidence or authorized TCP connections. Linux x86_64 and AArch64 are target platforms for Python 3.11 and 3.12.
+OT Safe is a local workbench for authorized defensive assessment. Run `otsafe` in a terminal, select **New Assessment**, enter one authorized IP, and review and approve the proposed scope. Evidence, copilot, decisions and reports stay in the same terminal session. The managed installer includes the terminal workbench by default. Linux x86_64 and AArch64 are supported targets for Python 3.11, 3.12 and 3.13.
 
-## Installed operator CLI
+## Automation and optional Web
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-otsafe
 otsafe doctor
-otsafe config add sample-s7-1200 192.0.2.10   --fixture data/target_fixtures/s7-1200.json --port 102
-otsafe sample-s7-1200
-otsafe assess sample-s7-1200 --format json
+otsafe assess 127.0.0.1 --review
 otsafe reports
+otsafe web
 ```
 
-Install `.[tui]` to use `otsafe tui`. Registration by fixture is offline. Live connectivity must be explicitly authorized for the exact registered IP and port set. The [operator guide](docs/operator-workbench.md) covers reusable configuration, the TUI, capability status and measurements.
+The [operator guide](docs/operator-workbench.md) covers saved scopes, explicit policies, structured output and the terminal workspace.
 
 ## Install and run
 
@@ -49,7 +44,7 @@ See the [Siemens intelligence guide](docs/siemens-intelligence.md) for target-bo
 
 See the [industrial identification and laboratory guide](docs/industrial-identification.md) for offline PCAP and OPC UA DI diagnostic imports.
 
-## Histórico, pesquisa e Workbench Web
+## History, research and local Web
 
 ```bash
 otsafe sessions list
@@ -57,12 +52,12 @@ otsafe web
 otsafe research CVE-2024-12345 --source nvd
 ```
 
-A Web escuta em loopback e usa o mesmo escopo que CLI e TUI. A URL impressa no terminal abre a sessão local. O cache de pesquisa funciona offline; `--online` autoriza uma consulta pública por CVE, sem enviar dados do alvo. O copiloto funciona sem IA e pode usar OpenAI explicitamente pela CLI.
+The optional Web workbench binds to loopback and uses the same policy and evidence contracts. Advisory research uses the local cache by default. An explicit online lookup sends a public CVE identifier. The copilot runs locally by default, with optional OpenAI available through the CLI.
 
 - [Workbench local](docs/web.md)
-- [Sessões, backup e retenção](docs/sessions.md)
+- [Sessions, backup and retention](docs/sessions.md)
 - [Pesquisa e cache](docs/security-research.md)
-- [Copiloto e egress opcional](docs/copilot.md)
+- [Copilot e egress opcional](docs/copilot.md)
 
 ## Migration from the audited baseline
 

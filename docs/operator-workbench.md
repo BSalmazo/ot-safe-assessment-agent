@@ -12,6 +12,8 @@ python -m pip install '.[tui]'
 
 ## Register a target once
 
+In an interactive terminal, run `otsafe` to open the main menu. New Assessment requires one IP. Review shows the exact scope and offers explicit authorization or decline, including for public IPs. The workspace selector stays available during the run. Escape returns to the main menu, Ctrl+N opens New Assessment, Ctrl+P shows progress, Ctrl+R opens reports, and F6 shows diagnostics. Resume Assessment opens a saved workspace without network activity.
+
 Commands default to `${XDG_CONFIG_HOME:-$HOME/.config}/otsafe/config.json`. Use a separate config file for an example or lab so its policies and reports stay isolated.
 
 ```bash
@@ -29,7 +31,7 @@ otsafe --config ./lab/config.json tui
 
 After registration in the default configuration, the short form is simply `otsafe sample-s7-1200` or `otsafe assess 192.0.2.10`. A target name must match the fixture's `asset_id`. Output mode `plain` provides a terminal summary; `json` produces one result object on stdout. `--events` emits JSON Lines on stderr. JSON/event automation for interactive mode must supply `--check` options rather than prompting. Report filenames can be looked up with `otsafe reports --show FILENAME`.
 
-The fully explicit `otsafe assess IP --asset-id … --policy … --port … --fixture …` path and the existing commands in the [target guide](target-assessment.md) are still supported. Explicit options cannot widen a saved registration. They require a complete explicit request and policy. Missing, invalid or ambiguous registration blocks before assessment I/O.
+The fully explicit `otsafe assess IP --asset-id … --policy … --port … --fixture …` path and the existing commands in the [target guide](target-assessment.md) are still supported. Explicit options cannot widen a saved registration. They require a complete explicit request and policy. When no saved scope matches a literal IP, a first-run scope can be reviewed using `--review`. Noninteractive execution requires `--approve` and public IPs require `--allow-public` in the CLI.
 
 For a real but local demonstration, start an isolated loopback listener on TCP/18080 first. The approved address and port are registered explicitly:
 
