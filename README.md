@@ -1,6 +1,6 @@
 # OT Safe Assessment Agent
 
-**Release candidate 2.0.0-rc.1.** Consulte [instalação e upgrade](INSTALL.md) ou [notas do RC](RELEASE_NOTES.md). A interface local não exige conta, senha ou provedor de IA.
+**Release candidate 2.0.0-rc.2.** Consulte [instalação e upgrade](INSTALL.md) ou [notas do RC](RELEASE_NOTES.md). A interface local não exige conta, senha ou provedor de IA.
 
 Local assessment foundation for authorized OT work. The Workbench supports passive inventory reporting and a bounded single-target workflow using offline evidence or authorized TCP connections. Linux x86_64 and AArch64 are target platforms for Python 3.11 and 3.12.
 

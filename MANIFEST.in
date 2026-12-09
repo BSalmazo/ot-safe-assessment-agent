@@ -1,8 +1,8 @@
 include AGENTS.md CHANGELOG.md DEVELOPMENT_STATUS.md README.md
 include INSTALL.md RELEASE_READINESS.md RELEASE_NOTES.md
-include install.sh uninstall.sh release-constraints.txt requirements-core.txt requirements-dev.txt
+include install.sh uninstall.sh rollback.sh release-constraints.txt requirements-core.txt requirements-dev.txt
 recursive-include docs *.md
 recursive-include config *.yaml
 recursive-include data *.json *.xml *.pcap
 recursive-include tests *.py
-recursive-include scripts release-bundle.sh test-install.sh
+recursive-include scripts release-bundle.sh test-install.sh publish-rc.sh review-artifacts.py

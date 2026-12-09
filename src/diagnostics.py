@@ -25,7 +25,7 @@ def dependency_status() -> dict:
     system = platform.system()
     architecture = platform.machine().lower()
     platform_supported = system == "Linux" and architecture in {"x86_64", "amd64", "aarch64", "arm64"}
-    python_supported = sys.version_info[:2] in {(3, 11), (3, 12)}
+    python_supported = sys.version_info[:2] in {(3, 11), (3, 12), (3, 13)}
     required = {"PyYAML": _module("yaml", "PyYAML")}
     optional = {"openai": _module("openai", "openai"), "paramiko": _module("paramiko", "paramiko"), "textual": _module("textual", "textual")}
     for name in ("ping", "curl", "nmap", "whatweb", "nuclei", "searchsploit"):

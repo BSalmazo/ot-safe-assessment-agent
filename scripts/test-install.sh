@@ -29,6 +29,12 @@ test "$count" = 1
 old_path=$(readlink "$command")
 "$bundle/install.sh" --offline "${@:2}"
 test "$old_path" != "$(readlink "$command")"
+if [[ -x "$bundle/rollback.sh" ]]; then
+    new_path=$(readlink "$command")
+    "$bundle/rollback.sh"
+    test "$(readlink "$command")" = "$old_path"
+    ln -sfn "$new_path" "$command"
+fi
 test "$before" = "$(sha256sum "$config")"
 test "$count" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)"
 "$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'

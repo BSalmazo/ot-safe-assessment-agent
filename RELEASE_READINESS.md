@@ -1,10 +1,10 @@
-# Prontidão do RC 2.0.0-rc.1
+# Prontidão do RC 2.0.0-rc.2
 
-O RC é voltado a uma estação local de operador. Entrega avaliação IP-first, evidência Siemens importada e simulada, captura offline, consulta pública de advisories com cache, copiloto offline, sessões SQLite e CLI/TUI/Web. A distribuição inclui wheel portátil, sdist e bundle offline com wheels PyYAML para Linux x86_64 e AArch64 em Python 3.11/3.12.
+O RC é voltado a uma estação local de operador. Entrega avaliação IP-first, evidência Siemens importada e simulada, captura offline, consulta pública de advisories com cache, copiloto offline, sessões SQLite e CLI/TUI/Web. A distribuição inclui wheel portátil, sdist e bundle offline com wheels PyYAML para Linux x86_64 e AArch64 em Python 3.11/3.12/3.13.
 
 ## Evidência e critérios
 
-- A matriz do PR usa runners Ubuntu nativos x86_64 e ARM64, ambos em Python 3.11 e 3.12. Ela testa instalação offline do wheel, uma avaliação simulada, upgrade e remoção. Consulte os checks do commit que acompanha o artefato. A validação extra em Chromium é local, em x86_64.
+- A matriz do PR usa runners Ubuntu nativos x86_64 e ARM64, ambos em Python 3.11, 3.12 e 3.13. Ela testa instalação offline do wheel, uma avaliação simulada, upgrade e remoção. Consulte os checks do commit que acompanha o artefato. A validação extra em Chromium é local, em x86_64.
 - O bundle usa wheels públicas, versões limitadas e SHA256. A operação ordinária não instala pacotes nem requer API key ou conta. A configuração e os dados ficam fora das versões instaladas.
 - O relatório de testes e as capturas reais de interface acompanham a distribuição preparada. A publicação final permanece decisão do responsável pelo repositório.
 

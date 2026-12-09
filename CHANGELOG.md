@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-rc.2
+
+- Add Python 3.13, a six-platform wheelhouse, Debian 13 ARM64 validation and rollback.
+- Build, inspect and validate release assets before publishing with a dedicated GitHub Actions token.
+
 ## 2.0.0-rc.1
 
 - Add bounded NVD, CVE.org, KEV and EPSS queries, offline CSAF imports and cache provenance.

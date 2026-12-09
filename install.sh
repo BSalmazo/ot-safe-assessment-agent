@@ -18,8 +18,9 @@ while (($#)); do
     shift
 done
 
-"$python" -c 'import platform,sys; sys.exit(0 if sys.version_info[:2] in {(3,11),(3,12)} and platform.system()=="Linux" and platform.machine() in {"x86_64","aarch64"} else 1)' ||
-    { printf 'Linux x86_64/AArch64 and Python 3.11 or 3.12 are required.\n' >&2; exit 1; }
+command -v "$python" >/dev/null || { printf 'Python missing. On Debian 13 install python3 and python3-venv via your system administrator.\n' >&2; exit 1; }
+"$python" -c 'import platform,sys; sys.exit(0 if sys.version_info[:2] in {(3,11),(3,12),(3,13)} and platform.system()=="Linux" and platform.machine() in {"x86_64","aarch64"} else 1)' ||
+    { printf 'Linux x86_64/AArch64 and Python 3.11, 3.12 or 3.13 are required.\n' >&2; exit 1; }
 
 mkdir -p -- "$data/versions" "$bin"
 data=$(cd -- "$data" && pwd -P)
@@ -41,7 +42,7 @@ if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     (cd -- "$root/wheels" && sha256sum --quiet --check SHA256SUMS)
 fi
 
-version=$(mktemp -d "$data/versions/rc1.XXXXXXXX")
+version=$(mktemp -d "$data/versions/rc2.XXXXXXXX")
 cleanup() {
     if [[ -n "$version" && $(readlink -- "$entry" 2>/dev/null || true) != "$version/bin/otsafe" ]]; then
         rm -rf -- "$version"
@@ -49,10 +50,13 @@ cleanup() {
 }
 trap cleanup EXIT
 touch "$version/.otsafe-managed"
-"$python" -m venv "$version"
+if ! "$python" -m venv "$version"; then
+    printf 'Could not create a private venv. On Debian 13 ask your administrator to run: sudo apt install python3-venv\n' >&2
+    exit 1
+fi
 if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install --no-index --only-binary=:all: \
-        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc1"
+        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc2"
 else
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install \
         -c "$root/release-constraints.txt" "$root$extra"
@@ -75,6 +79,7 @@ try:
             old.parent.parent / ".otsafe-managed"
         ).is_file():
             raise SystemExit("Existing command is not managed by this installer.")
+        (executable.parent.parent / ".otsafe-previous").symlink_to(old)
     os.replace(temporary, destination)
 finally:
     temporary.unlink(missing_ok=True)
