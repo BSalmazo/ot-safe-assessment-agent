@@ -78,3 +78,10 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 | Unknown | No application operation | Explicit unknown identity and protection state | Unavailable |
 
 `otsafe protocols` provides the full typed registry. [Industrial lab and evidence guide](industrial-lab.md)
+
+## RC.6 additions
+
+| Capability | Validated behavior | Limits |
+|---|---|---|
+| Modbus TCP | Basic Device Identification against the built-in loopback responder. Offline matched request/response evidence from complete classic-PCAP frames. | No register operations, live target Modbus requests, stream reassembly, or external/physical Modbus compatibility claim. |
+| Lab-to-report | One reviewed offline workflow from a completed isolated simulator validation to saved session, report and copilot. | No protocol operation is replayed during assessment. |

@@ -24,3 +24,9 @@ No physical equipment or internet-facing industrial target will be contacted. Ap
 - Conversation lookup validates a session by indexed ID instead of loading its report. CLI help defers importing the assessment engine. History accepts an asset filter.
 - A completed Lab validation can open a scope review and produce a normal persisted assessment and readable report without manually handling JSON. The review defaults to Decline. The new interaction exposed an existing modal focus defect. Tab and Shift+Tab now work in modal dialogs.
 - Local comparison on the same x86_64 executor and a 10,000-session synthetic database. History open and list median changed from 4.60 ms to 0.49 ms over 18 calls. Conversation lookup for a 150 KB report changed from 0.39 ms to 0.07 ms over 30 calls. CLI help from 76.92 ms to 58.30 ms over seven subprocess launches. These are local medians, with no native ARM latency claim.
+
+## Cycle 2 — Bounded Modbus intelligence
+
+- Implemented Basic Device Identification for a built-in synthetic loopback responder. The validated client checks transaction, unit and expected synthetic vendor/product/revision. Firmware stays unknown for this adapter.
+- Classic PCAP now recognizes a complete request/reply pair through scoped endpoints, transaction and unit within a bounded correlation window. The report retains structural observations, including multiple structures seen on one flow, and does not retain Modbus object strings. Truncated, unmatched and stale frames were tested. Existing COTP and OPC UA fixture tests remain intact.
+- Focused validation recorded 33 passed with Mosquitto skipped in the regular local environment. The native optional lab jobs exercise Mosquitto separately.

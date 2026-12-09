@@ -80,7 +80,9 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
             f"Origin: {label(capture.get('origin'))}.",
         ), ("Direction", "Port", "Service", "Confidence"), tuple((
             label(row.get("direction")), label(row.get("target_port")), label(row.get("service")),
-            label(row.get("confidence")),
+            label(row.get("confidence")) + (
+                " · " + _joined(row["structural_observations"]) if row.get("structural_observations") else ""
+            ),
         ) for row in _members(capture.get("flows")))))
     if diagnostics:
         items.append(Section("Diagnostic export", (

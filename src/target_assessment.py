@@ -269,7 +269,7 @@ def assess_target(
         known = any(flow.confidence == "observed" for flow in capture.flows)
         recommendations += (Recommendation(
             "review_capture_provenance",
-            ("The capture contains a structurally observed TPKT/COTP response." if known else
+            ("The capture contains bounded structural protocol evidence." if known else
              "The capture supplies transport metadata but no structurally confirmed service.")
             + " Independently confirm the acquisition source and device identity.",
             ("operator-approved capture and matched target scope",),

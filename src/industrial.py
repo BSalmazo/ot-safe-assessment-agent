@@ -66,7 +66,9 @@ REGISTRY = {
              diagnostics="Normalized Siemens identity import", validation=Validation.OFFLINE),
         _tcp(Protocol.S7_PLUS, offline="Normalized Siemens evidence; no Plus decoder",
              validation=Validation.OFFLINE),
-        _tcp(Protocol.MODBUS),
+        _tcp(Protocol.MODBUS, offline="Matched complete basic Device Identification exchanges in classic PCAP",
+             simulator="Synthetic loopback Modbus TCP responder", validation=Validation.SIMULATOR,
+             compatibility="Basic Device Identification only; no physical-device claim"),
         _tcp(Protocol.OPC_UA, offline="Normalized identity and security mode evidence",
              diagnostics="OPC UA DI NodeSet2 export", validation=Validation.OFFLINE,
              encryption="Imported security modes and separately recorded transport observations"),
@@ -100,6 +102,9 @@ class Field(StrEnum):
     CATEGORY = "device_category"
     HARDWARE = "hardware_model"
     REVISION = "hardware_revision"
+    DEVICE_REVISION = "device_revision"
+    ORDER_NUMBER = "order_number"
+    INTERFACES = "communication_interfaces"
     FIRMWARE = "firmware"
     SOFTWARE = "software_version"
     PROTOCOL = "protocol_family"

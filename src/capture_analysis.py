@@ -8,12 +8,14 @@ from struct import unpack
 
 from .contracts import IPAddress
 from .local_evidence import read_regular_file
+from .modbus_evidence import basic_request, basic_response
 from .target_models import Origin
 
 MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 MAX_PACKETS = 4096
 MAX_FLOWS = 128
 MAX_PEERS = 128
+MAX_PENDING_MODBUS = 128
 MAGIC = {
     b"\xd4\xc3\xb2\xa1": ("<", 1_000_000),
     b"\xa1\xb2\xc3\xd4": (">", 1_000_000),
@@ -43,6 +45,7 @@ class Flow:
     service: str | None
     confidence: ServiceConfidence
     provenance: str = "offline_pcap"
+    structural_observations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,7 +137,7 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
         raise ValueError("unsupported PCAP version, snapshot length or link type")
 
     cursor, packets, scoped = 24, 0, 0
-    peers, flows = {}, {}
+    peers, flows, pending = {}, {}, {}
     while cursor < len(raw):
         packets += 1
         if packets > MAX_PACKETS or cursor + 16 > len(raw):
@@ -169,12 +172,37 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
             microseconds=fraction if units == 1_000_000 else fraction // 1000,
         )).isoformat()
         service, confidence = _classification(transport, target_port, body if complete else b"")
-        count, start, end, old_service, old_confidence = flows.get(key, (0, timestamp, timestamp, None, None))
-        if old_confidence is ServiceConfidence.OBSERVED:
-            service, confidence = old_service, old_confidence
-        flows[key] = count + 1, min(start, timestamp), max(end, timestamp), service, confidence
+        if complete and transport == "tcp":
+            endpoint = peer, target_port, peer_port
+            captured_at = seconds * units + fraction
+            if not outgoing and (request := basic_request(body)):
+                if len(pending) >= MAX_PENDING_MODBUS:
+                    pending.pop(next(iter(pending)))
+                pending[(*endpoint, request.transaction, request.unit)] = (captured_at, packets)
+            elif outgoing and (response := basic_response(body)):
+                seen = pending.pop((*endpoint, response.transaction, response.unit), None)
+                if seen and 0 <= captured_at - seen[0] <= 5 * units and packets - seen[1] <= 64:
+                    service, confidence = "modbus_tcp_device_identification", ServiceConfidence.OBSERVED
+        count, start, end, hints, observed = flows.get(key, (0, timestamp, timestamp, set(), set()))
+        if confidence is ServiceConfidence.OBSERVED:
+            observed.add(service)
+        elif service:
+            hints.add(service)
+        flows[key] = count + 1, min(start, timestamp), max(end, timestamp), hints, observed
+    results = []
+    for key, (count, start, end, hints, observed) in flows.items():
+        if len(observed) > 1:
+            service, confidence = "multiple_structural_observations", ServiceConfidence.OBSERVED
+        elif observed:
+            service, confidence = next(iter(observed)), ServiceConfidence.OBSERVED
+        elif hints:
+            service, confidence = next(iter(hints)), ServiceConfidence.HYPOTHESIS
+        else:
+            service, confidence = None, ServiceConfidence.UNSUPPORTED
+        results.append(Flow(*key, count, start, end, service, confidence,
+                            structural_observations=tuple(sorted(observed))))
     return CaptureAnalysis(
         "ethernet" if link == 1 else "raw_ip", packets, scoped,
-        tuple(Flow(*key, *metadata) for key, metadata in flows.items()),
+        tuple(results),
         Origin.SIMULATED if synthetic else Origin.IMPORTED,
     )

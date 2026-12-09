@@ -8,6 +8,8 @@ from ipaddress import ip_address, ip_network
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Thread
+from socketserver import BaseRequestHandler, TCPServer
+from struct import pack
 from time import monotonic, sleep
 import json
 import shutil
@@ -17,6 +19,7 @@ import subprocess
 
 from .industrial import Protocol, fields
 from .target_evidence import read_evidence_json
+from .modbus_evidence import basic_request, basic_response
 
 LOOPBACK = "127.0.0.1"
 PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
@@ -24,6 +27,7 @@ PROFILES = {
     Protocol.HTTP: ("Example Controls", "Edge Lab", "synthetic gateway"),
     Protocol.HTTPS: ("Northstar Automation", "Secure Lab", "synthetic controller"),
     Protocol.MQTT: ("Fixture Systems", "Telemetry Lab", "synthetic broker"),
+    Protocol.MODBUS: ("Rivermill Instruments", "Modbus Lab", "synthetic controller"),
 }
 MARKER = b"OTSAFE-SYNTHETIC-LAB\n"
 
@@ -167,8 +171,57 @@ def _mqtt_check(root):
     raise ValueError("Mosquitto did not start on the isolated listener.")
 
 
+def _frame(transaction, unit, pdu):
+    return pack("!HHHB", transaction, 0, len(pdu) + 1, unit) + pdu
+
+
+def _read_frame(stream):
+    header = stream.read(6)
+    if len(header) != 6:
+        return b""
+    length = int.from_bytes(header[4:6], "big")
+    return header + stream.read(length) if 5 <= length <= 254 else b""
+
+
+class _ModbusIdentityLab(BaseRequestHandler):
+    def handle(self):
+        self.request.settimeout(1)
+        with self.request.makefile("rb") as stream:
+            query = basic_request(_read_frame(stream))
+        if query is None:
+            return
+        vendor, product, _ = PROFILES[Protocol.MODBUS]
+        values = (vendor.encode("ascii"), product.encode("ascii"), b"1.0")
+        objects = b"".join(bytes((index, len(value))) + value for index, value in enumerate(values))
+        self.request.sendall(_frame(query.transaction, query.unit, bytes.fromhex("2b0e0101000003") + objects))
+
+
+def _modbus_check(_root):
+    with TCPServer((LOOPBACK, 0), _ModbusIdentityLab) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
+        worker.start()
+        try:
+            with socket.create_connection(server.server_address, timeout=1) as connection:
+                connection.sendall(_frame(1, 1, bytes.fromhex("2b0e0100")))
+                with connection.makefile("rb") as stream:
+                    response = basic_response(_read_frame(stream))
+            if response is None or response.transaction != 1 or response.unit != 1:
+                raise ValueError("The synthetic Modbus identity response could not be matched.")
+            values = dict(response.objects)
+            vendor, product, _ = PROFILES[Protocol.MODBUS]
+            if (values[0], values[1], values[2]) != (vendor, product, "1.0"):
+                raise ValueError("The synthetic Modbus identity did not match ground truth.")
+            return {"manufacturer": values[0], "product_family": values[1], "device_revision": values[2],
+                    "encryption": "unencrypted", "protocol_variant": "Basic Device Identification"}, "Modbus loopback fixture"
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)
+
+
 def list_adapters():
     return {
+        Protocol.MODBUS: {"available": True, "backend": "Read-only synthetic responder",
+                          "operation": "Basic Device Identification"},
         Protocol.HTTP: {"available": True, "backend": "Python HTTPServer", "operation": "GET /health"},
         Protocol.HTTPS: {"available": bool(shutil.which("openssl")), "backend": "Python/OpenSSL",
                          "operation": "Verified TLS and GET /health"},
@@ -186,12 +239,18 @@ def run_lab(adapter, *, record_for=None):
     with TemporaryDirectory(prefix="otsafe-lab-") as directory:
         root = Path(directory)
         try:
-            observed, implementation = (_mqtt_check(root) if adapter is Protocol.MQTT
-                                        else _http_check(adapter, root))
+            if adapter is Protocol.MODBUS:
+                observed, implementation = _modbus_check(root)
+            elif adapter is Protocol.MQTT:
+                observed, implementation = _mqtt_check(root)
+            else:
+                observed, implementation = _http_check(adapter, root)
         except (OSError, subprocess.SubprocessError) as error:
             raise ValueError("The loopback simulator could not complete its validation.") from error
     values = {"manufacturer": vendor, "product_family": family, "device_category": category,
-              "firmware": "1.0", "protocol_family": adapter, **observed}
+              "protocol_family": adapter, **observed}
+    if adapter is not Protocol.MODBUS:
+        values["firmware"] = "1.0"
     fields(values)
     record = {
         "schema_version": 1, "target": target,

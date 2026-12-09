@@ -166,3 +166,43 @@ def test_truncated_ip_datagram_cannot_promote_port_hint(tmp_path):
     result = analyze_capture(path, TARGET)
     assert result.flows[0].service == "iso_on_tcp_or_s7"
     assert result.flows[0].confidence is ServiceConfidence.HYPOTHESIS
+
+
+def _modbus_trace(tmp_path, *, transaction=7, reply_unit=1, stale=False, malformed=False):
+    peer = ip_address("192.0.2.11")
+
+    def frame(src, dst, sport, dport, body):
+        tcp = pack("!HHIIBBHHH", sport, dport, 1, 0, 0x50, 0x18, 4096, 0, 0) + body
+        return pack("!BBHHHBBH", 0x45, 0, 20 + len(tcp), 1, 0, 64, 6, 0) + src.packed + dst.packed + tcp
+
+    def mbap(identifier, unit, payload):
+        return pack("!HHHB", identifier, 0, len(payload) + 1, unit) + payload
+
+    request = mbap(7, 1, bytes.fromhex("2b0e0100"))
+    objects = b"\x00\x06Vendor\x01\x05Model\x02\x031.0"
+    response = mbap(transaction, reply_unit, bytes.fromhex("2b0e0101000003") + objects)
+    records = [
+        frame(peer, TARGET, 43000, 15502, request),
+        frame(TARGET, peer, 15502, 43000, response[:-1] if malformed else response),
+    ]
+    path = tmp_path / "device-id.pcap"
+    path.write_bytes(pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + b"".join(
+        pack("<IIII", 1_767_000_000 + i * (6 if stale else 1), 0, len(record), len(record)) + record
+        for i, record in enumerate(records)
+    ))
+    return path
+
+
+def test_modbus_capture_matches_request_and_does_not_export_device_payload(tmp_path):
+    result = analyze_capture(_modbus_trace(tmp_path), TARGET, synthetic=True)
+    observed = result.flows[1]
+    assert observed.target_port == 15502
+    assert observed.confidence is ServiceConfidence.OBSERVED
+    assert observed.structural_observations == ("modbus_tcp_device_identification",)
+    assert "Vendor" not in repr(result) and "Model" not in repr(result)
+
+
+@pytest.mark.parametrize("options", [{"transaction": 8}, {"reply_unit": 2}, {"stale": True}, {"malformed": True}])
+def test_modbus_capture_ignores_unmatched_or_incomplete_responses(tmp_path, options):
+    result = analyze_capture(_modbus_trace(tmp_path, **options), TARGET)
+    assert all(row.confidence is not ServiceConfidence.OBSERVED for row in result.flows)

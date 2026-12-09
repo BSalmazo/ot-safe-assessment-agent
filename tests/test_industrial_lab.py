@@ -25,7 +25,7 @@ def test_registry_covers_transports_without_active_support_claims():
     assert set(rows) == set(Protocol)
     assert rows[Protocol.PROFINET]["transport"] == "Ethernet"
     assert "Layer 2" in rows[Protocol.ETHERCAT]["constraint"]
-    assert rows[Protocol.MODBUS]["validation"] == "catalog_only"
+    assert rows[Protocol.MODBUS]["validation"] == "loopback_simulator"
     assert rows[Protocol.UNKNOWN]["live_target"] == "No application operations"
     assert "never" in rows[Protocol.S7]["confidence"]
 
@@ -72,7 +72,7 @@ def test_vendor_advisory_correlation_is_candidate_only(tmp_path):
     assert not advisory_candidates(catalog, summarize(import_evidence(FIXTURES / "opc-device.json", "127.0.0.1")))
 
 
-@pytest.mark.parametrize("adapter,want", [("http", "unencrypted"), ("https", "encrypted"), ("mqtt", "unencrypted")])
+@pytest.mark.parametrize("adapter,want", [("http", "unencrypted"), ("https", "encrypted"), ("mqtt", "unencrypted"), ("modbus_tcp", "unencrypted")])
 def test_local_protocol_interop(adapter, want, tmp_path):
     if not list_adapters()[adapter]["available"]:
         if os.environ.get("OTSAFE_REQUIRE_LAB") == "1":
@@ -88,6 +88,9 @@ def test_local_protocol_interop(adapter, want, tmp_path):
     assert observed["protocol_family"]["value"] == adapter
     assert observed["encryption"]["value"] == want
     assert observed["encryption"]["observations"][0]["confidence"] == "simulated"
+    if adapter == "modbus_tcp":
+        assert observed["device_revision"]["value"] == "1.0"
+        assert observed["firmware"]["status"] == "unknown"
     if adapter == "https":
         assert observed["tls_version"]["value"].startswith("TLSv")
         assert len(observed["certificate_sha256"]["value"]) == 64
