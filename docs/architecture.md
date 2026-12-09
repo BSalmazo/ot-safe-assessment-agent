@@ -52,3 +52,7 @@ The catalog and sample CVE mappings illustrate report plumbing. They are declare
 ## Phase 05 Siemens industrial intelligence
 
 The [Siemens architecture and evidence guide](siemens-intelligence.md) defines separate identity parsing and normalization, advisory applicability and capability/recommendation projection. The existing engine validates target binding before transport, incorporates the Siemens view into assessment snapshots and renders the same result in CLI and TUI. No duplicate transport path or authorization rule is added.
+
+## Integração do release
+
+`src/sessions.py` liga eventos e resultados do motor a sessões SQLite versionadas. CLI, TUI e Web usam o mesmo adaptador de execução persistente nos fluxos cadastrados. A interface local recupera snapshots, sem possuir autoridade para ampliar o escopo. `src/research_connectors.py` guarda registros de fontes públicas independentemente da evidência de alvo. O copiloto projeta a evidência para leitura determinística ou, com aprovação explícita, para um provedor opcional. `src/report_exports.py` fornece JSON, HTML e CSV para CLI e Web.

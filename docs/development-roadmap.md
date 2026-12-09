@@ -16,3 +16,5 @@ The [legacy migration plan](legacy-migration.md) tracks discovery, target and we
 Phase 05 delivers the [offline Siemens identity and advisory layer](siemens-intelligence.md). The simulator and physical laboratory gates must be satisfied before publishing active identification compatibility.
 
 Phase 05B adds bounded [offline capture and NodeSet2 diagnostic adapters](industrial-identification.md). Next validate a licensed isolated simulator and actual approved exports before implementing or claiming remotely validated PLC or simulator identity.
+
+As fases 06–11 do RC acrescentam [pesquisa pública](security-research.md), [copiloto](copilot.md), [sessões](sessions.md), [Workbench Web](web.md), validação integrada e distribuição offline. O backlog mantém aquisição remota Siemens validada em simulador, edição Web de políticas, ingestão Web e conectores adicionais de documentação.

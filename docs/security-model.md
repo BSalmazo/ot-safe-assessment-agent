@@ -40,3 +40,7 @@ These controls govern supported entry points and repository-owned transports. A 
 Inventory metadata is untrusted. JSON export uses opaque asset aliases, catalog-authored text and bounded facts; the AI client receives a narrower numeric projection. Do not copy raw reports or credentials into provider requests. Provider failures expose status codes rather than exception details. Core runs generate no raw evidence dumps, shared runtime asset file or credential cache. Legacy files can contain material captured by earlier releases and are not redacted retroactively. Operators should protect existing legacy files and configured provider credentials according to their retention and access policy.
 
 The current state adapter uses atomic replacement. Concurrent use of the same legacy state key would still need transactions or locking to preserve read-modify-write updates. The passive pipeline does not use this mutable state.
+
+## Controles do RC
+
+A interface Web escuta somente em loopback e exige token efêmero por instância, Host local exato e origem compatível. A sessão persistente armazena projeções de evidência e históricos sem IP bruto, e uma execução vinculada revalida o mesmo ativo. Pesquisa pública aceita apenas CVEs validados e fontes fixas. A egress OpenAI é opt-in na CLI e recebe só referências, classes e confiança. HTML exportado é escapado e as células CSV neutralizam prefixos de fórmulas.

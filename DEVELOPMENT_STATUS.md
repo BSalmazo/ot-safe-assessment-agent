@@ -6,7 +6,7 @@ Baseline auditado: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. Branch: `feature/
 - [x] 07 · Copiloto interativo determinístico e provider opcional com projeção e referências validadas.
 - [x] 08 · Sessões SQLite, histórico, comparação e manutenção de dados.
 - [x] 09 · Interface Web local compartilhando o motor e os relatórios.
-- [ ] 10 · Revisão integrada, testes, documentação de segurança e validação de plataforma.
+- [x] 10 · Revisão integrada, testes, documentação de segurança e validação de plataforma.
 - [ ] 11 · Wheel/sdist, bundle offline, instalador, upgrade, SHA256 e preparação do PR.
 
 Limitações de partida: nenhuma identificação Siemens remota ou interoperabilidade com simulador/PLC validada; AArch64 nativo pendente. Publicação depende da permissão do repositório.

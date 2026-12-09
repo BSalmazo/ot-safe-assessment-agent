@@ -70,7 +70,7 @@ def _ethernet(packet: bytes) -> tuple[int, bytes] | None:
     return protocol, packet[cursor:]
 
 
-def _ip(packet: bytes, link: int) -> tuple[IPAddress, IPAddress, int, bytes] | None:
+def _ip(packet: bytes, link: int) -> tuple[IPAddress, IPAddress, int, bytes, bool] | None:
     if link == 1:
         ethernet = _ethernet(packet)
         if ethernet is None:
@@ -90,10 +90,10 @@ def _ip(packet: bytes, link: int) -> tuple[IPAddress, IPAddress, int, bytes] | N
         flags = int.from_bytes(packet[6:8], "big")
         if not 20 <= offset <= size or flags & 0x3FFF:
             return None
-        return ip_address(packet[12:16]), ip_address(packet[16:20]), packet[9], packet[offset:size]
+        return ip_address(packet[12:16]), ip_address(packet[16:20]), packet[9], packet[offset:size], len(packet) >= size
     if version == 6 and len(packet) >= 40:
         size = int.from_bytes(packet[4:6], "big")
-        return ip_address(packet[8:24]), ip_address(packet[24:40]), packet[6], packet[40:40 + size]
+        return ip_address(packet[8:24]), ip_address(packet[24:40]), packet[6], packet[40:40 + size], len(packet) >= 40 + size
     return None
 
 
@@ -147,7 +147,7 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
         cursor += captured
         if packet is None:
             continue
-        source, destination, protocol, data = packet
+        source, destination, protocol, data, complete = packet
         if source != target and destination != target:
             continue
         segment = _transport(protocol, data)
@@ -168,7 +168,7 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
         timestamp = (datetime.fromtimestamp(seconds, UTC) + timedelta(
             microseconds=fraction if units == 1_000_000 else fraction // 1000,
         )).isoformat()
-        service, confidence = _classification(transport, target_port, body)
+        service, confidence = _classification(transport, target_port, body if complete else b"")
         count, start, end, old_service, old_confidence = flows.get(key, (0, timestamp, timestamp, None, None))
         if old_confidence is ServiceConfidence.OBSERVED:
             service, confidence = old_service, old_confidence

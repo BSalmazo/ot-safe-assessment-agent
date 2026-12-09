@@ -86,6 +86,17 @@ def _matches(candidate):
                     )
 
 
+def _cvss_blocks(rows):
+    results = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key, block in row.items():
+            if key.lower().startswith("cvss") and isinstance(block, dict):
+                results.append({name: block.get(name) for name in ("version", "baseScore", "vectorString")})
+    return tuple(results[:12])
+
+
 def normalize(source: ResearchSource, data: dict, reference: str, identifier: str = "") -> list[AdvisoryRecord]:
     if source is ResearchSource.NVD:
         records = []
@@ -123,7 +134,8 @@ def normalize(source: ResearchSource, data: dict, reference: str, identifier: st
         return [AdvisoryRecord(
             source, reference, cve, (cve,), clean_text(meta.get("datePublished")), clean_text(meta.get("dateUpdated")),
             next(iter(_text_rows(cna.get("descriptions", []), "value")), ""),
-            next(iter(_text_rows(cna.get("solutions", []), "value")), ""), applicability=affected,
+            next(iter(_text_rows(cna.get("solutions", []), "value")), ""),
+            cvss=_cvss_blocks(cna.get("metrics", [])[:24]), applicability=affected,
             status="potential" if affected else "reference_only",
         )]
     if source is ResearchSource.KEV:
@@ -158,7 +170,9 @@ def normalize(source: ResearchSource, data: dict, reference: str, identifier: st
     return [AdvisoryRecord(
         source, reference, clean_text(tracking["id"], 100), cves, clean_text(tracking.get("initial_release_date")),
         clean_text(tracking.get("current_release_date")), clean_text(document.get("title")),
-        clean_text(" ".join(remediations)), applicability=affected, status="potential" if affected else "reference_only",
+        clean_text(" ".join(remediations)),
+        cvss=_cvss_blocks(score for row in vulnerabilities for score in row.get("scores", [])[:8]),
+        applicability=affected, status="potential" if affected else "reference_only",
     )]
 
 

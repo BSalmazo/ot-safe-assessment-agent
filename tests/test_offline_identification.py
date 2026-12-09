@@ -154,3 +154,15 @@ def test_scope_is_checked_before_offline_file_parsing(tmp_path, monkeypatch, cap
         "--pcap", str(DATA / "synthetic.pcap"), "--output-dir", str(tmp_path),
     ]) == 3
     assert "out_of_scope" in capsys.readouterr().err
+
+
+def test_truncated_ip_datagram_cannot_promote_port_hint(tmp_path):
+    raw = bytearray((DATA / "synthetic.pcap").read_bytes())
+    # Advertise more IPv4 bytes than were captured, without changing record framing.
+    offset = 24 + 16 + 14 + 2
+    raw[offset:offset + 2] = pack("!H", 1200)
+    path = tmp_path / "truncated-ip.pcap"
+    path.write_bytes(raw)
+    result = analyze_capture(path, TARGET)
+    assert result.flows[0].service == "iso_on_tcp_or_s7"
+    assert result.flows[0].confidence is ServiceConfidence.HYPOTHESIS

@@ -50,3 +50,13 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 | Runtime package bootstrap · old root `agent.py` | Intentionally deprecated · install explicitly; local `doctor` reports state | pip only for installation | No network or subprocess during import or diagnostics | Audit hooks and doctor tests |
 | Separate installers and CAI comparisons · `update`, `scripts/update_linux.sh`, CAI scripts | Operational code retained as separate utilities; current integration unverified | OS packages and external tooling | Invoke separately from assessments. Install only reviewed versions and artifacts | No installers or external services exercised |
 | S7 protocol client, PLCSIM integration and TUI/Web UI | Not implemented at baseline or Phase 02B | Future adapter, simulator and UI choices | Begin with passive inventory and provenance; keep authorization and presentation separate | Passive synthetic inventory only |
+
+## RC 2.0.0-rc.1
+
+| Capacidade | Estado |
+|---|---|
+| Pesquisa pública NVD/CVE/KEV/EPSS, importação CSAF | Implementado com cache e testes por dublês. Siemens ProductCERT e CISA ICS usam importação local; PDF/HTML nativo e coleta automática específica de fabricante permanecem fora do RC. |
+| Copiloto, histórico e relatórios | Operacional offline. Provedor OpenAI opt-in e testado com dublê; sem teste com chave real. |
+| Web | Workbench local operacional; configuração de escopo e ingestão de arquivos são mantidas na CLI/TUI. |
+| Sessões e retomada | SQLite com snapshot, decisão e histórico. A retomada cria uma nova execução vinculada e não retoma transporte anterior. |
+| Siemens remoto e PLCSIM | Sem adapter ativo validado. Evidência Siemens, PCAP e diagnósticos NodeSet2 são processados offline. |
