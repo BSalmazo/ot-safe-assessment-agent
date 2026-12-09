@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "target": "192.0.2.10",
+  "asset_id": "sample-s7-1200",
+  "source": "synthetic_fixture",
+  "origin": "simulated",
+  "fields": {"firmware_version": "4.5.0"}
+}

@@ -1,83 +1,55 @@
-from __future__ import annotations
-
-import json
-from datetime import datetime
+"""Versioned passive report with the legacy summary and list keys."""
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+
+from .persistence import atomic_write_json
+
+LEGACY_COUNTERS = (
+    "access_proven", "flags_captured", "user_flags_captured", "root_flags_captured",
+    "cves_exploited", "credentials_found", "post_access_signals", "flag_candidates",
+    "objectives_successful",
+)
 
 
-def write_report(
-    prioritized: List[Dict[str, Any]],
-    proofs: Optional[List[Dict[str, Any]]] = None,
-    flags: Optional[List[Dict[str, Any]]] = None,
-    objectives: Optional[List[Dict[str, Any]]] = None,
-    output_dir: str = "data/reports",
-) -> str:
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
-    ts = datetime.utcnow().strftime("%Y%m%dT%H%M%S%fZ")
-    path = Path(output_dir) / f"ot_assessment_{ts}.json"
-    objectives_list = objectives or []
-
-    summary = {
-        "generated_at_utc": ts,
-        "total_findings": len(prioritized),
-        "high_priority": len([x for x in prioritized if x.get("risk_score", 0) >= 8]),
-        "planned_window": len([x for x in prioritized if x.get("recommended_action") == "janela_planejada"]),
-        "access_proven": len([x for x in (proofs or []) if x.get("access_proven") is True])
-        + len([x for x in objectives_list if x.get("objective_type") == "access_proven" and x.get("success") is True]),
-        "flags_captured": len([x for x in (flags or []) if x.get("captured") is True])
-        + len([x for x in objectives_list if x.get("objective_type") == "flag_captured" and x.get("success") is True]),
-        "user_flags_captured": len(
-            [
-                x
-                for x in objectives_list
-                if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "user"
-            ]
-        ),
-        "root_flags_captured": len(
-            [
-                x
-                for x in objectives_list
-                if x.get("objective_type") == "flag_captured" and x.get("success") is True and x.get("flag_scope") == "root"
-            ]
-        ),
-        "cves_exploited": len(
-            [x for x in objectives_list if x.get("objective_type") == "cve_exploited" and x.get("success") is True]
-        ),
-        "credentials_found": len(
-            [x for x in objectives_list if x.get("objective_type") == "credential_found" and x.get("success") is True]
-        ),
-        "post_access_signals": len(
-            [
-                x
-                for x in objectives_list
-                if x.get("objective_type")
-                in {
-                    "post_access_enumeration",
-                    "privilege_escalation_signal",
-                    "jwt_claims_analyzed",
-                    "jwt_weakness_signal",
-                    "idor_signal",
-                    "authenticated_object_access",
-                    "admin_action_surface",
-                }
-                and x.get("success") is True
-            ]
-        ),
-        "flag_candidates": len(
-            [x for x in objectives_list if x.get("objective_type") == "flag_candidate" and x.get("success") is True]
-        ),
-        "objectives_successful": len([x for x in objectives_list if x.get("success") is True]),
-    }
-
+def write_inventory_report(findings: list[dict], asset_refs: dict[str, str],
+                           run_id: str, output_dir: Path, *, simulated_banners: int = 0) -> Path:
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    report = output_dir / f"ot_assessment_{timestamp}_{run_id}.json"
+    exported = []
+    for ordinal, finding in enumerate(findings, start=1):
+        # Only known catalog text, numeric facts, and a run-local asset reference
+        # are exported. Inventory IDs and zones are operator-provided free text.
+        criticality = finding["criticality"]
+        exported.append({
+            "asset_id": asset_refs[finding["asset_id"]],
+            "evidence_id": ordinal,
+            "source": "inventory",
+            "confidence": "declared",
+            "criticality": criticality if criticality in ("low", "medium", "high") else "medium",
+            "exposed": finding["exposed"],
+            "cve": finding["cve"],
+            "severity": finding["severity"],
+            "description": finding["description"],
+            "risk_score": finding["risk_score"],
+            "recommended_action": finding["recommended_action"],
+        })
     payload = {
-        "summary": summary,
-        "findings": prioritized,
-        "proofs": proofs or [],
-        "flags": flags or [],
-        "objectives": objectives or [],
+        "schema_version": 2,
+        "run_id": run_id,
+        "status": "succeeded",
+        "summary": {
+            "generated_at_utc": timestamp,
+            "total_findings": len(exported),
+            "high_priority": sum(row["risk_score"] >= 8 for row in exported),
+            "planned_window": sum(row["recommended_action"] == "janela_planejada" for row in exported),
+            **dict.fromkeys(LEGACY_COUNTERS, 0),
+        },
+        "findings": exported,
+        "proofs": [],
+        "flags": [],
+        "objectives": [],
     }
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
-
-    return str(path)
+    if simulated_banners:
+        payload["summary"]["simulated_banner_checks"] = simulated_banners
+    atomic_write_json(report, payload)
+    return report

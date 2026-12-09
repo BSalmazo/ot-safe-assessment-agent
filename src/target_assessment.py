@@ -1,0 +1,310 @@
+"""Single-target workflow with explicit evidence source and bounded TCP observation."""
+from collections.abc import Callable
+from dataclasses import asdict, replace
+from ipaddress import ip_address
+from pathlib import Path
+from time import monotonic
+
+from .authorization import (
+    AuthorizationError, authorize, authorize_tcp, scope_from_policy, valid_ports,
+)
+from .contracts import AssessmentRun, Asset, DecisionCode, Operation, RunEvent, RunStatus
+from .persistence import atomic_write_json
+from .adaptive_state import snapshot
+from .capture_analysis import analyze_capture
+from .diagnostic_export import load_diagnostic_export
+from .siemens_advisories import load_catalog as load_siemens_catalog
+from .siemens_identity import Identity, from_legacy, load_identity
+from .siemens_intelligence import recommend_siemens, summarize as summarize_siemens
+from .research import candidate_sources, correlate, load_advisories
+from .target_evidence import load_fixture, normalize, recommend
+from .target_models import Recommendation, DeviceEvidence, FollowUp, Mode, Origin, PortState, ServiceObservation, TargetRequest, TargetResult
+from .tcp_observer import Connector, observe_tcp
+
+
+def _load_policy(path: Path) -> object:
+    import yaml
+
+    try:
+        with path.open(encoding="utf-8") as policy_file:
+            return yaml.safe_load(policy_file)
+    except yaml.YAMLError as error:
+        raise ValueError("invalid policy") from error
+
+
+def assess_target(
+    request: TargetRequest, *, output_dir: Path = Path("data/reports"),
+    emit: Callable[[RunEvent], None] = lambda event: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    connector: Connector | None = None,
+    select_checks: Callable[[tuple[ServiceObservation, ...], DeviceEvidence | None], tuple[FollowUp, ...]] | None = None,
+) -> TargetResult:
+    run = AssessmentRun()
+    authorized = False
+    rows = []
+    device = None
+    siemens_identity = None
+    identification = None
+    checks = ()
+
+    def finish(status: RunStatus, reason: str | None = None) -> TargetResult:
+        current = snapshot(tuple(rows), device, blocked=checks, stop_reason=reason)
+        emit(RunEvent(run.run_id, status, reason, "finished", assessment_state=current))
+        return TargetResult(replace(run, status=status, reason=reason), observations=tuple(rows),
+                            device=device, authorized=authorized, assessment_state=current)
+
+    emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="validating", assessment_state=snapshot()))
+    if cancelled():
+        return finish(RunStatus.CANCELLED)
+    if (
+        not isinstance(request.target, str) or "%" in request.target
+        or not isinstance(request.asset_id, str) or not request.asset_id.strip()
+        or not valid_ports(request.ports)
+        or type(request.live) is not bool
+        or type(request.capture_synthetic) is not bool
+        or (request.capture_synthetic and request.capture is None)
+        or (request.live and (request.fixture is not None or request.capture is not None))
+        or (not request.live and all(source is None for source in (
+            request.fixture, request.capture, request.diagnostic_export,
+        )))
+    ):
+        return finish(RunStatus.DENIED, "invalid_target_request")
+    try:
+        asset = Asset(request.asset_id, ip_address(request.target))
+    except ValueError:
+        return finish(RunStatus.DENIED, "invalid_target_request")
+    if (
+        not isinstance(request.mode, Mode)
+        or any(not isinstance(check, FollowUp) for check in request.checks)
+        or (request.checks and request.mode is not Mode.INTERACTIVE)
+        or (request.mode is Mode.INTERACTIVE and not request.checks and select_checks is None)
+    ):
+        return finish(RunStatus.DENIED, "invalid_check_selection")
+    checks = tuple(FollowUp) if request.mode is Mode.FULL else tuple(dict.fromkeys(request.checks))
+
+    if (request.inline_policy is None) == (request.policy_path is None):
+        return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
+    try:
+        if request.policy_path is None:
+            config = request.inline_policy
+        else:
+            config = _load_policy(request.policy_path)
+        if not isinstance(config, dict):
+            raise ValueError("invalid policy")
+        scope = scope_from_policy(config)
+    except ImportError:
+        return finish(RunStatus.FAILED, "missing_required_dependency")
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
+    if request.profile is not scope.profile:
+        return finish(RunStatus.DENIED, "profile_mismatch")
+
+    deadline = monotonic() + min(scope.timeout_ms, 30_000) / 1000
+
+    def remaining_ms() -> int:
+        return max(0, int((deadline - monotonic()) * 1000))
+
+    # Preflight the entire port set so a mixed authorized/unauthorized list
+    # cannot produce a partial probe before the denial.
+    if request.live:
+        for port in request.ports:
+            remaining = remaining_ms()
+            decision = authorize_tcp(scope, asset, port, approved=request.approved,
+                                     timeout_ms=min(remaining, 2000), remaining_ms=remaining)
+            if not decision.allowed:
+                return finish(RunStatus.DENIED, decision.code)
+    else:
+        decision = authorize(scope, Operation.INVENTORY, asset)
+        if not decision.allowed:
+            return finish(RunStatus.DENIED, decision.code)
+
+    authorized = True
+    emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(request.ports),
+                  assessment_state=snapshot()))
+    origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
+    fixture_states, device = {}, None
+    try:
+        if request.fixture is not None:
+            origin, fixture_states, device = load_fixture(request.fixture, asset)
+        if request.identity_evidence is not None:
+            identity_origin, supplied_ports, imported_device = load_fixture(request.identity_evidence, asset)
+            if identity_origin is not Origin.IMPORTED or supplied_ports or imported_device is None:
+                raise ValueError("identity import must contain imported device evidence only")
+            if device is not None and device != imported_device:
+                raise ValueError("conflicting device evidence")
+            device = imported_device
+        if len(request.siemens_evidence) > 8:
+            raise ValueError("too many Siemens evidence sources")
+        capture = analyze_capture(request.capture, asset.address, synthetic=request.capture_synthetic) if request.capture is not None else None
+        diagnostics = load_diagnostic_export(request.diagnostic_export, asset) if request.diagnostic_export else ()
+        if capture is not None or diagnostics:
+            identification = {
+                "capture": asdict(capture) if capture is not None else None,
+                "diagnostic_export": {"format": "opc_ua_nodeset2_di", "supported_fields": len(diagnostics),
+                                      "status": "simulated" if diagnostics[0].origin is Origin.SIMULATED else "imported_unverified"} if diagnostics else None,
+                "remote_identity": "unsupported",
+            }
+        if not request.live and request.fixture is None:
+            sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
+            if sources == {Origin.SIMULATED}:
+                origin = Origin.SIMULATED
+        legacy_fields = from_legacy(device)
+        if legacy_fields or request.siemens_evidence or request.siemens_advisories or diagnostics:
+            imported = tuple(
+                observation for index, path in enumerate(request.siemens_evidence, 1)
+                for observation in load_identity(path, asset, index)
+            )
+            siemens_identity = Identity(legacy_fields + imported + diagnostics)
+        siemens_catalog = load_siemens_catalog(request.siemens_advisories) if request.siemens_advisories else ()
+        catalog = load_advisories(request.advisory_catalog) if (
+            FollowUp.FIRMWARE_ADVISORIES in checks or (request.mode is Mode.INTERACTIVE and select_checks is not None)
+        ) else ()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return finish(RunStatus.FAILED, "invalid_evidence_input")
+
+    status, reason = RunStatus.SUCCEEDED, None
+    for port in request.ports:
+        if cancelled():
+            status, reason = RunStatus.CANCELLED, "operator_cancelled"
+            break
+        remaining = remaining_ms()
+        if not remaining:
+            status, reason = RunStatus.PARTIAL, "budget_exhausted"
+            break
+        if request.live:
+            try:
+                state = observe_tcp(scope, asset, port, approved=request.approved,
+                                    timeout_ms=min(remaining, 2000), remaining_ms=remaining, connector=connector)
+            except AuthorizationError as error:
+                if not rows:
+                    return finish(RunStatus.DENIED, error.decision.code)
+                status, reason = RunStatus.PARTIAL, error.decision.code
+                break
+        else:
+            state = fixture_states.get(port, PortState.NOT_OBSERVED)
+        rows.append(normalize(port, state, origin))
+        state_view = snapshot(tuple(rows), device)
+        if identification is not None:
+            state_view["identification"] = identification
+        if siemens_identity is not None:
+            state_view["siemens"] = summarize_siemens(siemens_identity, (), evaluate_advisories=False)
+        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation",
+                      completed=len(rows), total=len(request.ports), assessment_state=state_view))
+    observations = tuple(rows)
+    if cancelled():
+        status, reason = RunStatus.CANCELLED, "operator_cancelled"
+    elif status is RunStatus.SUCCEEDED and not remaining_ms():
+        status, reason = RunStatus.PARTIAL, "budget_exhausted"
+    elif status is RunStatus.SUCCEEDED and any(row.state in {
+        PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED,
+    } for row in rows):
+        status, reason = RunStatus.PARTIAL, "inconclusive_observations"
+
+    rejected = ()
+    if request.mode is Mode.INTERACTIVE and not checks and select_checks is not None and status in {
+        RunStatus.SUCCEEDED, RunStatus.PARTIAL,
+    }:
+        selected = select_checks(observations, device)
+        if any(not isinstance(check, FollowUp) for check in selected):
+            return finish(RunStatus.DENIED, "invalid_check_selection")
+        checks = tuple(dict.fromkeys(selected))
+        rejected = tuple(check for check in FollowUp if check not in checks)
+    available = status is not RunStatus.CANCELLED
+    advisory_ready = available and device is not None and device.family is not None and device.firmware is not None
+    completed = tuple(check for check in checks if check is FollowUp.FIRMWARE_ADVISORIES and advisory_ready)
+    blocked = tuple(check for check in checks if check not in completed)
+    siemens_selected = FollowUp.FIRMWARE_ADVISORIES in checks and available and request.siemens_advisories is not None
+    siemens = summarize_siemens(siemens_identity, siemens_catalog, evaluate_advisories=siemens_selected) if (
+        siemens_identity is not None
+    ) else None
+    if request.siemens_evidence or request.siemens_advisories or request.diagnostic_export:
+        # Keep legacy exact-version candidates from masking richer conflicts.
+        completed = (FollowUp.FIRMWARE_ADVISORIES,) if siemens and siemens["advisories"] else ()
+        blocked = tuple(check for check in checks if check not in completed)
+        advisory_ids = ()
+    else:
+        advisory_ids = correlate(device, catalog) if completed else ()
+    recommendations = recommend(observations, device, advisory_ids, checks if available else ())
+    if siemens is not None:
+        recommendations = tuple(row for row in recommendations if row.code not in {
+            "verify_identity", "verify_firmware", "review_configuration",
+        })
+        recommendations += recommend_siemens(
+            siemens, open_ports=tuple(row.port for row in observations if row.state is PortState.OPEN),
+            configuration_selected=available and FollowUp.CONFIGURATION_REVIEW in checks,
+        )
+    if identification is not None and identification["capture"] is not None:
+        known = any(flow.confidence == "observed" for flow in capture.flows)
+        recommendations += (Recommendation(
+            "review_capture_provenance",
+            ("The capture contains a structurally observed TPKT/COTP response." if known else
+             "The capture supplies transport metadata but no structurally confirmed service.")
+            + " Independently confirm the acquisition source and device identity.",
+            ("operator-approved capture and matched target scope",),
+            "observed" if known else "missing_information", "offline_import_only",
+            ("capture acquisition notes", "authorized diagnostic export",),
+            operator_approval="approved local evidence import; no active operation",
+            expected_impact="local file processing only; no traffic",
+        ),)
+    current = snapshot(observations, device, selected=checks if request.mode is Mode.INTERACTIVE else (),
+                       completed=completed, blocked=blocked, rejected=rejected,
+                       stop_reason=reason, advisories=advisory_ids)
+    if siemens is not None:
+        current["siemens"] = siemens
+    if identification is not None:
+        current["identification"] = identification
+    path = output_dir / f"target_assessment_{run.run_id}.json"
+    try:
+        atomic_write_json(path, {
+            "schema_version": 1,
+            "assessment_kind": "single_target",
+            "run_id": run.run_id,
+            "status": status,
+            "stop_reason": reason,
+            "target_ref": "asset-1",
+            "profile": request.profile,
+            "mode": request.mode,
+            "origin": origin,
+            "connectivity": (
+                "tcp_reachable" if any(row.state is PortState.OPEN for row in observations)
+                else "connection_refused" if any(row.state is PortState.REFUSED for row in observations)
+                else "inconclusive"
+            ) if origin is Origin.LIVE else "not_live_tested",
+            "ports_requested": len(request.ports),
+            "observations": [
+                asdict(row) | {"protocol_hint_confidence": "hypothesis" if row.protocol_hint else None}
+                for row in observations
+            ],
+            "device": asdict(device) | {"confidence": "declared"} if device else None,
+            "advisory_candidates": [
+                {"id": item, "confidence": "hypothesis", "synthetic": item.startswith("LAB-"),
+                 "catalog_sources": candidate_sources(device, catalog, item)}
+                for item in advisory_ids
+            ],
+            "confirmed_findings": [],
+            "capabilities": {
+                "tcp_connect": ("mocked" if connector is not None else "authorized") if request.live else "not_requested",
+                "protocol_detection": "port_hints_only",
+                "active_ot_identification": "unavailable",
+                "application_protocol_checks": "unavailable",
+                "offline_advisory_matching": "completed" if completed else (
+                    "blocked" if FollowUp.FIRMWARE_ADVISORIES in blocked else "not_requested"
+                ),
+            },
+            "checks": [check.value for check in checks],
+            "assessment_state": current,
+            "siemens": siemens,
+            "identification": identification,
+            "recommendations": [asdict(item) for item in recommendations],
+            "limitations": [
+                "Live observations use TCP handshakes only; no service or device is authenticated.",
+                "Protocol and advisory candidates require independent verification.",
+                "Active industrial operations and invasive testing are unavailable.",
+            ],
+        })
+    except OSError:
+        return finish(RunStatus.FAILED, "report_write_failed")
+    emit(RunEvent(run.run_id, status, reason, "finished", assessment_state=current))
+    return TargetResult(replace(run, status=status, reason=reason, report_path=path),
+                        origin, observations, device, advisory_ids, recommendations, authorized=authorized,
+                        assessment_state=current, siemens=siemens, identification=identification)

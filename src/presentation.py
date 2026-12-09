@@ -1,0 +1,119 @@
+"""Shared presentation data for terminal and future Web adapters."""
+from dataclasses import asdict
+
+from .contracts import RunEvent
+from .target_models import TargetResult
+
+UNAVAILABLE = ("active OT identification", "application protocol checks", "live advisory lookup", "Brain chat")
+
+
+def event_text(event: RunEvent) -> str:
+    if event.stage == "authorized":
+        return f"Authorized · {event.total} port(s) in scope"
+    if event.stage == "observation":
+        return f"Observed {event.completed}/{event.total} port(s)"
+    if event.stage == "validating":
+        return "Validating scope"
+    return f"{event.status}" + (f" · {event.reason}" if event.reason else "")
+
+
+def result_view(result: TargetResult) -> dict:
+    return {
+        "run_id": result.run.run_id,
+        "status": result.run.status,
+        "reason": result.run.reason,
+        "authorized": result.authorized,
+        "origin": result.origin,
+        "report_path": str(result.run.report_path) if result.run.report_path is not None else None,
+        "assessment_state": result.assessment_state,
+        "siemens": result.siemens,
+        "identification": result.identification,
+        "observations": [asdict(item) | {
+            "protocol_hint_confidence": "hypothesis" if item.protocol_hint else None
+        } for item in result.observations],
+        "device": asdict(result.device) | {"confidence": "declared"} if result.device else None,
+        "advisory_candidates": [{"id": item, "confidence": "hypothesis"} for item in result.advisories],
+        "confirmed_findings": [],
+        "recommendations": [asdict(item) for item in result.recommendations],
+        "unavailable_capabilities": UNAVAILABLE,
+    }
+
+
+def service_lines(view: dict) -> list[str]:
+    return [
+        f"{row['port']}/tcp {row['state']} ({row['confidence']}, {row['origin']})"
+        + (f" · protocol hypothesis: {row['protocol_hint']}" if row["protocol_hint"] else "")
+        for row in view["observations"]
+    ]
+
+
+def finding_lines(view: dict) -> list[str]:
+    device = view["device"]
+    return (
+        [f"Declared device: {device['family'] or 'unknown'} · firmware {device['firmware'] or 'unknown'} · {device['origin']}"]
+        if device else []
+    ) + [
+        f"Advisory candidate: {candidate['id']} ({candidate['confidence']})"
+        for candidate in view["advisory_candidates"]
+    ]
+
+
+def identification_lines(view: dict) -> list[str]:
+    identification = view.get("identification")
+    if identification is None:
+        return []
+    lines = []
+    diagnostic = identification["diagnostic_export"]
+    if diagnostic is not None:
+        lines.append(f"Diagnostic import: {diagnostic['supported_fields']} OPC UA DI observations · {diagnostic['status']}")
+    capture = identification["capture"]
+    if capture is not None:
+        lines.append(f"Offline PCAP ({capture['origin']}): {capture['scoped_packets']}/{capture['packets_read']} target packets")
+        lines.extend(
+            f"  {flow['direction']} {flow['transport']}/{flow['target_port']} · {flow['peer_ref']} · "
+            f"{flow['service'] or 'unknown service'} ({flow['confidence']})"
+            for flow in capture["flows"]
+        )
+        lines.append("PCAP identity and firmware: unknown")
+    if lines:
+        lines.append("Independently validated service identity: unavailable")
+    return lines
+
+
+def siemens_lines(view: dict) -> list[str]:
+    siemens = view.get("siemens")
+    if siemens is None:
+        return []
+    lines = [f"Siemens device intelligence · {siemens['identity_status']}"]
+    for field, info in siemens["fields"].items():
+        if info["value"] is None and not info["observations"]:
+            continue
+        lines.append(f"{field.replace('_', ' ').capitalize()}: {info['value'] if info['value'] is not None else 'conflicting'}")
+        lines.extend(
+            f"  {item['value']} · {item['confidence']} · {item['source']} · "
+            f"{item['observed_at'] or 'time unknown'} · {item['evidence_ref']}"
+            for item in info["observations"]
+        )
+    missing = [field for field, info in siemens["fields"].items() if info["status"] == "unknown"]
+    if missing:
+        lines.append("Unknown Siemens fields: " + ", ".join(missing))
+    lines.extend(
+        f"Siemens advisory {item['advisory']['identifier']}: {item['disposition']} · "
+        + ", ".join(item["reasons"])
+        for item in siemens["advisories"]
+    )
+    lines.append("Available: normalized evidence import and offline advisory evaluation")
+    lines.append("Unavailable: live PLC/simulator identity, native export parsing and raw packet decoding")
+    return lines
+
+
+def recommendation_lines(view: dict) -> list[str]:
+    return [
+        f"Follow-up: {item['code']} ({item['confidence']}) · {item['rationale']}\n"
+        f"  Requires: {', '.join(item['prerequisites'])}"
+        + (f" · Evidence: {', '.join(item['evidence_requirements'])} · {item['availability']}"
+           if item["evidence_requirements"] else "")
+        + (f" · Approval: {item['operator_approval']}" if item["operator_approval"] else "")
+        + (f" · Impact: {item['expected_impact']}" if item["expected_impact"] else "")
+        for item in view["recommendations"]
+    ]

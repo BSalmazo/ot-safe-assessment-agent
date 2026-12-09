@@ -1,3 +1,4 @@
+mode: offline_simulation
 passive_only: false
 require_explicit_active_approval: true
 allowed_actions:

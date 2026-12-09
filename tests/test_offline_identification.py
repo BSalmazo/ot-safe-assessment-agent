@@ -1,0 +1,156 @@
+import json
+from ipaddress import ip_address
+from pathlib import Path
+import socket
+from struct import pack
+
+import pytest
+
+from src.capture_analysis import ServiceConfidence, analyze_capture
+from src.contracts import Asset
+from src.diagnostic_export import load_diagnostic_export
+from src.operator_cli import main
+from src.siemens_identity import IdentityField
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data/identification_fixtures"
+TARGET = ip_address("192.0.2.10")
+ASSET = Asset("sample-s7-1200", TARGET)
+
+
+def test_pcap_reports_only_target_metadata_and_distinguishes_evidence():
+    result = analyze_capture(DATA / "synthetic.pcap", TARGET, synthetic=True)
+    assert result.packets_read == 4 and result.scoped_packets == 3
+    assert result.origin == "simulated"
+    assert result.flows[0].service == "tpkt_cotp_connection_confirm"
+    assert result.flows[0].confidence is ServiceConfidence.OBSERVED
+    assert result.flows[0].direction == "outbound"
+    assert result.flows[1].confidence is ServiceConfidence.HYPOTHESIS
+    assert result.flows[2].transport == "udp" and result.flows[2].service is None
+    assert result.unknown_identity == ("manufacturer", "model", "firmware")
+    assert result.flows[0].first_seen.endswith("+00:00")
+    assert str(TARGET) not in repr(result)
+    assert "SYNTHETIC_IGNORED_BYTES" not in repr(result)
+
+
+@pytest.mark.parametrize("data", [
+    b"broken",
+    (DATA / "synthetic.pcap").read_bytes()[:-1],
+    pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + pack("<IIII", 0, 1_000_000, 0, 0),
+    pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + pack("<IIII", 0, 0, 0, 0) * 4097,
+])
+def test_bad_records_are_rejected(tmp_path, data):
+    path = tmp_path / "capture.pcap"
+    path.write_bytes(data)
+    with pytest.raises(ValueError):
+        analyze_capture(path, TARGET)
+
+
+def test_capture_size_limit_and_symlink(tmp_path):
+    path = tmp_path / "oversize.pcap"
+    with path.open("wb") as stream:
+        stream.truncate(8 * 1024 * 1024 + 1)
+    with pytest.raises(ValueError, match="bounded"):
+        analyze_capture(path, TARGET)
+    alias = tmp_path / "alias.pcap"
+    alias.symlink_to(DATA / "synthetic.pcap")
+    with pytest.raises(OSError):
+        analyze_capture(alias, TARGET)
+
+
+def test_nodeset_uses_standard_di_namespace_and_keeps_firmware_unknown():
+    rows = load_diagnostic_export(DATA / "diagnostic-manifest.json", ASSET)
+    assert {row.field for row in rows} == {
+        IdentityField.MANUFACTURER, IdentityField.PRODUCT_MODEL, IdentityField.SOFTWARE,
+    }
+    assert {row.confidence for row in rows} == {"simulated"}
+    assert all(row.observed_at == "2026-01-15T10:00:00+00:00" for row in rows)
+
+
+@pytest.mark.parametrize("patch", [
+    {"target": "192.0.2.11"},
+    {"nodeset": "../device.nodeset2.xml"},
+    {"origin": "live"},
+    {"object_node": "ns=2;s=OtherDevice"},
+])
+def test_diagnostic_manifest_enforces_binding_and_source(tmp_path, patch):
+    xml = DATA / "device.nodeset2.xml"
+    (tmp_path / xml.name).write_bytes(xml.read_bytes())
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(json.loads((DATA / "diagnostic-manifest.json").read_text()) | patch))
+    with pytest.raises(ValueError):
+        load_diagnostic_export(path, ASSET)
+
+
+def test_nodeset_rejects_doctype(tmp_path):
+    xml = DATA / "device.nodeset2.xml"
+    (tmp_path / xml.name).write_text('<!DOCTYPE UANodeSet [<!ENTITY x SYSTEM "file:///etc/hostname">]><UANodeSet/>')
+    path = tmp_path / "manifest.json"
+    path.write_bytes((DATA / "diagnostic-manifest.json").read_bytes())
+    with pytest.raises(ValueError, match="unsupported XML"):
+        load_diagnostic_export(path, ASSET)
+
+
+def test_cli_combines_offline_evidence_without_network(tmp_path, capsys, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("offline assessment attempted network I/O")
+
+    monkeypatch.setattr(socket, "socket", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+    assert main([
+        "assess", str(TARGET), "--asset-id", ASSET.asset_id,
+        "--policy", str(ROOT / "config/policy_target_fixture.yaml"), "--port", "102", "--mode", "full",
+        "--fixture", str(ROOT / "data/target_fixtures/s7-1200.json"),
+        "--pcap", str(DATA / "synthetic.pcap"), "--pcap-synthetic",
+        "--diagnostic-export", str(DATA / "diagnostic-manifest.json"), "--output-dir", str(tmp_path),
+    ]) == 0
+    captured = capsys.readouterr().out
+    assert "Offline PCAP (simulated)" in captured
+    assert "tpkt_cotp_connection_confirm (observed)" in captured
+    assert "Independently validated service identity: unavailable" in captured
+    report_text = next(tmp_path.glob("target_assessment_*.json")).read_text()
+    assert "SYNTHETIC_IGNORED" not in report_text
+    report = json.loads(report_text)
+    assert report["identification"]["remote_identity"] == "unsupported"
+    assert report["siemens"]["fields"]["software_version"]["value"] == "5.1.0"
+    assert report["siemens"]["fields"]["firmware_version"]["value"] == "4.4"
+    assert report["assessment_state"]["identification"] == report["identification"]
+
+
+def test_pcap_cannot_be_submitted_with_live_mode(tmp_path, capsys):
+    assert main([
+        "assess", "127.0.0.1", "--asset-id", "loopback-fixture", "--profile", "network_discovery",
+        "--policy", str(ROOT / "config/policy_target_loopback.yaml"), "--port", "18080",
+        "--live", "--approve", "--pcap", str(DATA / "synthetic.pcap"), "--output-dir", str(tmp_path),
+    ]) == 3
+    assert "invalid_target_request" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_big_endian_nanosecond_raw_ipv6(tmp_path):
+    source, destination = ip_address("2001:db8::1"), ip_address("2001:db8::2")
+    udp = pack("!HHHH", 4840, 33123, 8, 0)
+    frame = pack("!IHBB", 6 << 28, len(udp), 17, 64) + source.packed + destination.packed + udp
+    path = tmp_path / "ipv6.pcap"
+    path.write_bytes(
+        pack(">IHHIIII", 0xa1b23c4d, 2, 4, 0, 0, 65535, 101)
+        + pack(">IIII", 1768471200, 123456789, len(frame), len(frame)) + frame
+    )
+    result = analyze_capture(path, source)
+    assert result.link_type == "raw_ip"
+    assert result.scoped_packets == 1
+    assert result.flows[0].first_seen.endswith(".123456+00:00")
+    assert result.flows[0].transport == "udp"
+
+
+def test_scope_is_checked_before_offline_file_parsing(tmp_path, monkeypatch, capsys):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unscoped file parsing attempted")
+
+    monkeypatch.setattr("src.target_assessment.analyze_capture", forbidden)
+    assert main([
+        "assess", "192.0.2.10", "--asset-id", "unregistered",
+        "--policy", str(ROOT / "config/policy_target_fixture.yaml"), "--port", "102",
+        "--pcap", str(DATA / "synthetic.pcap"), "--output-dir", str(tmp_path),
+    ]) == 3
+    assert "out_of_scope" in capsys.readouterr().err

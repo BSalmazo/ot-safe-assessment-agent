@@ -1,0 +1,8 @@
+mode: ot_assessment
+passive_only: true
+allowed_actions: [passive_inventory_parse]
+network:
+  timeout_ms: 3000
+scope:
+  allowed_subnets: [192.0.2.0/24]
+  allowed_assets: [sample-s7-1200, sample-s7-1500, sample-plcsim, sample-other]

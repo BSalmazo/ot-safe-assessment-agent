@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "target": "192.0.2.10",
+  "asset_id": "sample-s7-1200",
+  "nodeset": "device.nodeset2.xml",
+  "object_node": "ns=2;s=DemoDevice",
+  "origin": "simulated",
+  "observed_at": "2026-01-15T10:00:00Z"
+}

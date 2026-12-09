@@ -1,0 +1,7 @@
+{
+  "origin": "simulated",
+  "target": "192.0.2.20",
+  "asset_id": "sample-plcsim",
+  "services": [{"port": 102, "state": "open"}],
+  "device": {"family": "siemens_plcsim", "firmware": "5.0.0"}
+}

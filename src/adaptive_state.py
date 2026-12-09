@@ -1,0 +1,113 @@
+"""Evidence state and deterministic operator explanations. No operation authority."""
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+
+from .target_models import DeviceEvidence, FollowUp, Origin, PortState, ServiceObservation
+
+
+class Knowledge(StrEnum):
+    UNKNOWN = "unknown"
+    SUSPECTED = "suspected"
+    OBSERVED = "observed"
+    DECLARED = "declared"
+    CONFIRMED = "confirmed"
+
+
+@dataclass(frozen=True)
+class Fact:
+    field: str
+    value: str | None
+    confidence: Knowledge
+    source: str | None
+    evidence_ref: str | None = None
+
+
+@dataclass(frozen=True)
+class CheckProposal:
+    capability: FollowUp
+    rationale: str
+    prerequisites: tuple[str, ...]
+    operational_risk: str = "offline_only"
+
+
+CHECKS = (
+    CheckProposal(FollowUp.FIRMWARE_ADVISORIES, "Compare reported firmware against local advisory data.",
+                  ("device family", "firmware version", "applicability review")),
+    CheckProposal(FollowUp.CONFIGURATION_REVIEW, "Review defensive configuration outside the device.",
+                  ("authorized configuration export or engineering project",)),
+)
+IDENTITY_FIELDS = {
+    "manufacturer": "manufacturer", "device_family": "family", "hardware_model": "hardware_model",
+    "cpu_model": "cpu_model", "hardware_revision": "hardware_revision", "firmware_version": "firmware",
+    "software_version": "software_version", "protection_configuration": "protection_configuration",
+    "simulator_variant": "simulator_variant",
+}
+UNKNOWN_FIELDS = ("service_identity", "protocol_identity", "management_interfaces", "security_configuration",
+                  "vendor_documentation")
+UNAVAILABLE = ("active_ot_identification", "application_protocol_checks", "online_research", "web_ui")
+
+
+def snapshot(
+    observations: tuple[ServiceObservation, ...] = (), device: DeviceEvidence | None = None,
+    *, selected: tuple[FollowUp, ...] = (), completed: tuple[FollowUp, ...] = (),
+    blocked: tuple[FollowUp, ...] = (), rejected: tuple[FollowUp, ...] = (), stop_reason: str | None = None,
+    advisories: tuple[str, ...] = (),
+) -> dict:
+    facts = []
+    for row in observations:
+        if row.state is PortState.NOT_OBSERVED:
+            continue
+        reference = f"tcp/{row.port}"
+        confidence = Knowledge.DECLARED
+        if row.origin is Origin.LIVE:
+            confidence = Knowledge.CONFIRMED if row.state in {PortState.OPEN, PortState.REFUSED} else Knowledge.OBSERVED
+        facts.append(Fact("tcp_observation", row.state, confidence, row.origin, reference))
+        if row.protocol_hint:
+            facts.append(Fact("protocol_hint", row.protocol_hint, Knowledge.SUSPECTED, row.origin, reference))
+    for label, attribute in IDENTITY_FIELDS.items():
+        value = getattr(device, attribute) if device else None
+        facts.append(Fact(label, value, Knowledge.DECLARED if value else Knowledge.UNKNOWN,
+                          device.origin if value else None, "device" if value else None))
+    facts.extend(Fact(label, None, Knowledge.UNKNOWN, None) for label in UNKNOWN_FIELDS)
+    facts.extend(Fact("advisory_candidate", item, Knowledge.SUSPECTED, "offline_catalog") for item in advisories)
+    return {
+        "facts": [asdict(item) for item in facts],
+        "missing_information": [item.field for item in facts if item.confidence is Knowledge.UNKNOWN],
+        "applicable_checks": [asdict(check) for check in CHECKS],
+        "completed_checks": completed,
+        "blocked_checks": blocked,
+        "operator_decisions": [{"capability": check, "decision": "approved"} for check in selected]
+                              + [{"capability": check, "decision": "rejected"} for check in rejected],
+        "unavailable_capabilities": UNAVAILABLE,
+        "stop_reason": stop_reason,
+    }
+
+
+class Question(StrEnum):
+    IDENTITY = "identity"
+    PROTOCOL = "protocol"
+    ADVISORIES = "advisories"
+    NEXT_STEPS = "next_steps"
+
+
+def explain(state: dict, question: Question) -> str:
+    """Answer registered explanation requests without an AI provider or side effects."""
+    if question is Question.IDENTITY:
+        siemens = state.get("siemens")
+        if siemens is not None:
+            if siemens["identity_status"] == "conflicting":
+                return "Siemens identity contains conflicting sources. Resolve the conflicting fields before confirming identity."
+            if siemens["identity_status"] == "unverified":
+                return "Siemens identity fields are declared, imported or simulated. Independent device identity validation is unavailable."
+        declared = [item["field"] for item in state["facts"]
+                    if item["evidence_ref"] == "device" and item["confidence"] == Knowledge.DECLARED]
+        return ("Declared identity fields: " + ", ".join(declared) if declared else "No identity has been established.") + (
+            " Independent device identity validation is unavailable."
+        )
+    if question is Question.PROTOCOL:
+        return "Protocol hints are hypotheses based on conventional TCP ports. A handshake cannot establish the protocol."
+    if question is Question.ADVISORIES:
+        return "Local catalog matches are applicability candidates. Confirm hardware, firmware and vendor guidance."
+    if question is Question.NEXT_STEPS:
+        return "Review missing information, then select an offline advisory comparison or configuration review."
+    raise ValueError("unsupported explanation")

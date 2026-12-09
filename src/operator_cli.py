@@ -1,0 +1,200 @@
+"""Installed operator CLI. Optional UI modules are loaded only for tui."""
+import argparse
+from dataclasses import asdict, replace
+import json
+from pathlib import Path
+import sys
+
+from .adaptive_state import Question
+from .brain import explain_assessment
+from .contracts import Profile
+from .operator_config import (
+    ConfigError, RegisteredTarget, default_config_path, load_config, validate_preferences, validate_target,
+)
+from .operator_reports import read_report, report_paths
+from .target_cli import add_target_arguments, run_request
+from .target_models import Mode, TargetRequest
+
+COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy"}
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="otsafe", description="Scoped OT inventory and defensive assessment")
+    parser.add_argument("--config", type=Path, help="Local operator configuration JSON")
+    parser.add_argument("--format", choices=("plain", "json"), help="Output format")
+    commands = parser.add_subparsers(dest="command")
+    assess = commands.add_parser("assess", help="Assess a registered target by name or IP")
+    add_target_arguments(assess, reusable=True)
+    assess.add_argument("--format", choices=("plain", "json"), dest="assessment_format")
+    commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
+    commands.add_parser("tui", help="Open the optional Textual interface")
+    commands.add_parser("web", help="Explain Web UI availability")
+    reports = commands.add_parser("reports", help="List or read local reports")
+    reports.add_argument("--show", metavar="FILENAME", help="Display a report from this directory")
+    reports.add_argument("--explain", choices=list(Question), type=Question, help="Explain a typed evidence topic in the selected report")
+    config = commands.add_parser("config", help="Set up or inspect local target authorization")
+    actions = config.add_subparsers(dest="action")
+    actions.add_parser("init")
+    actions.add_parser("show")
+    remove = actions.add_parser("remove", help="Revoke the registered target and its stored approval")
+    remove.add_argument("name")
+    add = actions.add_parser("add", help="Register one target and its exact TCP port set")
+    add.add_argument("name")
+    add.add_argument("ip")
+    add.add_argument("--port", type=int, action="append", required=True)
+    add.add_argument("--timeout-ms", type=int, default=3000)
+    source = add.add_mutually_exclusive_group(required=True)
+    source.add_argument("--fixture", type=Path)
+    source.add_argument("--authorize-live", action="store_true", help="Persist approval for only this IP and port set")
+    add.add_argument("--allow-public", action="store_true", help="Separate opt-in for this exact public IP")
+    preferences = actions.add_parser("preferences")
+    preferences.add_argument("--mode", choices=[m.value for m in Mode])
+    preferences.add_argument("--output-format", choices=("plain", "json"))
+    preferences.add_argument("--reports-dir")
+    preferences.add_argument("--ai-model", help="Model preference only; does not enable provider calls")
+    return parser
+
+
+def _config_command(args, path: Path) -> int:
+    config = load_config(path, allow_missing=args.action in {"init", "add"})
+    if args.action == "init":
+        if not path.exists():
+            config.store()
+        print(config.path)
+    elif args.action == "add":
+        if args.name in config.targets:
+            raise ConfigError("Target already registered; edit its record explicitly.")
+        registration = RegisteredTarget(
+            args.ip, tuple(args.port), str(args.fixture.resolve()) if args.fixture else None,
+            args.authorize_live, args.timeout_ms, args.allow_public,
+        )
+        target = validate_target(args.name, registration)
+        if args.fixture and not args.fixture.is_file():
+            raise ConfigError("Fixture file does not exist.")
+        replace(config, targets=config.targets | {args.name: target}).store()
+        print(f"Registered {args.name} · {'approved TCP only' if target.authorized_live else 'offline fixture'}")
+    elif args.action == "remove":
+        if args.name not in config.targets:
+            raise ConfigError("Target is not registered.")
+        replace(config, targets={name: target for name, target in config.targets.items() if name != args.name}).store()
+        print("Target registration revoked.")
+    elif args.action == "preferences":
+        values = {key: getattr(args, key) for key in ("mode", "output_format", "reports_dir", "ai_model")
+                  if getattr(args, key) is not None}
+        replace(config, preferences=validate_preferences(replace(config.preferences, **values))).store()
+        print(config.path)
+    else:
+        print(json.dumps({
+            "schema_version": 1,
+            "preferences": asdict(config.preferences),
+            "targets": {name: asdict(target) for name, target in config.targets.items()},
+        }, indent=2))
+    return 0
+
+
+def _assess(args, path: Path) -> int:
+    checks = tuple(args.check or ())
+    if args.policy or args.asset_id or args.port or args.fixture or args.live or args.approve or args.profile:
+        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export)):
+            raise ConfigError("Explicit assessment needs --policy, --asset-id, --port and one evidence source or --live.")
+        request = TargetRequest(
+            args.target, args.asset_id, args.policy, tuple(args.port), args.profile or Profile.OT_ASSESSMENT,
+            args.mode or Mode.QUICK, fixture=args.fixture, live=args.live, approved=args.approve,
+            checks=checks, advisory_catalog=args.advisory_catalog, identity_evidence=args.identity_evidence,
+            siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
+            capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
+        )
+        output_dir = args.output_dir or Path("data/reports")
+        default_format = "plain"
+    else:
+        config = load_config(path)
+        request = replace(config.request(args.target, args.mode, checks), advisory_catalog=args.advisory_catalog,
+                          identity_evidence=args.identity_evidence, siemens_evidence=tuple(args.siemens_evidence or ()),
+                          siemens_advisories=args.siemens_advisories, capture=args.pcap, capture_synthetic=args.pcap_synthetic,
+                          diagnostic_export=args.diagnostic_export)
+        output_dir = args.output_dir or config.reports_dir
+        default_format = config.preferences.output_format
+    return run_request(request, output_dir=output_dir, events=args.events,
+                       output_format=args.assessment_format or args.format or default_format, modern=True)
+
+
+def _normalize(argv: list[str]) -> list[str]:
+    """Recognize a bare target after global option values."""
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg in {"--config", "--format"}:
+            index += 2
+        elif arg.startswith(("--config=", "--format=")):
+            index += 1
+        else:
+            break
+    if index < len(argv) and not argv[index].startswith("-") and argv[index] not in COMMANDS:
+        return [*argv[:index], "assess", *argv[index:]]
+    return argv
+
+
+def main(argv: list[str] | None = None) -> int:
+    values = list(sys.argv[1:] if argv is None else argv)
+    if values and values[0] in {"inventory", "legacy"}:
+        from .cli import main as legacy_main
+
+        return legacy_main(values)
+    parser = _parser()
+    args = parser.parse_args(_normalize(values))
+    path = args.config or default_config_path()
+    try:
+        if args.command == "doctor":
+            from .diagnostics import dependency_status
+
+            status = dependency_status()
+            print(json.dumps(status, indent=2))
+            return 0 if status["features"]["offline_inventory"]["status"] == "available" else 1
+        if args.command == "assess":
+            return _assess(args, path)
+        if args.command == "config":
+            return _config_command(args, path)
+        if args.command == "tui":
+            from .ui import run_ui
+
+            return run_ui(path)
+        if args.command == "web":
+            message = "Web UI is unavailable. Use otsafe or otsafe tui."
+            if args.format == "json":
+                print(json.dumps({"status": "unavailable", "reason": "web_ui_planned", "message": message}))
+            else:
+                print(message, file=sys.stderr)
+            return 3
+        if args.command == "reports":
+            directory = load_config(path, allow_missing=True).reports_dir
+            reports = report_paths(directory)
+            if args.explain and not args.show:
+                raise ConfigError("--explain requires --show FILENAME.")
+            if args.show:
+                report = next((item for item in reports if item.name == args.show), None)
+                if report is None:
+                    raise ConfigError("Report not found in the configured report directory.")
+                data = read_report(report)
+                if args.explain:
+                    state = data.get("assessment_state")
+                    if state is None:
+                        raise ConfigError("This report predates adaptive assessment state.")
+                    answer = explain_assessment(state, args.explain)
+                    print(json.dumps({"question": args.explain, "answer": answer}) if args.format == "json" else answer)
+                else:
+                    print(json.dumps(data, indent=2))
+            elif args.format == "json":
+                print(json.dumps([item.name for item in reports]))
+            else:
+                print("\n".join(item.name for item in reports) or "No saved reports.")
+            return 0
+        print("OT Safe Assessment Agent")
+        parser.print_help()
+        return 0
+    except (ConfigError, OSError, ValueError, RecursionError) as error:
+        reason = str(error) if isinstance(error, ConfigError) else "Could not read the requested local file."
+        if args.format == "json" or getattr(args, "assessment_format", None) == "json":
+            print(json.dumps({"status": "blocked", "reason": reason}))
+        else:
+            print(f"Blocked · {reason}", file=sys.stderr)
+        return 3

@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased · v2 foundation
+
+- Add bounded offline classic PCAP metadata and target-bound OPC UA DI NodeSet2 diagnostic imports, with provenance and explicit remote-identity limits.
+
+- Add offline Siemens identity with per-field provenance and conflicts, constrained local advisory applicability, and shared CLI/TUI views. Live industrial identification remains unavailable.
+
+- Package the `otsafe` console command with reusable local authorization, plain and JSON output, report history and an optional worker-backed Textual interface.
+
+- Add single-target assessment with fixture/imported evidence or an explicitly approved, scoped TCP handshake. Add normalized observations, protocol hypotheses, offline advisory correlation, structured progress, recommendations and distinct JSON reports.
+
+- Separate five typed assessment profiles, retain passive OT defaults, and report temporarily unavailable features with restoration prerequisites.
+- Improve doctor diagnostics, preserve Brain evidence IDs, and report the count of offline banner simulations.
+- Add a passive inventory application service, typed authorization and lifecycle events.
+- Add an install-free CLI with `inventory` and `doctor`. Keep the passive MVP wrapper and the offline banner simulation.
+- Reject legacy target and network operations with a structured denial; retire target-based Brain chat. Allow optional analysis via an evidence-only Python interface.
+- Isolate assessment inputs in memory and give each report a UUID. Publish sanitized schema-v2 reports and use atomic replacement for JSON writes.
+- Add offline tests and a native x86_64/AArch64 CI matrix for Python 3.11 and 3.12.
+
+Phase 01 audit baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`.

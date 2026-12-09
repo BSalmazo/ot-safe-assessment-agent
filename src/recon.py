@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import re
 import shutil
 import subprocess
@@ -79,6 +81,7 @@ class LinkParser(HTMLParser):
 
 
 def _fetch(url: str, timeout: int = FETCH_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     if curl_path:
         try:
