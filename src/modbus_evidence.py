@@ -31,7 +31,8 @@ def basic_response(frame: bytes) -> BasicIdentity | None:
     if header is None:
         return None
     transaction, unit, payload = header
-    if len(payload) < 10 or payload[:4] not in {b"\x01\x00\x00\x03", b"\x81\x00\x00\x03"}:
+    if (len(payload) < 10 or payload[0] not in {1, 2, 3, 0x81, 0x82, 0x83}
+            or payload[1:4] != bytes((0, 0, 3))):
         return None
     index = 4
     objects = []

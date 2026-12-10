@@ -206,3 +206,45 @@ def test_modbus_capture_matches_request_and_does_not_export_device_payload(tmp_p
 def test_modbus_capture_ignores_unmatched_or_incomplete_responses(tmp_path, options):
     result = analyze_capture(_modbus_trace(tmp_path, **options), TARGET)
     assert all(row.confidence is not ServiceConfidence.OBSERVED for row in result.flows)
+
+
+def _split_capture(tmp_path, segments):
+    target, peer = TARGET, ip_address("192.0.2.11")
+    records = []
+    for outbound, sequence, payload in segments:
+        source, destination = (target, peer) if outbound else (peer, target)
+        sport, dport = (6550, 41400) if outbound else (41400, 6550)
+        tcp = pack("!HHIIBBHHH", sport, dport, sequence, 0, 0x50, 0x18, 4096, 0, 0) + payload
+        packet = pack("!BBHHHBBH", 0x45, 0, 20 + len(tcp), 1, 0, 64, 6, 0) + source.packed + destination.packed + tcp
+        records.append(pack("<IIII", 1_767_000_000, len(records), len(packet), len(packet)) + packet)
+    path = tmp_path / "bounded-stream.pcap"
+    path.write_bytes(pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + b"".join(records))
+    return analyze_capture(path, target)
+
+
+def test_reordered_opc_ua_diagnostic_frames_are_matched_without_retaining_url(tmp_path):
+    url = b"opc.tcp://synthetic.invalid/diagnostics"
+    header = pack("<IIIII", 0, 65536, 65536, 0, 0)
+    hello = b"HELF" + pack("<I", 32 + len(url)) + header + pack("<I", len(url)) + url
+    ack = b"ACKF" + pack("<I", 28) + header
+    result = _split_capture(tmp_path, [
+        (False, 110, hello[10:]), (False, 100, hello[:10]),
+        (True, 210, ack[10:]), (True, 200, ack[:10]),
+    ])
+    assert result.flows[1].service == "opc_ua_tcp_hello_ack"
+    assert result.flows[1].confidence is ServiceConfidence.OBSERVED
+    assert "synthetic.invalid" not in repr(result)
+
+
+def test_inconsistent_overlap_rejects_reassembled_frame(tmp_path):
+    hello = bytes.fromhex("101000044d51545404020005000474657374")
+    ack = bytes.fromhex("20020000")
+    result = _split_capture(tmp_path, [(False, 100, hello[:10]), (False, 108, b"wrong" + hello[13:]),
+                                      (True, 200, ack)])
+    assert all(row.confidence is not ServiceConfidence.OBSERVED for row in result.flows)
+
+
+def test_mqtt_clean_handshake_is_not_a_port_hint(tmp_path):
+    hello = bytes.fromhex("101000044d51545404020005000474657374")
+    result = _split_capture(tmp_path, [(False, 100, hello), (True, 200, bytes.fromhex("20020000"))])
+    assert result.flows[1].service == "mqtt311_connect_connack"

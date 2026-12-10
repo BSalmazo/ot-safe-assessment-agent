@@ -96,12 +96,18 @@ def explain(state: dict, question: Question) -> str:
     if question is Question.IDENTITY:
         if industrial:
             fields = industrial["fields"]
-            recorded = [name.replace("_", " ") for name, info in fields.items() if info["status"] == "recorded"]
+            primary = ("manufacturer", "product_family", "hardware_model", "product_code", "firmware", "device_revision")
+            recorded = [f"{name.replace('_', ' ')}: {fields[name]['value']}" for name in primary
+                        if fields.get(name, {}).get("status") == "recorded"]
+            unknown = [name.replace("_", " ") for name in primary
+                       if fields.get(name, {}).get("status", "unknown") == "unknown"]
             conflicts = [name.replace("_", " ") for name, info in fields.items() if info["status"] == "conflicting"]
-            message = "Recorded industrial fields: " + (", ".join(recorded) if recorded else "none") + "."
+            message = "Recorded industrial identity: " + ("; ".join(recorded) if recorded else "none") + "."
             if conflicts:
                 message += " Conflicting sources: " + ", ".join(conflicts) + "."
-            return message + " Independent identity validation is unavailable."
+            if unknown:
+                message += " Unknown: " + ", ".join(unknown) + "."
+            return message + " Physical-device identity requires independent verification."
         siemens = state.get("siemens")
         if siemens is not None:
             if siemens["identity_status"] == "conflicting":
@@ -119,7 +125,11 @@ def explain(state: dict, question: Question) -> str:
             value = protection["value"] or protection["status"]
             protocol = industrial["fields"].get("protocol_family", {}).get("value")
             summary = f"Recorded protocol: {protocol.replace('_', ' ') if protocol else 'unknown'}. "
-            return summary + f"Recorded encryption status: {value}. Review the cited provenance."
+            security = industrial["fields"].get("security_configuration", {}).get("value")
+            summary += f"Recorded encryption status: {value}."
+            if security:
+                summary += f" Recorded security configuration: {security}."
+            return summary + " Review the cited provenance."
         capture = (state.get("identification") or {}).get("capture") or {}
         events = {item for row in capture.get("flows", ()) for item in row.get("structural_observations", ())}
         if events:

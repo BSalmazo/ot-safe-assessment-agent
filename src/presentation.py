@@ -40,6 +40,17 @@ def result_view(result: TargetResult) -> dict:
     }
 
 
+def recorded_transport_lines(view: dict) -> list[str]:
+    fields = (view.get("industrial") or {}).get("fields") or {}
+    protocol = (fields.get("protocol_family") or {}).get("value")
+    if not protocol:
+        return []
+    encryption = (fields.get("encryption") or {}).get("value") or "unknown"
+    observations = fields["protocol_family"].get("observations") or ()
+    provenance = ", ".join(dict.fromkeys(item["source"] for item in observations))
+    return [f"Recorded transport · {protocol.replace('_', ' ')} · {encryption} · {provenance or 'unknown source'}"]
+
+
 def service_lines(view: dict) -> list[str]:
     return [
         f"{row['port']}/tcp {row['state']} ({row['confidence']}, {row['origin']})"

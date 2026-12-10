@@ -257,6 +257,13 @@ def assess_target(
             ("authorized offline evidence",), "defensive_recommendation",
             expected_impact="local review only; no target traffic",
         ),)
+    if industrial is not None and industrial["advisory_candidates"]:
+        recommendations += (Recommendation(
+            "review_industrial_applicability",
+            "Compare the recorded product and firmware with the cited vendor ranges before applying remediation.",
+            ("independent device evidence", "current vendor advisory"), "defensive_recommendation",
+            expected_impact="local review only; no target traffic",
+        ),)
     if siemens is not None:
         recommendations = tuple(row for row in recommendations if row.code not in {
             "verify_identity", "verify_firmware", "review_configuration",

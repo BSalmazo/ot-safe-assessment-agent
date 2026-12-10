@@ -357,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
                 response = compare_recordings(args.manifest, args.evidence)
             else:
                 response = run_lab(args.adapter, record_for=args.record_for)
-                if args.save:
+                if args.save and response["result"] == "passed":
                     save_record(args.save, response)
             print(json.dumps(response, indent=2))
             return 1 if isinstance(response, dict) and response.get("result") == "mismatch" else 0

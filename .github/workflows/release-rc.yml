@@ -1,7 +1,7 @@
 name: RC distribution
 on:
   push:
-    tags: [v2.0.0-rc.6]
+    tags: [v2.0.0-rc.7]
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +12,7 @@ on:
         required: true
 permissions:
   contents: read
-concurrency: otsafe-rc6-publication
+concurrency: otsafe-rc7-publication
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -29,9 +29,9 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.6 ]]
+          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.7 ]]
           test "$(git rev-parse HEAD)" = "$REQUESTED"
-          grep -Fx 'version = "2.0.0rc6"' pyproject.toml
+          grep -Fx 'version = "2.0.0rc7"' pyproject.toml
           echo "rev=$REQUESTED" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +44,7 @@ jobs:
           python scripts/review-artifacts.py dist "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
-          name: rc6-reviewed
+          name: rc7-reviewed
           path: dist/
           if-no-files-found: error
   matrix:
@@ -65,14 +65,14 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@v4
         with:
-          name: rc6-reviewed
+          name: rc7-reviewed
           path: dist
       - run: |
           python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
           python -m pytest -q
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.6-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.6-linux-offline --tui
+          tar -xzf dist/otsafe-2.0.0-rc.7-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.7-linux-offline --tui
   debian:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc6-reviewed
+          name: rc7-reviewed
           path: dist
       - run: |
           set -eux
@@ -94,18 +94,18 @@ jobs:
           cat /etc/debian_version
           python3 --version
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.6-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.6-linux-offline --tui
-          previous=otsafe-2.0.0-rc.5-linux-offline.tar.gz
-          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.5/$previous"
-          printf '%s  %s\n' c5072113bfcbfbc2144c07ed29c70238c9acf207981c2270d541303a6f87dc97 "$previous" | sha256sum --strict -c -
+          tar -xzf dist/otsafe-2.0.0-rc.7-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.7-linux-offline --tui
+          previous=otsafe-2.0.0-rc.6-linux-offline.tar.gz
+          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.6/$previous"
+          printf '%s  %s\n' ab69f819109166cd9db2d006fcddff5fc79dba074e63c2c99e791b3aa1729b42 "$previous" | sha256sum --strict -c -
           tar -xzf "$previous"
-          OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.6-linux-offline --tui
+          OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.7-linux-offline --tui
           python3 -m venv /tmp/otsafe-debian-online
-          /tmp/otsafe-debian-online/bin/pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
-          /tmp/otsafe-debian-online/bin/python -m pytest -q
+          /tmp/otsafe-debian-online/bin/pip install -c release-constraints.txt -r requirements-dev.txt '.[tui,simulators]'
+          OTSAFE_REQUIRE_EXTERNAL=1 /tmp/otsafe-debian-online/bin/python -m pytest -q
           /tmp/otsafe-debian-online/bin/python scripts/test-managed-update.py "$PWD/${previous%.tar.gz}" \
-            "$PWD/dist/otsafe-2.0.0-rc.6-linux-offline.tar.gz"
+            "$PWD/dist/otsafe-2.0.0-rc.7-linux-offline.tar.gz"
   lab:
     needs: build
     strategy:
@@ -123,6 +123,7 @@ jobs:
       - name: Validate isolated simulators
         env:
           OTSAFE_REQUIRE_LAB: "1"
+          OTSAFE_REQUIRE_EXTERNAL: "1"
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mosquitto openssl
@@ -130,9 +131,9 @@ jobs:
           mosquitto -h > "$RUNNER_TEMP/mosquitto-help.txt" 2>&1 || test "$?" -eq 3
           sed -n '1p' "$RUNNER_TEMP/mosquitto-help.txt"
           openssl version
-          python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
-          python -m pytest -q tests/test_industrial_lab.py
-          for adapter in http https mqtt modbus_tcp; do
+          python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui,simulators]'
+          python -m pytest -q tests/test_industrial_lab.py tests/test_external_simulators.py
+          for adapter in http https mqtt modbus_tcp pymodbus asyncua asyncua_secure; do
             otsafe lab run "$adapter"
           done
   publish:
@@ -147,14 +148,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc6-reviewed
+          name: rc7-reviewed
           path: dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REV: ${{ needs.build.outputs.rev }}
         run: |
           set -euo pipefail
-          printf '# RC.6 validation\n\nCommit: %s\n\nPassed: six native Ubuntu Python jobs (3.11, 3.12, 3.13.5) on x86_64/AArch64, and the Debian 13 container on a native ARM64 runner. Loopback HTTP, verified HTTPS, Mosquitto and synthetic Modbus passed on two native Ubuntu architectures.\n\nThe full logs contain test counts, Debian point release, terminal startup, fresh installation, RC.5 upgrade, rollback, uninstall, and checksums. Browser smoke is opt-in. No real PLC was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
+          printf '# RC.7 validation\n\nCommit: %s\n\nPassed: six native Ubuntu Python jobs (3.11, 3.12, 3.13.5) on x86_64/AArch64, and the Debian 13 container on a native ARM64 runner. Loopback HTTP, verified HTTPS, Mosquitto, synthetic Modbus, PyModbus and asyncua plain and encrypted sessions passed on two native Ubuntu architectures.\n\nThe full logs contain test counts, Debian point release, terminal startup, fresh installation, RC.6 upgrade, rollback, uninstall, and checksums. Browser smoke is opt-in. No real PLC was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
           (cd dist && sha256sum VALIDATION.md >> SHA256SUMS)
           python3 scripts/review-artifacts.py dist "$REV"
-          bash scripts/publish-rc.sh v2.0.0-rc.6 "$REV" dist
+          bash scripts/publish-rc.sh v2.0.0-rc.7 "$REV" dist

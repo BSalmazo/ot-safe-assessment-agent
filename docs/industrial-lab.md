@@ -55,3 +55,19 @@ Use `--industrial-catalog FILE` with `--industrial-evidence FILE` for a curated 
 The built-in Modbus TCP lab starts a synthetic loopback listener and performs one Basic Device Identification exchange. The responder has no register, write or process operations. The workbench compares the returned vendor, product and device revision with its synthetic profile. Reported device revision stays separate from firmware. Choose **Review as assessment** after a lab validation to save an offline session and report from the same record.
 
 Classic PCAP analysis recognizes a complete and promptly matching Basic Device Identification request and response, even on a nonstandard port. It matches the scoped endpoint pair, transaction and unit. Only the structural observation is exported. Device strings, peer addresses and payload are omitted. Segmented exchanges, mismatches and frames outside the correlation window do not establish this observation. The lab case does not establish interoperability with physical devices or external Modbus simulators.
+
+## RC.7 external adapters
+
+The optional adapters are separate from the core installation and absent from the offline wheelhouse. Use [the installation guide](../INSTALL.md) to add them to the workbench interpreter.
+
+| Lab command | Implementation | Observed diagnostics |
+|---|---|---|
+| `otsafe lab run pymodbus` | PyModbus 3.16.3 | Real Basic Device Identification over loopback. The library result and independent frame decoder agree on vendor, product code, and revision. Firmware and hardware model remain unknown. |
+| `otsafe lab run asyncua` | asyncua 2.2.0 | Read fixture OPC UA DI manufacturer, model, product code, hardware revision, and software revision. The synthetic namespace supplies firmware, category, and family. The session negotiates no message security. |
+| `otsafe lab run asyncua_secure` | asyncua 2.2.0 | The same read-only diagnostics run over SignAndEncrypt with Basic256Sha256 and short-lived pinned peer certificates. This is OPC UA message security. TLS version is unknown. |
+
+Use **Industrial Test Lab** to select a profile. Its scope review lists the operation and fixes the listener to 127.0.0.1. The simulator shuts down after the diagnostic. **Review as assessment** persists the resulting evidence without making another connection. An optional local catalog can correlate the synthetic device and firmware. Matches remain advisory candidates and create no confirmed finding.
+
+The machine-readable benchmark reports expected fields, actual fields, agreement, missing and incorrect counts, fields for which no observation is available, source, and runtime. Certificate fingerprint, validity and subject are recorded for the secure case. The certificates and keys exist only in the temporary lab directory. Conpot, Python-Snap7 Server and open62541 were reviewed in prior releases and remain unavailable as adapters. No physical-equipment claims are made.
+
+The offline PCAP reader uses a short bounded TCP window of at most 512 bytes and four segments per scoped directional flow. It recognizes matched OPC UA HEL/ACK, clean MQTT CONNECT/CONNACK, and basic Modbus device identification, including normal split and reordered frames within that window. Conflicting overlaps, stale exchanges, truncated IP packets and sequence wrap do not establish observations. It does not reassemble IP fragments, replay traffic, decrypt encrypted sessions or export packet payloads.

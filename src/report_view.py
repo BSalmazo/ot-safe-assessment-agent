@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import json
 
 from .adaptive_state import IDENTITY_FIELDS
+from .presentation import recorded_transport_lines
 from .evidence_index import industrial_observations
 
 
@@ -67,7 +68,8 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
         items.append(Section(f"Evidence {index} · {label(field)}", (
             f"Value: {_text(row.get('value'))}",
             f"Confidence: {label(row.get('confidence'))} · Source: {label(row.get('source'))}",
-            f"Reference: {row.get('reference') or 'None recorded'}",
+            f"Reference: {row.get('reference') or 'None recorded'}"
+            + (" · recorded simulator validation" if row.get("validation") == "loopback_diagnostic" else ""),
             f"Observed: {row.get('observed_at') or 'Unknown'}",
         )))
     identification = report.get("identification") or {}
@@ -244,7 +246,9 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
     return (
         Section("Executive summary", explanations),
         Section("Assessment details", details),
-        Section("Network observations", () if network else ("No network observations recorded.",),
+        Section("Network observations", tuple(recorded_transport_lines(report)) + (
+                    () if network else ("No target network observations recorded.",)),
+
                 ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
         *_generic_identity(report),
         _identity(report),

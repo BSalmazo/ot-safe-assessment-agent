@@ -1,9 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.6
+# OT Safe Assessment Agent v2.0.0-rc.7
 
-Run an isolated Test Lab validation, choose **Review as assessment**, and save a normal offline session and human-readable report. The integrated path keeps review explicit, omits manual JSON handling, and never replays the simulator operation. The history page can filter by asset name. Modal Tab and Shift+Tab navigation now works, including in the lab review.
+RC.7 adds two optional external simulators to the existing terminal Test Lab. PyModbus supplies Basic Device Identification over loopback. asyncua supplies OPC UA device diagnostics in both plain and certificate-pinned SignAndEncrypt profiles. The workbench compares the observed fields with synthetic ground truth and reports missing, incorrect, and unobserved values. Review the exact loopback scope before starting each external simulator and save successful results as an offline assessment.
 
-The built-in Modbus TCP lab verifies Basic Device Identification against synthetic ground truth. Classic PCAP analysis recognizes a scoped, complete matching exchange without exporting device strings. The observed exchange does not establish physical-device identity. Existing Siemens, OPC UA and target scope boundaries are unchanged.
+Classic PCAP classification recognizes matched Modbus identification, OPC UA HEL/ACK, and clean MQTT 3.1.1 exchanges independently of the conventional port. Its bounded TCP window handles short split and reordered frames and rejects conflicting overlap. It exports structural metadata without URLs, device object strings, or client identifiers.
 
-Industrial copilot citations now resolve to numbered report evidence. The research cache retains distinct official CSAF documents for the same CVE and presents source references, dates, status and remediation in the terminal. The updater verifies the checksum manifest itself against GitHub release metadata before accepting the archive digest.
+The report and copilot explain recorded identity, unknown fields, protection settings, and advisory applicability from the same evidence. Live target authorization and bounded TCP-only assessment are unchanged. No physical-device interoperability or MQTTS decryption claim is made.
 
-[Installation and updates](INSTALL.md) · [Industrial lab guide](docs/industrial-lab.md) · [Capability matrix](docs/capability-matrix.md) · [Engineering sprint](AUTONOMOUS_SPRINT.md)
+[Industrial lab](docs/industrial-lab.md) · [Capability matrix](docs/capability-matrix.md) · [Installation](INSTALL.md)

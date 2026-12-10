@@ -67,10 +67,11 @@ REGISTRY = {
         _tcp(Protocol.S7_PLUS, offline="Normalized Siemens evidence; no Plus decoder",
              validation=Validation.OFFLINE),
         _tcp(Protocol.MODBUS, offline="Matched complete basic Device Identification exchanges in classic PCAP",
-             simulator="Synthetic loopback Modbus TCP responder", validation=Validation.SIMULATOR,
+             simulator="Built-in fixture and optional PyModbus loopback", validation=Validation.SIMULATOR,
              compatibility="Basic Device Identification only; no physical-device claim"),
         _tcp(Protocol.OPC_UA, offline="Normalized identity and security mode evidence",
-             diagnostics="OPC UA DI NodeSet2 export", validation=Validation.OFFLINE,
+             diagnostics="OPC UA DI NodeSet2 export and isolated asyncua diagnostic reads",
+             simulator="Optional asyncua plain and SignAndEncrypt", validation=Validation.SIMULATOR,
              encryption="Imported security modes and separately recorded transport observations"),
         _ethernet(Protocol.PROFINET),
         Capability(Protocol.ENIP, "TCP/UDP", "Routed explicit messaging and separate local discovery constraints"),
@@ -104,6 +105,7 @@ class Field(StrEnum):
     REVISION = "hardware_revision"
     DEVICE_REVISION = "device_revision"
     ORDER_NUMBER = "order_number"
+    PRODUCT_CODE = "product_code"
     INTERFACES = "communication_interfaces"
     FIRMWARE = "firmware"
     SOFTWARE = "software_version"
@@ -131,6 +133,7 @@ class Evidence:
     source: Source
     reference: str
     observed_at: str
+    validation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -188,11 +191,16 @@ def import_evidence(path, target):
             or not 1 <= len(document["records"]) <= 16):
         raise ValueError("Invalid target-bound industrial evidence.")
     evidence = []
+    required = {"fields", "source", "reference", "observed_at"}
     for item in document["records"]:
-        if not isinstance(item, dict) or set(item) != {"fields", "source", "reference", "observed_at"}:
+        if not isinstance(item, dict) or not required <= item.keys() or item.keys() - required - {"validation"}:
             raise ValueError("Invalid industrial evidence record.")
-        evidence.append(Evidence(fields(item["fields"]), Source(item["source"]), _text(item["reference"], 100),
-                                 _instant(item["observed_at"])))
+        source = Source(item["source"])
+        validation = item.get("validation")
+        if "validation" in item and (source is not Source.SIMULATED or validation != "loopback_diagnostic"):
+            raise ValueError("Invalid simulator validation metadata.")
+        evidence.append(Evidence(fields(item["fields"]), source, _text(item["reference"], 100),
+                                 _instant(item["observed_at"]), validation))
     return tuple(evidence)
 
 
@@ -203,12 +211,13 @@ def summarize(evidence):
         seen = set()
         for row in evidence:
             value = row.values.get(field)
-            key = (value, row.source, row.reference, row.observed_at)
+            key = (value, row.source, row.reference, row.observed_at, row.validation)
             if value is None or value == "unknown" or key in seen:
                 continue
             seen.add(key)
             items.append({"value": value, "source": row.source, "reference": row.reference,
-                          "observed_at": row.observed_at, "confidence": row.source})
+                          "observed_at": row.observed_at, "confidence": row.source,
+                          **({"validation": row.validation} if row.validation else {})})
         values = {item["value"] for item in items}
         state = "unknown" if not values else "conflicting" if len(values) > 1 else "recorded"
         result[field] = {"value": next(iter(values)) if len(values) == 1 else None, "status": state,

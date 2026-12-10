@@ -150,15 +150,17 @@ class OfflineReview(ModalScreen[bool]):
     OfflineReview { align: center middle; background: $background 80%; }
     OfflineReview > Vertical { width: 61; max-width: 95%; height: auto; padding: 1 2; background: $panel; }
     """
-    def __init__(self, summary: str):
+    def __init__(self, summary: str, *, title="Review synthetic evidence", approve="Analyze and save"):
         super().__init__()
         self.summary = summary
+        self.title_text = title
+        self.approve_text = approve
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static("Review synthetic evidence", classes="section")
+            yield Static(self.title_text, classes="section")
             yield Static(self.summary, markup=False)
-            yield Button("Analyze and save", id="approve-offline", variant="primary")
+            yield Button(self.approve_text, id="approve-offline", variant="primary")
             yield Button("Decline", id="decline-offline")
 
     def on_mount(self):

@@ -14,3 +14,5 @@ RC.4 redesigns the terminal navigation, dashboard, scope review, run status, cop
 RC.5 adds vendor-neutral industrial evidence, encryption and certificate metadata, local advisory matching, an isolated simulator registry and a managed updater. HTTP, verified HTTPS and optional Mosquitto use loopback adapters. Remote lab validation compares imported synthetic records without sending target traffic. The native release pipeline includes isolated simulator checks and a managed update rehearsal with the official RC.4 baseline.
 
 RC.6 develops the operator workflow, persistence, offline structural evidence, research and managed update checks through separate checkpoint cycles. See [the autonomous engineering sprint](AUTONOMOUS_SPRINT.md) for before-and-after measurements and remaining work.
+
+RC.7 extends actual simulator interoperability with PyModbus and asyncua, field-level benchmark results, bounded offline protocol reconstruction, and integration into the reviewed terminal assessment pipeline. See [the industrial lab guide](docs/industrial-lab.md).

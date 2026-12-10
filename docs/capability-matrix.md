@@ -85,3 +85,11 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 |---|---|---|
 | Modbus TCP | Basic Device Identification against the built-in loopback responder. Offline matched request/response evidence from complete classic-PCAP frames. | No register operations, live target Modbus requests, stream reassembly, or external/physical Modbus compatibility claim. |
 | Lab-to-report | One reviewed offline workflow from a completed isolated simulator validation to saved session, report and copilot. | No protocol operation is replayed during assessment. |
+
+## RC.7 validated additions
+
+| Capability | Evidence and scope |
+|---|---|
+| External Modbus TCP | PyModbus actually served Basic Device Identification on loopback. The independent wire decoder agreed with returned vendor, product code and revision. |
+| OPC UA diagnostics and protection | asyncua actually served read-only DI and synthetic vendor properties in plain and pinned SignAndEncrypt sessions. Firmware can be distinguished from software revision. |
+| Offline protocol structure | Bounded split and reordered Modbus, OPC UA HEL/ACK and clean MQTT handshakes. Identity, encryption and firmware cannot be inferred from these envelopes. |

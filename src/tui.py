@@ -28,7 +28,7 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    industrial_lines,
+    industrial_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -39,6 +39,7 @@ from .target_assessment import assess_target
 from .target_models import FollowUp, Mode
 from .industrial import capability_matrix
 from .industrial_lab import list_adapters, run_lab, compare_recordings, save_record
+from .external_lab import ADAPTERS as EXTERNAL_ADAPTERS
 from .report_exports import export_report
 from .report_view import Section, advisory_sections, evidence_sections, label, operation_summary, report_sections
 from .tui_components import ExportScreen, HelpScreen, Navigation, OfflineReview, ReportScroll, render_sections, section_body
@@ -328,7 +329,7 @@ class OperatorApp(App):
             with TabPane("Industrial Test Lab", id="lab"):
                 yield Static("Industrial Test Lab", classes="section")
                 yield Static("Local simulators bind to loopback and shut down after validation.", classes="status")
-                options = [(f"{name.upper()} · {item['backend']}" + ("" if item["available"] else " (unavailable)"), name)
+                options = [((item["backend"] if name in EXTERNAL_ADAPTERS else f"{name.upper()} · {item['backend']}") + ("" if item["available"] else " (unavailable)"), name)
                            for name, item in list_adapters().items()]
                 yield Select(options, value="http", id="lab-adapter", allow_blank=False)
                 with Horizontal(classes="actions"):
@@ -336,6 +337,8 @@ class OperatorApp(App):
                     yield Button("Save evidence", id="lab-save", disabled=True)
                 with Horizontal(classes="actions"):
                     yield Button("Review as assessment", id="lab-assess", disabled=True)
+                with Collapsible(title="Optional advisory correlation"):
+                    yield Input(placeholder="Path to a local industrial advisory catalog", id="lab-catalog")
                 with Collapsible(title="Compare recorded remote lab evidence"):
                     yield Input(placeholder="Private lab ground-truth manifest", id="lab-manifest")
                     yield Input(placeholder="Local synthetic evidence file", id="lab-evidence")
@@ -617,13 +620,7 @@ class OperatorApp(App):
         elif choice == "lab-save":
             self.save_lab_evidence()
         elif choice in {"lab-run", "lab-compare"}:
-            if not self.lab_busy:
-                self.lab_busy = True
-                self.workbench.query_one("#lab-run", Button).disabled = True
-                self.workbench.query_one("#lab-compare", Button).disabled = True
-                self.run_lab_action(choice, self.workbench.query_one("#lab-adapter", Select).value,
-                                    self.workbench.query_one("#lab-manifest", Input).value,
-                                    self.workbench.query_one("#lab-evidence", Input).value)
+            self.prepare_lab_action(choice)
         elif choice == "restart-update":
             if self.restart_entry and not (self.running or self.update_busy):
                 self.exit(result=self.restart_entry)
@@ -899,6 +896,35 @@ class OperatorApp(App):
         self.workbench.query_one("#restart-update", Button).disabled = self.restart_entry is None
         self.workbench.query_one("#update-channel", Select).disabled = bool(self.restart_entry)
 
+    def prepare_lab_action(self, action):
+        if self.lab_busy:
+            return
+        adapter = self.workbench.query_one("#lab-adapter", Select).value
+
+        def start(approved):
+            if not approved or self.lab_busy:
+                return
+            self.lab_busy = True
+            if action == "lab-run":
+                self.lab_record = None
+                self.workbench.query_one("#lab-save", Button).disabled = True
+                self.workbench.query_one("#lab-assess", Button).disabled = True
+            self.workbench.query_one("#lab-run", Button).disabled = True
+            self.workbench.query_one("#lab-compare", Button).disabled = True
+            self.run_lab_action(action, adapter, self.workbench.query_one("#lab-manifest", Input).value,
+                                self.workbench.query_one("#lab-evidence", Input).value)
+
+        if action == "lab-run" and adapter in EXTERNAL_ADAPTERS:
+            item = EXTERNAL_ADAPTERS[adapter]
+            self.push_screen(OfflineReview(
+                f"{item.title}\n{item.operation}\n"
+                "Scope: 127.0.0.1 on an ephemeral port. Synthetic data, read-only diagnostics. "
+                "The simulator stops after collection.",
+                title="Review simulator scope", approve="Start loopback lab",
+            ), start)
+        else:
+            start(True)
+
     @work(thread=True, group="lab", exit_on_error=False)
     def run_lab_action(self, action, adapter, manifest, evidence):
         status = self.workbench.query_one("#lab-data", Static)
@@ -907,13 +933,21 @@ class OperatorApp(App):
         try:
             if action == "lab-run":
                 report = run_lab(adapter)
-                saved = report
+                if report["result"] == "passed":
+                    saved = report
                 record = report["evidence"]["records"][0]
-                output = render_sections((Section("Validation passed · isolated loopback", (
+                title = "Validation passed" if saved else "Ground truth mismatch"
+                sections = [Section(f"{title} · isolated loopback", (
                     record["reference"], "Simulator stopped and temporary files removed.",
                 ), ("Field", "Recorded value"), tuple(
                     (key.replace("_", " ").capitalize(), value) for key, value in record["fields"].items()
-                )),))
+                ))]
+                if (benchmark := report.get("benchmark")) is not None:
+                    sections.insert(0, Section(report["device_name"], (
+                        f"{benchmark['correct']}/{benchmark['expected']} ground-truth fields matched · "
+                        f"{benchmark['missing']} missing · {benchmark['incorrect']} incorrect · {benchmark['duration_ms']:.0f} ms",
+                    )))
+                output = render_sections(sections)
             else:
                 report = compare_recordings(Path(manifest).expanduser(), Path(evidence).expanduser())
                 output = render_sections((Section(f"Remote recorded evidence · {report['result']}", (
@@ -958,7 +992,11 @@ class OperatorApp(App):
             return
         record = self.lab_record
         target = record["evidence"]["target"]
-        plan = propose(target, Mode.FULL, offline=True, name=f"lab-{record['adapter']}")
+        name = record.get("device_name", f"lab-{record['adapter']}")
+        alias = ("lab-" + "-".join(piece.casefold() for piece in name.replace("(", "").replace(")", "").split())
+                 if "device_name" in record else name)
+        plan = propose(target, Mode.FULL, offline=True, name=alias)
+        catalog = self.workbench.query_one("#lab-catalog", Input).value.strip()
 
         def start(approved):
             if not approved or self.running or self.lab_busy or self.update_busy:
@@ -968,10 +1006,13 @@ class OperatorApp(App):
             except ConfigError as error:
                 self.notify(str(error), severity="error")
                 return
-            self.begin_assessment(plan.authorize(True), config, lab_record=record)
+            request = plan.authorize(True)
+            if catalog:
+                request = replace(request, industrial_catalog=Path(catalog).expanduser())
+            self.begin_assessment(request, config, lab_record=record)
 
         self.push_screen(OfflineReview(
-            f"{str(record['adapter']).upper()} lab · synthetic loopback evidence.\n"
+            f"{name} · synthetic loopback evidence.\n"
             f"{describe(plan)}\nThe workbench will save a session and report."
         ), start)
 
@@ -1285,7 +1326,7 @@ class OperatorApp(App):
 
     def render_result(self, view):
         view = view or {"observations": [], "device": None, "advisory_candidates": [], "recommendations": []}
-        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view)) or "No observations.")
+        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + recorded_transport_lines(view)) or "No observations.")
         findings = ["Confirmed vulnerability findings: 0", *finding_lines(view)]
         if self.current_state is not None:
             findings.append(explain_assessment(self.current_state, Question.IDENTITY))

@@ -21,7 +21,7 @@ TOPICS = {
 
 _INDUSTRIAL_TOPICS = {
     Question.IDENTITY: {"manufacturer", "product_family", "device_category", "hardware_model",
-                        "order_number", "hardware_revision", "device_revision", "firmware", "software_version"},
+                        "order_number", "product_code", "hardware_revision", "device_revision", "firmware", "software_version"},
     Question.PROTOCOL: {"protocol_family", "protocol_variant", "encryption", "tls_version", "cipher",
                         "certificate_sha256", "security_configuration", "communication_interfaces"},
     Question.ADVISORIES: {"manufacturer", "product_family", "firmware", "hardware_revision"},

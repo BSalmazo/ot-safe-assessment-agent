@@ -10,12 +10,13 @@ from .contracts import IPAddress
 from .local_evidence import read_regular_file
 from .modbus_evidence import basic_request, basic_response
 from .target_models import Origin
+from .stream_evidence import SegmentWindow, mqtt311_frame, ua_tcp_frame
 
 MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 MAX_PACKETS = 4096
 MAX_FLOWS = 128
 MAX_PEERS = 128
-MAX_PENDING_MODBUS = 128
+MAX_PENDING_EXCHANGES = 128
 MAGIC = {
     b"\xd4\xc3\xb2\xa1": ("<", 1_000_000),
     b"\xa1\xb2\xc3\xd4": (">", 1_000_000),
@@ -137,7 +138,7 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
         raise ValueError("unsupported PCAP version, snapshot length or link type")
 
     cursor, packets, scoped = 24, 0, 0
-    peers, flows, pending = {}, {}, {}
+    peers, flows, pending, windows = {}, {}, {}, {}
     while cursor < len(raw):
         packets += 1
         if packets > MAX_PACKETS or cursor + 16 > len(raw):
@@ -172,17 +173,45 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
             microseconds=fraction if units == 1_000_000 else fraction // 1000,
         )).isoformat()
         service, confidence = _classification(transport, target_port, body if complete else b"")
-        if complete and transport == "tcp":
+        if transport == "tcp":
             endpoint = peer, target_port, peer_port
             captured_at = seconds * units + fraction
-            if not outgoing and (request := basic_request(body)):
-                if len(pending) >= MAX_PENDING_MODBUS:
-                    pending.pop(next(iter(pending)))
-                pending[(*endpoint, request.transaction, request.unit)] = (captured_at, packets)
-            elif outgoing and (response := basic_response(body)):
-                seen = pending.pop((*endpoint, response.transaction, response.unit), None)
-                if seen and 0 <= captured_at - seen[0] <= 5 * units and packets - seen[1] <= 64:
-                    service, confidence = "modbus_tcp_device_identification", ServiceConfidence.OBSERVED
+            flags = data[13]
+            if flags & 0x06 or not complete:  # SYN/RST, or a truncated IP payload
+                windows.pop(key, None)
+                for pending_key in [item for item in pending if item[0] == endpoint]:
+                    pending.pop(pending_key, None)
+            if complete and body:
+                previous_time, previous_packet, window = windows.get(key, (0, 0, SegmentWindow()))
+                if not 0 <= captured_at - previous_time <= 3 * units or packets - previous_packet > 16:
+                    window.clear()
+                joined = window.append(int.from_bytes(data[4:8], "big"), body)
+                windows[key] = (captured_at, packets, window)
+                signal = ua_tcp_frame(joined)
+                protocol = "opc_ua" if signal else "mqtt"
+                signal = signal or mqtt311_frame(joined)
+                request = basic_request(joined) if not outgoing else None
+                response = basic_response(joined) if outgoing else None
+                if joined and joined != body and not (signal or request or response):
+                    signal = ua_tcp_frame(body)
+                    protocol = "opc_ua" if signal else "mqtt"
+                    signal = signal or mqtt311_frame(body)
+                    request = basic_request(body) if not outgoing else None
+                    response = basic_response(body) if outgoing else None
+                if request or signal == "hello" and not outgoing:
+                    token = ("modbus", request.transaction, request.unit) if request else (protocol,)
+                    if len(pending) >= MAX_PENDING_EXCHANGES:
+                        pending.pop(next(iter(pending)))
+                    pending[(endpoint, token)] = (captured_at, packets)
+                    windows.pop(key, None)
+                elif response or signal == "ack" and outgoing:
+                    token = ("modbus", response.transaction, response.unit) if response else (protocol,)
+                    seen = pending.pop((endpoint, token), None)
+                    if seen and 0 <= captured_at - seen[0] <= 5 * units and packets - seen[1] <= 64:
+                        service = ("modbus_tcp_device_identification" if response else
+                                   "opc_ua_tcp_hello_ack" if protocol == "opc_ua" else "mqtt311_connect_connack")
+                        confidence = ServiceConfidence.OBSERVED
+                    windows.pop(key, None)
         count, start, end, hints, observed = flows.get(key, (0, timestamp, timestamp, set(), set()))
         if confidence is ServiceConfidence.OBSERVED:
             observed.add(service)

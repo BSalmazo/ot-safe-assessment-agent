@@ -20,6 +20,8 @@ import subprocess
 from .industrial import Protocol, fields
 from .target_evidence import read_evidence_json
 from .modbus_evidence import basic_request, basic_response
+from .external_lab import ADAPTERS, adapter_status, collect_external
+from .industrial import Field
 
 LOOPBACK = "127.0.0.1"
 PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
@@ -220,6 +222,7 @@ def _modbus_check(_root):
 
 def list_adapters():
     return {
+        **adapter_status(),
         Protocol.MODBUS: {"available": True, "backend": "Read-only synthetic responder",
                           "operation": "Basic Device Identification"},
         Protocol.HTTP: {"available": True, "backend": "Python HTTPServer", "operation": "GET /health"},
@@ -231,6 +234,8 @@ def list_adapters():
 
 
 def run_lab(adapter, *, record_for=None):
+    if adapter in ADAPTERS:
+        return _run_external(adapter, record_for)
     adapter = Protocol(adapter)
     if adapter not in PROFILES:
         raise ValueError("This protocol has no runnable local lab adapter.")
@@ -262,6 +267,37 @@ def run_lab(adapter, *, record_for=None):
     return {"adapter": adapter, "listener": LOOPBACK, "result": "passed", "evidence": record}
 
 
+def _run_external(adapter, record_for):
+    target = _private(record_for) if record_for else LOOPBACK
+    scenario = ADAPTERS[adapter]
+    start = monotonic()
+    with TemporaryDirectory(prefix="otsafe-external-lab-") as directory:
+        observed, implementation = collect_external(adapter, Path(directory))
+    values = fields(observed)
+    checks = [
+        {"field": field, "expected": expected, "actual": values.get(field),
+         "status": "missing" if field not in values else "match" if values[field] == expected else "mismatch"}
+        for field, expected in scenario.expected.items()
+    ]
+    match = sum(row["status"] == "match" for row in checks)
+    reference = f"{implementation} loopback diagnostic · {scenario.operation}"
+    benchmark = {
+        "checks": checks, "correct": match, "expected": len(checks),
+        "missing": sum(row["status"] == "missing" for row in checks),
+        "incorrect": sum(row["status"] == "mismatch" for row in checks),
+        "unobserved_fields": [field for field in Field if field not in values],
+        "duration_ms": round((monotonic() - start) * 1000, 1),
+        "provenance": reference,
+    }
+    evidence = {"schema_version": 1, "target": target, "records": [
+        {"fields": values, "source": "simulated", "reference": reference,
+         "observed_at": datetime.now(UTC).isoformat(),
+         **({"validation": "loopback_diagnostic"} if match == len(checks) else {})},
+    ]}
+    return {"adapter": adapter, "listener": LOOPBACK, "result": "passed" if match == len(checks) else "mismatch",
+            "device_name": scenario.title.split(" · ", 1)[1], "benchmark": benchmark, "evidence": evidence}
+
+
 def save_record(path, report):
     with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as file:
         json.dump(report["evidence"], file, indent=2)
@@ -279,11 +315,12 @@ def compare_recordings(manifest_path, evidence_path):
             or type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1):
         raise ValueError("Invalid remote lab manifest.")
     target = _private(manifest["target"])
-    adapter = Protocol(manifest["adapter"])
-    if adapter not in PROFILES:
+    adapter = manifest["adapter"]
+    protocol = ADAPTERS[adapter].protocol if isinstance(adapter, str) and adapter in ADAPTERS else Protocol(adapter)
+    if adapter not in ADAPTERS and protocol not in PROFILES:
         raise ValueError("Unsupported remote lab adapter.")
     expectations = fields(manifest["expected"])
-    if expectations.get("protocol_family") != adapter:
+    if expectations.get("protocol_family") != protocol:
         raise ValueError("The ground truth must name the exact lab protocol.")
     imported = import_evidence(evidence_path, target)
     if any(record.source is not Source.SIMULATED for record in imported):
