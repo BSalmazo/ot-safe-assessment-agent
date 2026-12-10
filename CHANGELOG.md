@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.11
+
+- Explain the identical live authorization limits of Quick, Full and Interactive before execution.
+- Report distinct advisory and protection review outcomes and link offline evidence to earlier TCP observations.
+- Import reported Modbus Basic Device Identification fields from matched classic PCAP exchanges.
+- Show a compact terminal assessment form, organized recommendations and readable doctor diagnostics.
+
 ## 2.0.0-rc.10
 
 - Add direct evidence file selection, format recognition, duplicate detection and linked offline reports.

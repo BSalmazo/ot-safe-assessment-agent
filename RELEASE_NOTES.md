@@ -1,9 +1,10 @@
-# OT Safe Assessment Agent v2.0.0-rc.10
+# OT Safe Assessment Agent v2.0.0-rc.11
 
-Select local evidence files directly from the IP-first terminal workflow. The workbench recognizes supported exports, checks target association, hashes original files and skips duplicates. Attach evidence as an offline child of a completed assessment, or compare the assessed values with a separately obtained engineering reference.
+This candidate addresses the RC10 operator's TCP-only Modbus demonstration assessment. Quick, Full and Interactive use the same authorized transport scope. Full reviews available offline evidence, and Interactive adds guided review and evidence attachment. Each result identifies current connections, historical protocols, and missing evidence separately.
 
-Optional system TShark processes explicitly selected PCAPNG files and large classic captures offline. The workbench reports a bounded capture prefix when it uses one. Native classic PCAP, Wireshark exports, Nmap XML, Zeek logs, Suricata EVE, OPC UA DI, asset CSV and normalized vendor diagnostics remain available. No network capture starts implicitly.
+- A linked offline assessment retains previously observed TCP evidence as history and adds no new connection.
+- A matched historical classic-PCAP Modbus Basic Device Identification exchange can contribute reported manufacturer, product code and device revision. Firmware and physical identity require separate evidence.
+- Advisory and protection reviews identify the supplied source or missing prerequisite.
+- The terminal presents a compact form, readable result groups, and a human-readable `otsafe doctor` view. Use `otsafe doctor --format json` for automation.
 
-Validation used previously recorded public industrial traffic and the existing architecture compatibility matrix. The resulting evidence distinguishes observed protocol framing, imported identity, simulation and operator reference comparisons. No owned physical PLC was connected to this development environment. The separate engineering comparison does not certify physical interoperability.
-
-See the operational [readiness guide](docs/physical-equipment-readiness.md) and [RC9 comparison](docs/rc10-validation.md) in the source distribution. For a managed installation, use `otsafe update --channel prerelease --check` and `otsafe update --channel prerelease`.
+See `docs/rc11-operator-review.md` for the before-and-after comparison and protected evidence prerequisites. The public demonstration service was not contacted during development. For a managed installation, use `otsafe update --channel prerelease --check` and `otsafe update --channel prerelease`.

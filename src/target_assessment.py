@@ -13,6 +13,7 @@ from .authorization import (
 from .contracts import AssessmentRun, Asset, DecisionCode, Operation, RunEvent, RunStatus
 from .persistence import atomic_write_json
 from .adaptive_state import snapshot, with_evidence
+from .assessment_review import coverage, reviews
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
@@ -47,6 +48,7 @@ def assess_target(
     cancelled: Callable[[], bool] = lambda: False,
     connector: Connector | None = None,
     run_id: str | None = None,
+    prior_evidence: dict | None = None,
     select_checks: Callable[[tuple[ServiceObservation, ...], DeviceEvidence | None], tuple[FollowUp, ...]] | None = None,
 ) -> TargetResult:
     if run_id is not None and not re.fullmatch(r"[a-f0-9]{32}", run_id):
@@ -292,6 +294,11 @@ def assess_target(
         advisory_ids = ()
     else:
         advisory_ids = correlate(device, catalog) if completed else ()
+    offline_reviews = reviews(checks if available else (), completed, operational, industrial, siemens,
+                              catalog_supplied=request.industrial_catalog is not None)
+    if available:
+        completed = tuple(row["check"] for row in offline_reviews if row["status"] == "reviewed")
+        blocked = tuple(check for check in checks if check not in completed)
     recommendations = recommend(observations, device, advisory_ids, checks if available else ())
     if industrial_only:
         recommendations = (Recommendation(
@@ -377,6 +384,8 @@ def assess_target(
                  completed=completed, blocked=blocked, rejected=rejected, stop_reason=reason, advisories=advisory_ids),
         identification=identification, industrial=industrial, siemens=siemens,
     )
+    current["coverage"] = coverage(observations, identification, history=prior_evidence)
+    current["reviews"] = offline_reviews
     path = output_dir / f"target_assessment_{run.run_id}.json"
     try:
         atomic_write_json(path, {
@@ -417,7 +426,7 @@ def assess_target(
                                        "port_hints_only"),
                 "active_ot_identification": "unavailable",
                 "application_protocol_checks": "unavailable",
-                "offline_advisory_matching": "completed" if completed else (
+                "offline_advisory_matching": "completed" if FollowUp.FIRMWARE_ADVISORIES in completed else (
                     "blocked" if FollowUp.FIRMWARE_ADVISORIES in blocked else "not_requested"
                 ),
             },

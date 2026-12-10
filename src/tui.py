@@ -24,12 +24,13 @@ from .assessment_plan import describe, propose
 from .adaptive_state import Question
 from .brain import explain_assessment
 from .copilot import Copilot
-from .diagnostics import dependency_status
+from .diagnostics import dependency_status, describe_dependencies
+from .assessment_review import MODE_LABELS
 from .operator_config import ConfigError, RegisteredTarget, load_config, validate_target
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
+    assessment_summary, equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -90,7 +91,14 @@ class OperatorApp(App):
     ]
     CSS = """
     #inventory-sources { height: 6; }
-    #selected-evidence { height: 5; }
+    #selected-evidence { height: 3; margin-bottom: 0; }
+    #target-row { height: auto; }
+    #target-row Input { margin-bottom: 0; }
+    #target-ip { width: 1fr; }
+    #target-port { width: 18; }
+    #new-fields Select { margin-bottom: 0; }
+    #new-fields Checkbox { margin-bottom: 0; }
+    #new-state { background: #192a33; }
     Screen { background: #10191f; color: #e3edf2; }
     #app-header { background: #192a33; color: #b7eeea; height: 1; padding: 0 1; text-style: bold; }
     #workspace-context { height: 1; color: #bdcdd5; padding: 0 1; background: #14232b; }
@@ -188,7 +196,10 @@ class OperatorApp(App):
                 yield Static("Operational assessment", classes="section")
                 with VerticalScroll(id="new-fields"):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
-                    yield Input(placeholder="Target IP address", id="target-ip")
+                    with Horizontal(id="target-row"):
+                        yield Input(placeholder="Target IP address", id="target-ip")
+                        yield Input(value="102", placeholder="TCP port", id="target-port")
+                    yield Select([(MODE_LABELS[mode], mode.value) for mode in Mode], value="full", id="mode")
                     yield Button("Add evidence file", id="choose-evidence")
                     yield Label("Selected evidence files (one path per line)")
                     yield TextArea(id="selected-evidence", soft_wrap=False)
@@ -201,9 +212,7 @@ class OperatorApp(App):
                     with Collapsible(title="Advanced options and saved scopes"):
                         yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
                         yield Checkbox("Label selected evidence as simulated", id="selected-simulated")
-                        yield Input(value="102", placeholder="TCP port", id="target-port")
                         yield Select([], prompt="Or select a saved authorized target", id="target")
-                        yield Select([(mode.value.title(), mode.value) for mode in Mode], value="full", id="mode")
                         yield Checkbox("Interactive follow-up · firmware advisories", value=True, id="firmware")
                         yield Checkbox("Interactive follow-up · configuration review", id="review")
                         yield Input(placeholder="Optional imported identity JSON", id="identity-evidence")
@@ -249,6 +258,7 @@ class OperatorApp(App):
                     yield Button("Stop after current operation", id="cancel", disabled=True)
                     yield Button("Read report", id="progress-report")
                     yield Button("Attach evidence", id="attach-evidence")
+                    yield Button("Ask Copilot", id="progress-copilot")
             with TabPane("Services", id="services"):
                 with VerticalScroll():
                     yield Static("Observed services", classes="section")
@@ -515,7 +525,7 @@ class OperatorApp(App):
         if page == "dashboard":
             self.refresh_dashboard()
         if page == "doctor":
-            self.workbench.query_one("#doctor-data", Static).update(json.dumps(dependency_status(), indent=2))
+            self.workbench.query_one("#doctor-data", Static).update(describe_dependencies(dependency_status()))
         if page == "copilot":
             self.refresh_chat()
 
@@ -624,6 +634,8 @@ class OperatorApp(App):
             self.choose_local_file(reference=choice == "choose-reference")
         elif choice == "attach-evidence":
             self.attach_evidence()
+        elif choice == "progress-copilot":
+            self.action_screen_tab("copilot")
         elif choice == "open-device":
             self.action_screen_tab("siemens")
         elif choice == "resume-session":
@@ -1420,16 +1432,17 @@ class OperatorApp(App):
         source = label(view.get("origin"), "No recorded origin")
         details = [
             f"Execution: {status} · {source}",
-            f"Completion: {reason}" if view.get("reason") or view.get("status") == "succeeded"
-            else "Completion: No completion reason recorded",
-            f"Operations: {operation_summary(view)}",
-            f"Observations: {observations} · Evidence records: {evidence}",
-            f"Offline checks: {len(state.get('completed_checks', ()))} completed · "
-            f"{len(state.get('blocked_checks', ()))} blocked",
-            explain_assessment(state, Question.IDENTITY) if state else
-            "Independent device identity validation is unavailable.",
-            "Report available in Reports." if view.get("report_path") else "No final report saved.",
+            operation_summary(view),
+            f"{observations} transport observation(s) · {evidence} evidence record(s)",
         ]
+        if view.get("reason"):
+            details.append(reason)
+        details.extend(assessment_summary(state))
+        for review in state.get("reviews", ()):
+            name = review["check"].replace("_", " ").capitalize()
+            outcome = review["status"].replace("_", " ")
+            details.append(f"{name} · {outcome}\n{review['detail']}")
+        details.append("Use Attach evidence or Ask Copilot to continue." if view.get("report_path") else "No final report saved.")
         if resumed:
             details.insert(0, "Saved assessment · no new target activity")
         self.workbench.query_one("#progress-state", Static).update("\n\n".join(details))

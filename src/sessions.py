@@ -256,7 +256,19 @@ def restore(source: Path, destination: Path):
 def execute_session(engine, request, store, *, identifier=None, parent=None, emit=lambda event: None, **kwargs):
     if store is None:
         return engine(request, emit=emit, **kwargs)
+    created_here = identifier is None
     identifier = identifier or store.create(request, parent)
+    if parent and created_here:
+        # create() verifies the exact target and asset binding before any parent evidence is read.
+        record = store.get(parent)
+        prior = record["result"] or {}
+        kwargs["prior_evidence"] = {
+            "session": parent,
+            "recorded_at": record["updated_at"],
+            "tcp": [{"port": row["port"], "state": row["state"]} for row in prior.get("observations", ())
+                    if row.get("origin") == "live"],
+            "historical_protocols": (session_state(record).get("coverage") or {}).get("historical_protocols", ()),
+        }
     def progress(event):
         store.event(identifier, event)
         emit(event)

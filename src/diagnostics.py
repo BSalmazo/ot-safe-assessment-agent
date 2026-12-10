@@ -7,6 +7,7 @@ from shutil import which
 import sys
 
 from .capabilities import LEGACY_CAPABILITIES
+from .capture_import import TSHARK
 
 
 def _module(name: str, distribution: str) -> dict:
@@ -30,8 +31,9 @@ def dependency_status() -> dict:
     optional = {"openai": _module("openai", "openai"), "paramiko": _module("paramiko", "paramiko"), "textual": _module("textual", "textual")}
     for name in ("ping", "curl", "nmap", "whatweb", "nuclei", "searchsploit"):
         optional[name] = {"status": "installed" if which(name) else "missing"}
+    optional["tshark"] = {"status": "installed" if TSHARK.is_file() else "missing"}
     for name in optional:
-        optional[name]["workbench_support"] = "optional" if name in {"openai", "textual"} else "unsupported"
+        optional[name]["workbench_support"] = "optional" if name in {"openai", "textual", "tshark"} else "unsupported"
 
     core = "available"
     if not platform_supported or not python_supported:
@@ -51,7 +53,7 @@ def dependency_status() -> dict:
             "offline_inventory": {"status": core},
             "offline_banner_simulation": {"status": core},
             "operator_tui": {
-                "status": "unsupported" if core == "unsupported" else
+                "status": core if core != "available" else
                 "available" if optional["textual"]["status"] == "installed" else "missing_dependency",
             },
             "local_analysis_api": {"status": "available" if python_supported else "unsupported"},
@@ -63,3 +65,38 @@ def dependency_status() -> dict:
             **{feature.value: asdict(details) for feature, details in LEGACY_CAPABILITIES.items()},
         },
     }
+
+
+def describe_dependencies(status):
+    platform = status["platform"]
+    python = status["python"]
+    features = status["features"]
+    names = {
+        "offline_inventory": "Offline evidence and local reports",
+        "target_tcp_connect": "Authorized TCP connectivity",
+        "operator_tui": "Terminal workbench",
+        "web_ui": "Loopback workbench",
+    }
+    states = {"available": "Available", "unsupported": "Unsupported on this platform",
+              "missing_dependency": "Missing prerequisite"}
+    lines = [
+        "OT Safe · installation and capabilities",
+        f"{platform['system']} {platform['architecture']} · Python {python['version']}",
+        "", "Core capabilities",
+        *(f"  {label} · {states[features[key]['status']]}" for key, label in names.items()),
+        "", "Prerequisites and optional dependencies",
+        f"  PyYAML · {status['required']['PyYAML']['status']} · core configuration",
+    ]
+    uses = {"textual": "Terminal workbench", "tshark": "Offline PCAPNG and larger captures",
+            "openai": "Optional provider integration; local copilot is always available"}
+    lines.extend(f"  {name} · {status['optional'][name]['status']} · {use}" for name, use in uses.items())
+    legacy = sorted(name for name, item in status["optional"].items()
+                    if item["status"] == "installed" and item["workbench_support"] == "unsupported")
+    if legacy:
+        lines.extend(("", "Installed but unsupported by the workbench", "  " + ", ".join(legacy)))
+    lines.extend(("", "Operational restrictions",
+                  "  Live target checks use only explicitly authorized TCP connections.",
+                  "  Active industrial identification and application requests are unavailable.",
+                  "  Legacy scanning, exploit, and credential workflows are disabled.",
+                  "  Import approved captures or engineering diagnostics for protocol and identity evidence."))
+    return "\n".join(lines)

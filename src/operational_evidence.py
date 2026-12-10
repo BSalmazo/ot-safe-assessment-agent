@@ -196,10 +196,27 @@ def project_operational(prepared, target, *, advisory_inputs=(), now=None, cance
             inventory_files.append((decoder_format, "simulated" if group is sim_identity else "imported", raw,
                                     {"asset_source": reference, "acquisition": acquisition, "input_sha256": digest}))
         elif fmt == "pcap":
-            capture = decode_capture(raw, target, synthetic=group is sim_identity)
+            observations = {}
+
+            def record_modbus(timestamp, port, objects):
+                observed = {field: value.strip() for field, (_, value) in zip(
+                    (Field.MANUFACTURER, Field.PRODUCT_CODE, Field.DEVICE_REVISION), objects, strict=True
+                ) if value.strip()}
+                observed[Field.PROTOCOL] = "modbus_tcp"
+                key = tuple(observed.items())
+                if key in observations or len(observations) < 32:
+                    previous = observations.get(key)
+                    if previous is None or timestamp > previous.observed_at:
+                        observations[key] = Evidence(observed, Source.SIMULATED if group is sim_identity else Source.IMPORTED,
+                                                     reference, timestamp)
+
+            capture = decode_capture(raw, target, synthetic=group is sim_identity, modbus_identity=record_modbus)
             if not capture.scoped_packets:
                 raise ValueError("Capture did not contain the authorized target.")
             captures.append({"reference": reference, **asdict(capture)})
+            if observations:
+                receipt["identity_basis"] = "matched_modbus_basic_device_identification"
+                group.extend(observations.values())
             if capture.flows:
                 receipt["first_observed"] = min(flow.first_seen for flow in capture.flows)
                 receipt["last_observed"] = max(flow.last_seen for flow in capture.flows)

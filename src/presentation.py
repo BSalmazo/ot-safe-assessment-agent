@@ -180,16 +180,42 @@ def siemens_lines(view: dict) -> list[str]:
     return lines
 
 
-def recommendation_lines(view: dict) -> list[str]:
-    return [
-        f"Follow-up: {item['code']} ({item['confidence']}) · {item['rationale']}\n"
-        f"  Requires: {', '.join(item['prerequisites'])}"
-        + (f" · Evidence: {', '.join(item['evidence_requirements'])} · {item['availability']}"
-           if item["evidence_requirements"] else "")
-        + (f" · Approval: {item['operator_approval']}" if item["operator_approval"] else "")
-        + (f" · Impact: {item['expected_impact']}" if item["expected_impact"] else "")
-        for item in view["recommendations"]
+def assessment_summary(state: dict) -> list[str]:
+    coverage = state.get("coverage")
+    if not coverage:
+        return []
+    current = coverage["current_tcp"]
+    historical = coverage["historical_protocols"]
+    history = coverage.get("history")
+    lines = [
+        "Current TCP · " + (", ".join(f"{row['port']} {row['state'].replace('_', ' ')}" for row in current)
+                            if current else "no live observation"),
+        "Historical protocols · " + (", ".join(row["application"] for row in historical) if historical else "no decoder evidence"),
     ]
+    if history:
+        lines.append("Linked earlier session · " + (
+            ", ".join(f"TCP {row['port']} {row['state'].replace('_', ' ')}" for row in history["tcp"])
+            if history["tcp"] else "no live TCP result in that session"
+        ))
+        if history.get("historical_protocols"):
+            lines.append("Earlier protocol evidence · " + ", ".join(
+                row["application"] for row in history["historical_protocols"]
+            ))
+    lines.extend((coverage["protocol_next_step"], coverage["identity_next_step"]))
+    return lines
+
+
+def recommendation_lines(view: dict) -> list[str]:
+    groups = {"Exposure and access": [], "Device evidence": [], "Advisory follow-up": []}
+    for item in view["recommendations"]:
+        code = item["code"]
+        category = ("Advisory follow-up" if "advis" in code or "applicability" in code or "remediation" in code else
+                    "Exposure and access" if any(word in code for word in ("access", "exposure", "configuration", "port")) else
+                    "Device evidence")
+        groups[category].append("• " + item["rationale"] + (
+            "\n  Needed · " + ", ".join(item["prerequisites"]) if item["prerequisites"] else ""
+        ))
+    return [part for heading, items in groups.items() if items for part in (heading, *items)]
 
 
 def industrial_lines(view: dict) -> list[str]:

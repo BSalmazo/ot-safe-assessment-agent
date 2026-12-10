@@ -75,7 +75,8 @@ def _parser() -> argparse.ArgumentParser:
     compare_lab = lab_actions.add_parser("compare")
     compare_lab.add_argument("manifest", type=Path)
     compare_lab.add_argument("evidence", type=Path)
-    commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
+    doctor = commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
+    doctor.add_argument("--format", choices=("plain", "json"), dest="doctor_format")
     commands.add_parser("tui", help="Open the terminal workbench")
     web = commands.add_parser("web", help="Run the local Web workbench")
     web.add_argument("--port", type=int, default=8765)
@@ -385,10 +386,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(response, indent=2))
             return 0
         if args.command == "doctor":
-            from .diagnostics import dependency_status
+            from .diagnostics import dependency_status, describe_dependencies
 
             status = dependency_status()
-            print(json.dumps(status, indent=2))
+            print(json.dumps(status, indent=2) if (args.doctor_format or args.format) == "json" else
+                  describe_dependencies(status))
             return 0 if status["features"]["offline_inventory"]["status"] == "available" else 1
         if args.command == "assess":
             return _assess(args, path)

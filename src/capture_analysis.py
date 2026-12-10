@@ -132,7 +132,8 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
     return decode_capture(read_regular_file(path, MAX_CAPTURE_BYTES), target, synthetic=synthetic)
 
 
-def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False) -> CaptureAnalysis:
+def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
+                   modbus_identity=None) -> CaptureAnalysis:
     if len(raw) < 24 or raw[:4] not in MAGIC:
         raise ValueError("invalid or unsupported classic PCAP")
     endian, units = MAGIC[raw[:4]]
@@ -214,6 +215,8 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False) ->
                         service = ("modbus_tcp_device_identification" if response else
                                    "opc_ua_tcp_hello_ack" if protocol == "opc_ua" else "mqtt311_connect_connack")
                         confidence = ServiceConfidence.OBSERVED
+                        if response and modbus_identity is not None and source != destination:
+                            modbus_identity(timestamp, target_port, response.objects)
                     windows.pop(key, None)
         count, start, end, hints, observed = flows.get(key, (0, timestamp, timestamp, set(), set()))
         if confidence is ServiceConfidence.OBSERVED:

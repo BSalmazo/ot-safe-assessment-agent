@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .authorization import scope_from_policy, valid_ports
+from .assessment_review import MODE_DESCRIPTIONS
 from .operator_config import ConfigError, RegisteredTarget, validate_target
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -49,6 +50,7 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
     summary = {
         "target": address,
         "mode": mode.value,
+        "mode_scope": MODE_DESCRIPTIONS[mode],
         "tcp_ports": [] if offline else [port],
         "operation": ("Analyze locally supplied evidence without creating a network connection." if offline
                       else "One TCP connection attempt; no application payload or retries."),
@@ -65,9 +67,9 @@ def describe(plan: AssessmentPlan) -> str:
     scope = plan.summary
     if not plan.request.live:
         return (f"{scope['target']} · Offline evidence only\n{scope['operation']}\n"
-                f"{scope['follow_up']}")
+                f"{scope['mode_scope']}\n{scope['follow_up']}")
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"
             f"{' · public opt-in' if plan.public else ''}\n"
             f"{scope['operation']}\n"
             "Limits: 2 seconds per connection, 3 seconds total.\n"
-            f"{scope['follow_up']} Approval applies only to this run.")
+            f"{scope['mode_scope']}\n{scope['follow_up']} Approval applies only to this run.")

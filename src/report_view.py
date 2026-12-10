@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import json
 
 from .adaptive_state import IDENTITY_FIELDS
-from .presentation import recorded_transport_lines
+from .presentation import assessment_summary, recorded_transport_lines
 from .evidence_index import industrial_observations, inventory_observations
 
 
@@ -318,6 +318,14 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             label(row["field"]).capitalize(), label(row["reference_value"]), label(row["assessment_value"]),
             label(row["result"]), ", ".join(row["evidence"]) or "None",
         ) for row in comparison["fields"])),)
+    assessment_sections = ()
+    coverage_lines = assessment_summary(state)
+    if coverage_lines:
+        assessment_sections = (Section("Assessment coverage", tuple(coverage_lines)),)
+    if state.get("reviews"):
+        assessment_sections += (Section("Offline reviews", (), ("Review", "Outcome", "Next step", "References"), tuple((
+            label(row["check"]), label(row["status"]), row["detail"], ", ".join(row["references"]) or "None",
+        ) for row in state["reviews"])),)
     recommended = []
     for row in _members(report.get("recommendations")):
         parts = [label(row.get("code")).capitalize(), str(row.get("rationale") or "")]
@@ -345,6 +353,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
                     () if network else ("No target network observations recorded.",)),
 
                 ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
+        *assessment_sections,
         *operational_sections,
         *imported_sections,
         *_generic_identity(report),

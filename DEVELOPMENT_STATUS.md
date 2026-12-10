@@ -30,3 +30,7 @@ Added acquisition-aware exact-target evidence intake and reports and copilot pro
 ## RC.10 equipment validation readiness
 
 Direct evidence selection removes manifest creation and checksum commands from ordinary assessments. The evidence workspace attaches local files to an existing target session, uses a fixed optional offline TShark conversion path, and compares against separate engineering references. See [measurements](docs/rc10-validation.md) and [the owned-device validation workflow](docs/physical-equipment-readiness.md). Physical-device interoperability remains unverified pending an authorized operator test.
+
+## RC.11 operator remediation
+
+Full and Interactive now expose evidence-dependent review outcomes and their missing prerequisites without changing live scope. The linked report projects verified same-target prior transport observations as history. Direct operational classic PCAP can retain the three reported fields from a matching Modbus Basic Device Identification exchange. The terminal has clear mode labels, compact controls and readable diagnostics. See [the operator comparison and practical evidence sources](docs/rc11-operator-review.md).

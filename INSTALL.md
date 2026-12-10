@@ -1,4 +1,4 @@
-# Install OT Safe Assessment Agent v2.0.0-rc.10
+# Install OT Safe Assessment Agent v2.0.0-rc.11
 
 The managed installer requires Linux x86_64 or AArch64, glibc compatible with manylinux2014, and CPython 3.11, 3.12 or 3.13 with the `venv` module. On Debian 13, use `OTSAFE_PYTHON=/usr/bin/python3` to select the system interpreter. If `python3 -m venv` reports that `ensurepip` is missing, ask your administrator to install `python3-venv` through APT. The installer creates a user-level venv and leaves the system Python unchanged.
 
@@ -7,7 +7,7 @@ The managed installer requires Linux x86_64 or AArch64, glibc compatible with ma
 Download the offline archive and `SHA256SUMS` from the official GitHub release. On the offline machine, place both files in the same directory and verify the exact archive before extracting it.
 
 ```bash
-bundle=otsafe-2.0.0-rc.10-linux-offline.tar.gz
+bundle=otsafe-2.0.0-rc.11-linux-offline.tar.gz
 awk -v file="$bundle" '$2 == file { print }' SHA256SUMS | sha256sum --strict -c - &&
   tar -xzf "$bundle" &&
   (cd "${bundle%.tar.gz}" && OTSAFE_PYTHON=/usr/bin/python3 ./install.sh --offline)
@@ -19,7 +19,7 @@ The archive contains the wheelhouse for the six architecture and Python combinat
 
 ## Online installation
 
-Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc10-py3-none-any.whl[tui]'`.
+Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc11-py3-none-any.whl[tui]'`.
 
 ## First assessment
 
@@ -52,7 +52,7 @@ Updates require the managed installer layout, Linux glibc 2.17 or newer, and CPy
 
 ## Optional third-party simulators
 
-For a managed RC.10 installation, add the three optional simulator packages to the same user-level environment:
+For a managed RC.11 installation, add the three optional simulator packages to the same user-level environment:
 
 ```bash
 otsafe_entry=$(readlink -f "$(command -v otsafe)")

@@ -234,6 +234,10 @@ def explain(state: dict, question: Question) -> str:
             )
         return "Local catalog matches are applicability candidates. Confirm hardware, firmware and vendor guidance."
     if question is Question.NEXT_STEPS:
+        coverage = state.get("coverage") or {}
+        checks = [row["detail"] for row in state.get("reviews", ()) if row["status"] == "needs_evidence"]
+        if coverage and checks:
+            return " ".join((coverage["protocol_next_step"], *checks))
         if industrial:
             attention = [
                 name.replace("_", " ") for name in ("manufacturer", "product_family", "firmware", "encryption")
