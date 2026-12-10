@@ -62,6 +62,7 @@ class TargetRequest:
     industrial_evidence: tuple[Path, ...] = ()
     industrial_catalog: Path | None = None
     inventory: tuple[str, ...] = ()
+    evidence_bundle: Path | None = None
 
 
 @dataclass(frozen=True)

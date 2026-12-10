@@ -65,6 +65,33 @@ assert len(inventory["sources"]) == 4
 assert {row["application"] for row in inventory["protocols"]} == {"http", "s7comm", "mqtt", "modbus_tcp"}
 print("Installed workbench imported four recorded producers without target traffic.")
 PYTHON
+    cp "$fixtures/tshark.json" "$tmp/traffic.json"
+    "$OTSAFE_PYTHON" - "$tmp" <<'PYTHON'
+import hashlib
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+digest = hashlib.sha256((root / "traffic.json").read_bytes()).hexdigest()
+(root / "operational.json").write_text(json.dumps({
+    "schema_version": 1, "target": "127.0.0.1", "sources": [{
+        "path": "traffic.json", "sha256": digest, "format": "tshark", "channel": "traffic_capture",
+        "acquisition": "bundle-validation", "origin": "simulated", "acquired_at": "2025-12-30T00:00:00Z",
+    }],
+}))
+PYTHON
+    "$command" --format json 127.0.0.1 --offline --evidence-bundle "$tmp/operational.json" > "$tmp/operational-result.json"
+    "$OTSAFE_PYTHON" - "$tmp/operational-result.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+result = json.loads(Path(sys.argv[1]).read_text())
+assert result["status"] == "succeeded" and result["origin"] == "simulated"
+operational = result["identification"]["operational"]
+assert not operational["protocols"] and len(operational["simulated_protocols"]) == 4
+assert result["observations"] == [] and result["confirmed_findings"] == []
+print("Installed workbench verified an acquisition manifest and separated simulated evidence.")
+PYTHON
 fi
 "$bundle/uninstall.sh"
 test ! -e "$command"

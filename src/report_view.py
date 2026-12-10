@@ -75,6 +75,21 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
     identification = report.get("identification") or {}
     capture = identification.get("capture") or {}
     diagnostics = identification.get("diagnostic_export") or {}
+    operational = identification.get("operational") or {}
+    if operational:
+        items.append(Section("Operational acquisition receipts", (
+            "Origin and acquisition grouping are operator declarations. Digests bind the imported bytes.",
+        ), ("Reference", "Acquisition", "Format", "Origin", "Freshness", "Acquired at", "SHA-256"), tuple((
+            row["reference"], row["acquisition"], row["format"], row["origin"], row["freshness"],
+            row["acquired_at"], row["sha256"],
+        ) for row in operational["sources"])))
+        for row in operational["captures"]:
+            items.append(Section(f"Classic PCAP · {row['reference']}", (
+                f"{row['scoped_packets']} of {row['packets_read']} packets matched the authorized IP.",
+            ), ("Direction", "Port", "Service", "Confidence"), tuple((
+                label(flow.get("direction")), label(flow.get("target_port")), label(flow.get("service")),
+                label(flow.get("confidence")),
+            ) for flow in row["flows"])))
     inventory = identification.get("inventory") or {}
     if inventory:
         items.append(Section("Inventory source provenance", (),
@@ -138,7 +153,9 @@ def _generic_identity(report):
         provenance = ", ".join(dict.fromkeys(
             f"{item['source']} · {item['reference']}" for item in info["observations"]
         ))
-        rows.append((label(field).capitalize(), value, provenance or "Unavailable"))
+        quality = info.get("quality")
+        rows.append((label(field).capitalize(), value,
+                     (label(quality).capitalize() + " · " if quality else "") + (provenance or "Unavailable")))
     return (Section("Generic device and encryption evidence",
                     ("Recorded evidence requires independent verification on physical devices.",),
                     ("Field", "Value", "Provenance"), tuple(rows)),)
@@ -181,6 +198,14 @@ def advisory_sections(report: dict) -> Section:
                                            "Evidence " + ", ".join(indices) if indices else "")))
         rows.append((_text(row.get("identifier")), label(row.get("applicability")),
                      label(row.get("severity")), notes))
+    operational = (report.get("identification") or {}).get("operational") or {}
+    state = report.get("assessment_state") or {}
+    for entry in operational.get("cve_records", ()):
+        indices = [str(index) for index, field, _ in industrial_observations(state, report.get("industrial"))
+                   if field in entry["identity_fields"]]
+        notes = " · ".join(filter(None, (label(entry.get("relevance")), entry["remediation"], entry["official_reference"],
+                                           "Evidence " + ", ".join(indices) if indices else "")))
+        rows.append((entry["identifier"], label(entry["disposition"]), "Unknown", notes))
     return Section("Advisory applicability", (
         "Advisory matches require independent applicability verification." if rows else "No advisory candidates recorded.",
     ), ("Advisory", "Disposition", "Severity", "Evidence and remediation"), tuple(rows))
@@ -252,6 +277,28 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             label(row["application"]), label(row["basis"]),
             ", ".join(f"{key} ({count})" for key, count in row["references"].items()),
         ) for index, row in inventory_observations(state, imported))),)
+    operational = (report.get("identification") or {}).get("operational") or {}
+    operational_sections = ()
+    if operational:
+        sources = operational["sources"]
+        scope_rows = tuple((row["reference"], row["format"], row["origin"], row["freshness"],
+                            label(row.get("last_observed") or row["acquired_at"])) for row in sources)
+        operational_sections = (Section("Operational evidence", (
+            "Historical exports and current TCP observations are shown separately.",
+            "Simulated identity is excluded from operational device and advisory decisions.",
+        ), ("Reference", "Format", "Origin", "Freshness", "Last observed or acquired"), scope_rows),)
+        if operational.get("envelopes"):
+            operational_sections += (Section("Historical transport envelopes", (
+                "Envelope decoding establishes transport framing. Device identity and application protocol require separate evidence.",
+            ), ("Envelope", "Matching rows by receipt"), tuple((
+                name.upper(), ", ".join(f"{key} ({count})" for key, count in refs.items()),
+            ) for name, refs in operational["envelopes"].items())),)
+        if operational["protocols"]:
+            operational_sections += (Section("Protocol acquisition support", (
+                "Several export formats can represent one acquisition. Decoder labels are historical observations.",
+            ), ("Protocol", "Recent operational acquisitions", "Receipts"), tuple((
+                row["application"], str(row["recent_operational_acquisitions"]), ", ".join(row["references"]),
+            ) for row in operational["protocols"])),)
     recommended = []
     for row in _members(report.get("recommendations")):
         parts = [label(row.get("code")).capitalize(), str(row.get("rationale") or "")]
@@ -279,6 +326,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
                     () if network else ("No target network observations recorded.",)),
 
                 ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
+        *operational_sections,
         *imported_sections,
         *_generic_identity(report),
         _identity(report),

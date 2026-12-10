@@ -125,7 +125,7 @@ def _matches(value, target):
     return False
 
 
-def _traffic_rows(src, dst, sport, dport, transport, applications, stamp, target, *, flow):
+def _traffic_rows(src, dst, sport, dport, transport, applications, stamp, target, *, flow, envelopes=()):
     matches = (_matches(src, target), _matches(dst, target))
     if matches == (False, False):
         return
@@ -141,6 +141,8 @@ def _traffic_rows(src, dst, sport, dport, transport, applications, stamp, target
             yield Endpoint(side, transport, port, "recorded_traffic", None, "transport_metadata"), stamp
         for app in applications:
             yield Endpoint(side, transport, port, "recorded_traffic", app, "decoder_label"), stamp
+        for envelope in envelopes:
+            yield Endpoint(side, transport, port, "recorded_traffic", envelope, "transport_envelope"), stamp
 
 
 
@@ -187,12 +189,12 @@ def _tshark(data, target):
         src, dst = (_one(layers, f"{network}.{side}") for side in ("src", "dst"))
         if not src or not dst:
             continue
-        apps = () if "_ws.malformed" in stack or layers.get("_ws.malformed") is not None else tuple(
-            dict.fromkeys(PROTOCOLS[item] for item in stack if item in PROTOCOLS)
-        )
+        usable = "_ws.malformed" not in stack and layers.get("_ws.malformed") is None
+        apps = tuple(dict.fromkeys(PROTOCOLS[item] for item in stack if item in PROTOCOLS)) if usable else ()
+        envelopes = tuple(name for name in ("tpkt", "cotp") if usable and name in stack)
         yield from _traffic_rows(src, dst, _one(layers, transport + ".srcport"),
                                  _one(layers, transport + ".dstport"), transport, apps,
-                                 _timestamp(_one(layers, "frame.time_epoch")), target, flow=False)
+                                 _timestamp(_one(layers, "frame.time_epoch")), target, flow=False, envelopes=envelopes)
 
 
 def _zeek(data, target):
@@ -235,24 +237,31 @@ _LOADERS = dict(zip(FORMATS, (_nmap, _tshark, _zeek, _suricata), strict=True))
 
 def load_inventory(specs: tuple[str, ...], target) -> dict:
     """Return sanitized, target-scoped rows and content provenance. Never execute a tool."""
+    def files():
+        for spec in specs:
+            fmt, _, filename = spec.partition("=")
+            simulated = fmt.startswith("synthetic:")
+            fmt = fmt.removeprefix("synthetic:")
+            origin = "simulated" if simulated else "imported"
+            if fmt not in _LOADERS or not filename:
+                raise ValueError("Use FORMAT=PATH with nmap, tshark, zeek or suricata.")
+            yield fmt, origin, read_regular_file(Path(filename).expanduser(), MAX_BYTES), {}
+
+    return project_inventory(files(), target)
+
+
+def project_inventory(files, target):
     sources = []
     endpoints = {}
     seen = {}
-    for spec in specs:
-        fmt, _, filename = spec.partition("=")
-        simulated = fmt.startswith("synthetic:")
-        fmt = fmt.removeprefix("synthetic:")
-        origin = "simulated" if simulated else "imported"
-        if fmt not in _LOADERS or not filename:
-            raise ValueError("Use FORMAT=PATH with nmap, tshark, zeek or suricata.")
-        data = read_regular_file(Path(filename).expanduser(), MAX_BYTES)
+    for fmt, origin, data, provenance in files:
         digest = sha256(data).hexdigest()
         key = fmt, digest
         if key in seen:
-            if origin != seen[key]:
+            if (origin, provenance) != seen[key]:
                 raise ValueError("Conflicting origin labels for the same inventory file.")
             continue
-        seen[key] = origin
+        seen[key] = (origin, provenance)
         source = f"inventory/{len(sources) + 1}"
         matched = False
         times = set()
@@ -271,7 +280,7 @@ def load_inventory(specs: tuple[str, ...], target) -> dict:
             raise ValueError("Malformed Nmap XML.") from error
         sources.append({"reference": source, "format": fmt, "origin": origin, "sha256": digest, "matched_target": matched,
                         "first_observed": min(times).isoformat() if times else None,
-                        "last_observed": max(times).isoformat() if times else None})
+                        "last_observed": max(times).isoformat() if times else None, **provenance})
     if not any(source["matched_target"] for source in sources):
         raise ValueError("Inventory evidence did not match the authorized target.")
     formats = {item["reference"]: item["format"] for item in sources}

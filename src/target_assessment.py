@@ -16,6 +16,8 @@ from .adaptive_state import snapshot, with_evidence
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
+from .operational_advisories import correlate_cve_records
+from .operational_evidence import load_operational
 from .industrial import Source as IndustrialSource, advisory_candidates as industrial_candidates
 from .industrial import import_evidence as import_industrial, summarize as summarize_industrial, from_diagnostics
 from .siemens_advisories import load_catalog as load_siemens_catalog
@@ -75,11 +77,14 @@ def assess_target(
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
         or not isinstance(request.inventory, tuple) or len(request.inventory) > 8
         or any(not isinstance(source, str) or len(source) > 4096 for source in request.inventory)
-        or (request.industrial_catalog is not None and not (request.industrial_evidence or request.diagnostic_export))
+        or (request.industrial_catalog is not None and not (request.industrial_evidence or request.diagnostic_export or request.evidence_bundle))
+        or (request.evidence_bundle is not None and (request.inventory or request.industrial_evidence
+            or request.fixture is not None or request.capture is not None or request.diagnostic_export is not None
+            or request.identity_evidence is not None or request.siemens_evidence))
         or (request.capture_synthetic and request.capture is None)
         or (request.live and (request.fixture is not None or request.capture is not None))
         or (not request.live and not request.industrial_evidence and not request.inventory and all(source is None for source in (
-            request.fixture, request.capture, request.diagnostic_export,
+            request.fixture, request.capture, request.diagnostic_export, request.evidence_bundle,
         )))
     ):
         return finish(RunStatus.DENIED, "invalid_target_request")
@@ -133,7 +138,7 @@ def assess_target(
             return finish(RunStatus.DENIED, decision.code)
 
     authorized = True
-    offline_files_only = not request.live and request.fixture is None and (bool(request.inventory) or request.capture is not None)
+    offline_files_only = not request.live and request.fixture is None and (bool(request.inventory) or request.capture is not None or request.evidence_bundle is not None)
     observation_ports = () if offline_files_only else request.ports
     emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(observation_ports),
                   assessment_state=snapshot()))
@@ -153,20 +158,26 @@ def assess_target(
             raise ValueError("too many Siemens evidence sources")
         capture = analyze_capture(request.capture, asset.address, synthetic=request.capture_synthetic) if request.capture is not None else None
         diagnostics = load_diagnostic_export(request.diagnostic_export, asset) if request.diagnostic_export else ()
-        inventory = load_inventory(request.inventory, asset.address) if request.inventory else None
+        operational = load_operational(request.evidence_bundle, asset.address) if request.evidence_bundle else None
+        inventory = operational.inventory if operational else (
+            load_inventory(request.inventory, asset.address) if request.inventory else None
+        )
         generic_records = tuple(record for path in request.industrial_evidence
                                 for record in import_industrial(path, str(asset.address))) + from_diagnostics(diagnostics)
-        if generic_records:
-            identity = summarize_industrial(generic_records)
+        if generic_records or operational:
+            identity = operational.identity if operational else summarize_industrial(generic_records)
             candidates = industrial_candidates(request.industrial_catalog, identity) if request.industrial_catalog else ()
             industrial = {"fields": identity, "advisory_candidates": [asdict(candidate) for candidate in candidates]}
-        if capture is not None or diagnostics or inventory:
+        if operational:
+            operational.data["cve_records"] = correlate_cve_records(operational.advisory_inputs, operational.identity)
+        if capture is not None or diagnostics or inventory or operational:
             identification = {
                 "capture": asdict(capture) if capture is not None else None,
                 "diagnostic_export": {"format": "opc_ua_nodeset2_di", "supported_fields": len(diagnostics),
                                       "status": "simulated" if diagnostics[0].origin is Origin.SIMULATED else "imported_unverified"} if diagnostics else None,
                 "remote_identity": "unsupported",
                 **({"inventory": inventory} if inventory is not None else {}),
+                **({"operational": operational.data} if operational else {}),
             }
         if not request.live and request.fixture is None:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
@@ -177,6 +188,8 @@ def assess_target(
                 sources.update(Origin(item["origin"]) for item in inventory["sources"] if item["matched_target"])
             if request.identity_evidence is not None:
                 sources.add(Origin.IMPORTED)
+            if operational:
+                sources.update(operational.origins)
             if sources == {Origin.SIMULATED}:
                 origin = Origin.SIMULATED
         legacy_fields = from_legacy(device)
@@ -194,7 +207,7 @@ def assess_target(
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
     interim_siemens = summarize_siemens(siemens_identity, (), evaluate_advisories=False) if siemens_identity else None
-    if inventory is not None:
+    if inventory is not None or operational:
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="evidence_imported",
                       assessment_state=with_evidence(snapshot((), device), identification=identification,
                                                      industrial=industrial, siemens=interim_siemens)))
@@ -275,6 +288,21 @@ def assess_target(
             ("authorized offline evidence",), "defensive_recommendation",
             expected_impact="local review only; no target traffic",
         ),)
+    if operational:
+        recommendations += (Recommendation(
+            "review_operational_exposure",
+            "Compare historical exposure with the current authorized connectivity observation, if present. "
+            "Review whether each exposed management service is needed and restrict access at the appropriate network boundary.",
+            ("current engineering inventory", "approved change control"), "defensive_recommendation",
+            expected_impact="local review and planning only",
+        ),)
+        if operational.data["cve_records"]:
+            recommendations += (Recommendation(
+                "review_official_advisories",
+                "Verify the current official advisory against the as-built model, series and firmware before planning a change.",
+                ("official advisory", "independent engineering diagnostic"),
+                "defensive_recommendation", expected_impact="local applicability review only",
+            ),)
     if industrial is not None and industrial["advisory_candidates"]:
         recommendations += (Recommendation(
             "review_industrial_applicability",
@@ -343,7 +371,9 @@ def assess_target(
             "confirmed_findings": [],
             "capabilities": {
                 "tcp_connect": ("mocked" if connector is not None else "authorized") if request.live else "not_requested",
-                "protocol_detection": "imported_decoder_labels" if inventory is not None else "port_hints_only",
+                "protocol_detection": ("imported_decoder_labels" if inventory is not None else
+                                       "bounded_capture_structures" if operational and operational.data["captures"] else
+                                       "port_hints_only"),
                 "active_ot_identification": "unavailable",
                 "application_protocol_checks": "unavailable",
                 "offline_advisory_matching": "completed" if completed else (

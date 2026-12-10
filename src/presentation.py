@@ -95,6 +95,29 @@ def identification_lines(view: dict) -> list[str]:
 
 
 
+
+def operational_lines(view: dict) -> list[str]:
+    operational = (view.get("identification") or {}).get("operational")
+    if not operational:
+        return []
+    sources = operational["sources"]
+    lines = ["Operational evidence · historical observations"]
+    lines.extend(
+        f"  {item['reference']} · {item['acquisition']} · {item['format']} · {item['origin']} · "
+        f"{item['freshness']} · {item['acquired_at']}"
+        + (" · target absent" if item.get("matched_target") is False else "")
+        for item in sources
+    )
+    lines.extend(
+        f"  {row['reference']} · {row['scoped_packets']} scoped classic PCAP packet(s)"
+        for row in operational["captures"]
+    )
+    lines.extend(
+        f"  {row['identifier']} · {row['disposition'].replace('_', ' ')} · {row['official_reference']}"
+        for row in operational["cve_records"]
+    )
+    return lines
+
 def inventory_lines(view: dict) -> list[str]:
     inventory = (view.get("identification") or {}).get("inventory")
     if not inventory:

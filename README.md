@@ -1,6 +1,6 @@
 # OT Safe Assessment Agent
 
-**Release candidate 2.0.0-rc.8.** See [installation and upgrade](INSTALL.md) and [release notes](RELEASE_NOTES.md).
+**Release candidate 2.0.0-rc.9.** See [installation and upgrade](INSTALL.md) and [release notes](RELEASE_NOTES.md).
 
 OT Safe is a local workbench for authorized defensive assessment. Run `otsafe` in a terminal, select **New Assessment**, enter one authorized IP, and review and approve the proposed scope. Evidence, copilot, decisions and reports stay in the same terminal session. The managed installer includes the terminal workbench by default. Linux x86_64 and AArch64 are supported targets for Python 3.11, 3.12 and 3.13.
 

@@ -189,7 +189,10 @@ def fields(values):
 
 
 def import_evidence(path, target):
-    document = read_evidence_json(path)
+    return decode_evidence(read_evidence_json(path), target)
+
+
+def decode_evidence(document, target):
     if (not isinstance(document, dict) or set(document) != {"schema_version", "target", "records"}
             or type(document["schema_version"]) is not int or document["schema_version"] != 1
             or not isinstance(document["target"], str) or "%" in document["target"]
@@ -301,7 +304,8 @@ def advisory_candidates(path, identity):
             continue
         # Simulated identity can exercise a rule only with a complete simulated profile.
         keys = (*required, Field.FIRMWARE)
-        provenance = [{item["source"] == Source.SIMULATED for item in identity[field]["observations"]}
+        provenance = [{item["source"] == Source.SIMULATED for item in identity[field]["observations"]
+                       if item.get("freshness", "recent") == "recent"}
                       for field in keys]
         try:
             firmware = _version(identity[Field.FIRMWARE]["value"])

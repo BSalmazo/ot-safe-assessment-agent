@@ -24,8 +24,8 @@ PROPERTIES = {
 }
 
 
-def _document(path: Path) -> ET.Element:
-    text = read_regular_file(path, MAX_XML_BYTES).decode("utf-8-sig")
+def _document(data: bytes) -> ET.Element:
+    text = data.decode("utf-8-sig")
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.IGNORECASE) or "\x00" in text:
         raise ValueError("unsupported XML declaration")
     try:
@@ -52,7 +52,12 @@ def load_diagnostic_export(manifest: Path, asset: Asset) -> tuple[FieldObservati
     if not isinstance(filename, str) or Path(filename).name != filename or not filename.lower().endswith(".xml"):
         raise ValueError("NodeSet must be a local XML sibling")
     path = manifest.parent / filename
-    root = _document(path)
+    return decode_nodeset(read_regular_file(path, MAX_XML_BYTES), object_node=data.get("object_node"),
+                          stamp=data.get("observed_at"), origin=origin)
+
+
+def decode_nodeset(data: bytes, *, object_node=None, stamp=None, origin=Origin.IMPORTED):
+    root = _document(data)
     namespaces = [element.text for element in root.findall(f"{UA}NamespaceUris/{UA}Uri")]
     if namespaces.count(DI_URI) != 1:
         raise ValueError("missing or ambiguous Device Integration namespace")
@@ -87,7 +92,6 @@ def load_diagnostic_export(manifest: Path, asset: Asset) -> tuple[FieldObservati
         if text and text.strip():
             properties.append((parent, PROPERTIES[name[len(prefix):]], text.strip()))
 
-    object_node = data.get("object_node")
     if object_node is None:
         candidates = {parent for parent, _, _ in properties}
         if len(candidates) != 1:
@@ -95,7 +99,6 @@ def load_diagnostic_export(manifest: Path, asset: Asset) -> tuple[FieldObservati
         object_node = next(iter(candidates))
     if not isinstance(object_node, str) or object_node not in objects:
         raise ValueError("unknown diagnostic object")
-    stamp = data.get("observed_at")
     if stamp is not None:
         if not isinstance(stamp, str) or len(stamp) > 40:
             raise ValueError("invalid diagnostic timestamp")

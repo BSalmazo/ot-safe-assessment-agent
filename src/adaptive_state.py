@@ -125,6 +125,7 @@ class Question(StrEnum):
 def explain(state: dict, question: Question) -> str:
     """Answer registered explanation requests without an AI provider or side effects."""
     industrial = state.get("industrial") or {}
+    operational = (state.get("identification") or {}).get("operational") or {}
     if question is Question.IDENTITY:
         if industrial:
             fields = industrial["fields"]
@@ -139,6 +140,12 @@ def explain(state: dict, question: Question) -> str:
                 message += " Conflicting sources: " + ", ".join(conflicts) + "."
             if unknown:
                 message += " Unknown: " + ", ".join(unknown) + "."
+            if operational:
+                for quality, description in (("independently_corroborated", "Corroborated by separate recent acquisition channels"),
+                                             ("stale", "Stale and needs a fresh export")):
+                    names = [name.replace("_", " ") for name, info in fields.items() if info.get("quality") == quality]
+                    if names:
+                        message += f" {description}: {', '.join(names)}."
             return message + " Physical-device identity requires independent verification."
         siemens = state.get("siemens")
         if siemens is not None:
@@ -152,6 +159,26 @@ def explain(state: dict, question: Question) -> str:
             " Independent device identity validation is unavailable."
         )
     if question is Question.PROTOCOL:
+        if operational:
+            labels = [f"{row['application']} ({row['recent_operational_acquisitions']} recent operational acquisitions; "
+                      f"{', '.join(row['references'])})" for row in operational["protocols"][:8]]
+            structures = sorted({item for capture in operational["captures"] if capture["origin"] != "simulated"
+                                 for flow in capture["flows"] for item in flow.get("structural_observations", ())})
+            current = any(row["field"] == "tcp_observation" and row["source"] == "live" for row in state.get("facts", ()))
+            summary = "Historical decoder labels: " + (", ".join(labels) if labels else "none") + ". "
+            if operational.get("envelopes"):
+                summary += "Historical transport envelopes: " + ", ".join(
+                    f"{name.upper()} ({', '.join(refs)})" for name, refs in operational["envelopes"].items()
+                ) + ". An envelope alone cannot establish S7 or device identity. "
+            if structures:
+                summary += "Classic PCAP structures: " + ", ".join(structures[:8]) + ". "
+            summary += ("A current TCP observation is recorded separately." if current
+                        else "This run has no current live connectivity observation.")
+            protection = ((industrial.get("fields") or {}).get("security_configuration") or {}).get("value")
+            encryption = ((industrial.get("fields") or {}).get("encryption") or {}).get("value")
+            if protection or encryption:
+                summary += f" Recorded protection: {protection or 'unknown'}. Encryption: {encryption or 'unknown'}."
+            return summary
         inventory = (state.get("identification") or {}).get("inventory") or {}
         endpoints = inventory.get("endpoints") or ()
         decoded = [f"{row['application']} ({', '.join(row['formats'])})"
@@ -187,6 +214,11 @@ def explain(state: dict, question: Question) -> str:
                     + ". Capture evidence does not establish physical-device identity.")
         return "Protocol hints are hypotheses based on conventional TCP ports. A handshake cannot establish the protocol."
     if question is Question.ADVISORIES:
+        if operational.get("cve_records"):
+            return " ".join(
+                f"{row['identifier']} · {row['disposition'].replace('_', ' ')}. {row['remediation']}"
+                for row in operational["cve_records"][:4]
+            ) + " Verify the recorded product and firmware against the official notice. No vulnerability was confirmed."
         candidates = industrial.get("advisory_candidates", ())
         if candidates:
             return " ".join(

@@ -129,7 +129,10 @@ def _classification(transport: str, port: int, body: bytes) -> tuple[str | None,
 
 def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -> CaptureAnalysis:
     """Parse metadata only; target and peer addresses are never exported."""
-    raw = read_regular_file(path, MAX_CAPTURE_BYTES)
+    return decode_capture(read_regular_file(path, MAX_CAPTURE_BYTES), target, synthetic=synthetic)
+
+
+def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False) -> CaptureAnalysis:
     if len(raw) < 24 or raw[:4] not in MAGIC:
         raise ValueError("invalid or unsupported classic PCAP")
     endian, units = MAGIC[raw[:4]]

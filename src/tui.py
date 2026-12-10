@@ -28,7 +28,7 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    industrial_lines, inventory_lines, recorded_transport_lines,
+    industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -46,7 +46,7 @@ from .tui_components import ExportScreen, HelpScreen, Navigation, OfflineReview,
 
 
 NAVIGATION = (
-    ("Dashboard", "dashboard"), ("New assessment", "new"), ("Run status", "progress"),
+    ("Dashboard", "dashboard"), ("Operational assessment", "new"), ("Run status", "progress"),
     ("Network", "services"), ("Device intelligence", "siemens"), ("Findings", "findings"),
     ("Advisory research", "research"), ("Follow-ups", "recommendations"),
     ("Copilot", "copilot"), ("Reports", "reports"), ("Resume assessment", "resume"),
@@ -171,7 +171,7 @@ class OperatorApp(App):
             with TabPane("Dashboard", id="dashboard"):
                 with VerticalScroll(id="dashboard-scroll"):
                     yield Static("Assessment dashboard", classes="section")
-                    yield Button("New assessment   Ctrl+N", id="menu-new", variant="primary")
+                    yield Button("Operational assessment   Ctrl+N", id="menu-new", variant="primary")
                     yield Static("", id="dashboard-state", classes="dashboard-metrics", markup=False)
                     yield Static("Recent assessments", classes="section")
                     yield Static("No saved assessments.", id="dashboard-recent", markup=False)
@@ -180,11 +180,13 @@ class OperatorApp(App):
                         "Live scope permits TCP connection attempts only. Remote industrial identity is unavailable.",
                         classes="status", markup=False,
                     )
-            with TabPane("New Assessment", id="new"):
-                yield Static("New assessment", classes="section")
+            with TabPane("Operational Assessment", id="new"):
+                yield Static("Operational assessment", classes="section")
                 with VerticalScroll(id="new-fields"):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
                     yield Input(placeholder="Target IP address", id="target-ip")
+                    yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
+                    yield Checkbox("Analyze local evidence offline", id="industrial-offline")
                     with Collapsible(title="Advanced options and saved scopes"):
                         yield Input(value="102", placeholder="TCP port", id="target-port")
                         yield Select([], prompt="Or select a saved authorized target", id="target")
@@ -198,7 +200,6 @@ class OperatorApp(App):
                         yield Input(placeholder="Optional local PCAP", id="pcap")
                         yield Checkbox("Label PCAP as synthetic", id="pcap-synthetic")
                         yield Input(placeholder="Optional OPC UA DI diagnostic manifest", id="diagnostic-export")
-                        yield Checkbox("Analyze local evidence offline", id="industrial-offline")
                         yield Input(placeholder="Optional generic industrial evidence", id="industrial-evidence")
                         yield Label("Inventory sources · one FORMAT=PATH per line (nmap, tshark, zeek, suricata)")
                         yield TextArea(id="inventory-sources", soft_wrap=False)
@@ -210,7 +211,7 @@ class OperatorApp(App):
                     yield Button("Decline", id="decline-scope", disabled=True)
             with TabPane("Resume Assessment", id="resume"):
                 yield Static("Resume Assessment", classes="section")
-                yield Static("Open a saved assessment in the workspace. Review saved scope again in New Assessment before any new target activity.", classes="status")
+                yield Static("Open a saved assessment in the workspace. Review saved scope again in Operational Assessment before any new target activity.", classes="status")
                 yield Select([], prompt="Select a saved session", id="resume-select")
                 yield Button("Open saved workspace", id="resume-session", variant="primary")
                 yield Static("", id="resume-state", markup=False)
@@ -1107,20 +1108,21 @@ class OperatorApp(App):
             tuple(line.strip() for line in self.workbench.query_one("#inventory-sources", TextArea).text.splitlines()
                   if line.strip()),
             self.workbench.query_one("#pcap", Input).value.strip(),
+            self.workbench.query_one("#evidence-bundle", Input).value.strip(),
         )
 
     def review_scope(self) -> None:
         status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
-            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture = fields = self._ip_fields()
+            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture, bundle = fields = self._ip_fields()
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
             if mode is Mode.INTERACTIVE and not checks:
                 raise ConfigError("Select at least one offline follow-up.")
-            if offline and not (evidence or inventory or capture):
-                raise ConfigError("Choose an inventory source, industrial evidence file or local PCAP.")
+            if offline and not (evidence or inventory or capture or bundle):
+                raise ConfigError("Choose an operational manifest, inventory source, industrial evidence file or local PCAP.")
             plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
@@ -1132,7 +1134,7 @@ class OperatorApp(App):
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap"}:
+        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap", "evidence-bundle"}:
             self.sync_start_button()
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
@@ -1197,6 +1199,7 @@ class OperatorApp(App):
                 diagnostic_export=Path(diagnostic).expanduser().resolve() if diagnostic else None,
                 industrial_evidence=(Path(industrial).expanduser().resolve(),) if industrial else (),
                 inventory=fields[7],
+                evidence_bundle=Path(fields[9]).expanduser() if fields[9] else None,
                 industrial_catalog=Path(industrial_catalog).expanduser().resolve() if industrial_catalog else None,
                 siemens_evidence=(Path(siemens).expanduser().resolve(),) if siemens else (),
                 siemens_advisories=Path(catalog).expanduser().resolve() if catalog else None,
@@ -1337,7 +1340,7 @@ class OperatorApp(App):
 
     def render_result(self, view):
         view = view or {"observations": [], "device": None, "advisory_candidates": [], "recommendations": []}
-        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + inventory_lines(view) + recorded_transport_lines(view)) or "No observations.")
+        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + operational_lines(view) + inventory_lines(view) + recorded_transport_lines(view)) or "No observations.")
         findings = ["Confirmed vulnerability findings: 0", *finding_lines(view)]
         if self.current_state is not None:
             findings.append(explain_assessment(self.current_state, Question.IDENTITY))

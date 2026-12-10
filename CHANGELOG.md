@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.9
+
+- Introduce the primary Operational Assessment workflow with evidence acquisition receipts, stale and conflicting evidence, and provenance-aware device identity.
+- Import target-bound asset CSV and direct OPC UA DI XML alongside multiple network evidence representations.
+- Compare local CVE records against recorded product and recent firmware, preserving uncertainty and explicit version exclusions.
+
 ## 2.0.0-rc.8
 
 - Import scoped Nmap, Wireshark/TShark, Zeek and Suricata evidence into one assessment with source digests.

@@ -46,6 +46,13 @@ def export_report(report: dict, format_name: str) -> tuple[str, bytes]:
         for candidate in industrial.get("advisory_candidates", []):
             row("industrial_advisory", candidate.get("identifier"), candidate.get("applicability"),
                 "unverified", candidate.get("source"))
+        operational = (report.get("identification") or {}).get("operational") or {}
+        for source in operational.get("sources", ()):
+            row("acquisition", source["reference"], source["sha256"], source["freshness"],
+                " · ".join((source["format"], source["origin"], source["acquisition"], source["acquired_at"])))
+        for candidate in operational.get("cve_records", ()):
+            row("official_cve", candidate["identifier"], candidate["disposition"], "unverified",
+                candidate["official_reference"])
         inventory = (report.get("identification") or {}).get("inventory") or {}
         for source in inventory.get("sources", ()):
             row("inventory_source", source["reference"], source["sha256"],

@@ -22,3 +22,7 @@ RC.7 extends actual simulator interoperability with PyModbus and asyncua, field-
 Implemented and exercised recorded Nmap XML, Wireshark/TShark JSON and EK, Zeek conn.log JSON Lines and Suricata EVE flow imports. Reports and offline copilot use exact-target scoped evidence receipts and shared provenance. The optional classic Python-Snap7 lab exercised two identification requests on its own loopback listener. The [architecture integration review](docs/architecture-integration-review.md) documents the RC7 comparison, practical tool selection, validation and limits. [Inventory input guide](docs/inventory-evidence.md).
 
 Release archives build from an exported Git commit. Runtime reports and generated targets are explicitly excluded from source distributions. Artifact review rejected an initial local build that otherwise picked up ignored reports; those artifacts were never published.
+
+## RC.9 operational evidence
+
+Added acquisition-aware exact-target evidence intake and reports and copilot projections in the primary Operational Assessment flow. Validated on a sanitized public university HVAC capture, a separately published classic S7 status trace and published CVE 5.1 records. See [RC9 validation and comparison](docs/rc9-validation.md) and [operational input workflow](docs/operational-assessment.md). An independently verified operator diagnostic export is still needed to measure physical-device identity accuracy.

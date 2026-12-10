@@ -146,12 +146,12 @@ def _assess(args, path: Path) -> int:
     checks = tuple(args.check or ())
     if args.offline and (args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile or args.allow_public):
         raise ConfigError("Use the offline shortcut with local evidence and a literal IP.")
-    if args.offline and not (args.industrial_evidence or args.inventory or args.pcap):
-        raise ConfigError("Supply --inventory, --industrial-evidence or --pcap for offline analysis.")
+    if args.offline and not (args.industrial_evidence or args.inventory or args.pcap or args.evidence_bundle):
+        raise ConfigError("Supply --evidence-bundle, --inventory, --industrial-evidence or --pcap for offline analysis.")
     if args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile:
         if args.review:
             raise ConfigError("Scope preview is available for the IP-first workflow.")
-        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export or args.industrial_evidence or args.inventory)):
+        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export or args.industrial_evidence or args.inventory or args.evidence_bundle)):
             raise ConfigError("Explicit assessment needs --policy, --asset-id, --port and one evidence source or --live.")
         request = TargetRequest(
             args.target, args.asset_id, args.policy, tuple(args.port), args.profile or Profile.OT_ASSESSMENT,
@@ -159,7 +159,7 @@ def _assess(args, path: Path) -> int:
             checks=checks, advisory_catalog=args.advisory_catalog, identity_evidence=args.identity_evidence,
             siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
             capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
-            industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()),
+            industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle,
         )
         output_dir = args.output_dir or Path("data/reports")
         default_format = "plain"
@@ -192,7 +192,7 @@ def _assess(args, path: Path) -> int:
                           siemens_advisories=args.siemens_advisories, capture=args.pcap, capture_synthetic=args.pcap_synthetic,
                           diagnostic_export=args.diagnostic_export,
                           industrial_evidence=tuple(args.industrial_evidence or ()),
-                          industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()))
+                          industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle)
         output_dir = args.output_dir or config.reports_dir
         default_format = config.preferences.output_format
     from .sessions import SessionStore
