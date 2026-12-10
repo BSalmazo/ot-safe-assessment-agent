@@ -1,5 +1,6 @@
 """Presentation and evidence-driven offline review, without transport authority."""
 from .inventory_import import inventory_class
+from .service_analysis import analyze_services
 from .target_models import FollowUp, Mode
 
 MODE_LABELS = {
@@ -115,14 +116,15 @@ def coverage(observations, identification, industrial, *, history=None):
         advisory_step = "Refresh the target-bound product and firmware evidence and compare it with the current official record."
     else:
         advisory_step = "Attach approved official CVE records with the engineering identity for an offline applicability comparison."
+    services = analyze_services(observations, identification)
     inventory_step = None
     if management:
         inventory_step = ("Compare reported management service candidates (" + ", ".join(management[:4])
                           + ") with approved access rules and review them with the asset owner.")
-    elif totals["unidentified"]:
+    elif any(row["classification"] in {"unidentified", "mixed"} for row in services):
         inventory_step = "Use an approved monitor export to investigate unidentified endpoints and verify their roles."
     elif not endpoints:
-        inventory_step = "Attach an existing authorized inventory or monitoring export to review services beyond the current TCP result."
+        inventory_step = "Attach an existing authorized inventory or monitoring export to establish service coverage."
     return {
         "current_tcp": [{"port": row.port, "state": row.state} for row in observations if row.origin == "live"],
         "historical_protocols": [{"application": app, "references": sorted(refs)} for app, refs in sorted(historical.items())],
@@ -130,6 +132,8 @@ def coverage(observations, identification, industrial, *, history=None):
         "identity_next_step": identity_step,
         "advisory_next_step": advisory_step,
         "inventory_next_step": inventory_step,
+        "services": services,
+        "managed_inventory": identification.get("managed_inventory"),
         "inventory_totals": totals,
         "saved_evidence": identification.get("reused_from"),
         "saved_inventory": split_inventory,

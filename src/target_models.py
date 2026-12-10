@@ -67,6 +67,8 @@ class TargetRequest:
     evidence_simulated: bool = False
     engineering_reference: Path | None = None
     reuse_reviewed_evidence: bool = False
+    managed_inventory: bool = False
+    public_advisories: bool = False
 
 
 @dataclass(frozen=True)

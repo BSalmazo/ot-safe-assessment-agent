@@ -44,7 +44,7 @@ IDENTITY_FIELDS = {
 }
 UNKNOWN_FIELDS = ("service_identity", "protocol_identity", "management_interfaces", "security_configuration",
                   "vendor_documentation")
-UNAVAILABLE = ("active_ot_identification", "application_protocol_checks", "online_research", "web_ui")
+UNAVAILABLE = ("active_ot_identification", "application_protocol_checks", "online_product_to_cve_discovery")
 
 
 def snapshot(
@@ -247,7 +247,10 @@ def explain(state: dict, question: Question) -> str:
         if coverage.get("advisory_next_step"):
             steps = (coverage.get("inventory_next_step"), coverage["protocol_next_step"], coverage["identity_next_step"],
                      coverage["advisory_next_step"], *checks)
-            return " ".join(dict.fromkeys(filter(None, steps)))
+            modules = sorted({item["name"].replace("_", " ") for row in coverage.get("services", ())
+                              for item in row["modules"]})
+            selected = "Offline evidence reviewed: " + ", ".join(modules[:5]) + "." if modules else None
+            return " ".join(dict.fromkeys(filter(None, (selected, *steps))))
         if coverage and checks:
             return " ".join((coverage["protocol_next_step"], *checks))
         if industrial:

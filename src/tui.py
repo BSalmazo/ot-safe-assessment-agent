@@ -198,7 +198,7 @@ class OperatorApp(App):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
                     with Horizontal(id="target-row"):
                         yield Input(placeholder="Target IP address", id="target-ip")
-                        yield Input(value="102", placeholder="TCP port", id="target-port")
+                        yield Input(placeholder="Optional active TCP port", id="target-port")
                     yield Select([(MODE_LABELS[mode], mode.value) for mode in Mode], value="full", id="mode")
                     yield Button("Add evidence file", id="choose-evidence")
                     yield Label("Selected evidence files (one path per line)")
@@ -1217,7 +1217,7 @@ class OperatorApp(App):
                 raise ConfigError("Use selected files or advanced evidence inputs in a single run.")
             if len(selected) > 12:
                 raise ConfigError("Select up to twelve evidence files.")
-            plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline,
+            plan = propose(ip, mode, port=int(port) if port else None, allow_public=None, checks=checks, offline=offline,
                            reuse_reviewed=not (selected or bundle or evidence or inventory or capture),
                            name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:

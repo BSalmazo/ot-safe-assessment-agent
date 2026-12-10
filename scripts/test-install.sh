@@ -107,6 +107,10 @@ assert operational["sources"][0]["association"] == "address_matched"
 print("Installed workbench recognized selected files without a manifest.")
 PYTHON
 fi
+if [[ ${OTSAFE_VALIDATE_IP_FIRST:-0} == 1 ]]; then
+    installed_python="$(dirname "$(readlink -f "$command")")/python"
+    "$installed_python" "$(dirname -- "${BASH_SOURCE[0]}")/validate-ip-first.py" "$command"
+fi
 "$bundle/uninstall.sh"
 test ! -e "$command"
 test -s "$config"

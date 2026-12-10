@@ -17,6 +17,7 @@ from .assessment_review import coverage, reviews
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
+from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
 from .operational_advisories import correlate_cve_records
 from .operational_evidence import load_operational
 from .evidence_intake import IntakeError, read_selected
@@ -27,6 +28,7 @@ from .siemens_advisories import load_catalog as load_siemens_catalog
 from .siemens_identity import Identity, from_legacy, load_identity
 from .siemens_intelligence import recommend_siemens, summarize as summarize_siemens
 from .research import candidate_sources, correlate, load_advisories
+from .research_connectors import CVE, ResearchEngine
 from .target_evidence import load_fixture, normalize, recommend
 from .target_models import Recommendation, DeviceEvidence, FollowUp, Mode, Origin, PortState, ServiceObservation, TargetRequest, TargetResult
 from .tcp_observer import Connector, observe_tcp
@@ -50,6 +52,7 @@ def assess_target(
     run_id: str | None = None,
     prior_evidence: dict | None = None,
     reviewed_evidence: Callable[[str], tuple[dict, dict | None] | None] | None = None,
+    evidence_workspace: Path | None = None,
     select_checks: Callable[[tuple[ServiceObservation, ...], DeviceEvidence | None], tuple[FollowUp, ...]] | None = None,
 ) -> TargetResult:
     if run_id is not None and not re.fullmatch(r"[a-f0-9]{32}", run_id):
@@ -76,9 +79,14 @@ def assess_target(
     if (
         not isinstance(request.target, str) or "%" in request.target
         or not isinstance(request.asset_id, str) or not request.asset_id.strip()
-        or not valid_ports(request.ports)
+        or (not valid_ports(request.ports) and not
+            (request.ports == () and not request.live and (request.managed_inventory or request.evidence_files
+             or request.inventory or request.capture or request.evidence_bundle or request.industrial_evidence)))
         or type(request.live) is not bool
         or type(request.reuse_reviewed_evidence) is not bool
+        or type(request.managed_inventory) is not bool
+        or type(request.public_advisories) is not bool
+        or (request.managed_inventory and (request.live or request.ports or request.fixture is not None))
         or type(request.capture_synthetic) is not bool
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
         or not isinstance(request.inventory, tuple) or len(request.inventory) > 8
@@ -95,7 +103,7 @@ def assess_target(
             or request.identity_evidence is not None or request.siemens_evidence))
         or (request.capture_synthetic and request.capture is None)
         or (request.live and (request.fixture is not None or request.capture is not None))
-        or (not request.live and not request.industrial_evidence and not request.inventory and not request.evidence_files and all(source is None for source in (
+        or (not request.live and not request.managed_inventory and not request.industrial_evidence and not request.inventory and not request.evidence_files and all(source is None for source in (
             request.fixture, request.capture, request.diagnostic_export, request.evidence_bundle,
         )))
     ):
@@ -108,7 +116,6 @@ def assess_target(
         not isinstance(request.mode, Mode)
         or any(not isinstance(check, FollowUp) for check in request.checks)
         or (request.checks and request.mode is not Mode.INTERACTIVE)
-        or (request.mode is Mode.INTERACTIVE and not request.checks and select_checks is None)
     ):
         return finish(RunStatus.DENIED, "invalid_check_selection")
     checks = tuple(FollowUp) if request.mode is Mode.FULL else tuple(dict.fromkeys(request.checks))
@@ -148,6 +155,8 @@ def assess_target(
         decision = authorize(scope, Operation.INVENTORY, asset)
         if not decision.allowed:
             return finish(RunStatus.DENIED, decision.code)
+        if (request.managed_inventory or request.public_advisories) and request.approved is not True:
+            return finish(RunStatus.DENIED, DecisionCode.APPROVAL_REQUIRED)
 
     authorized = True
     offline_files_only = not request.live and request.fixture is None and (request.inventory or request.capture is not None or request.evidence_bundle is not None or request.evidence_files)
@@ -171,11 +180,16 @@ def assess_target(
         capture = analyze_capture(request.capture, asset.address, synthetic=request.capture_synthetic) if request.capture is not None else None
         diagnostics = load_diagnostic_export(request.diagnostic_export, asset) if request.diagnostic_export else ()
         operational = None
+        managed = None
         if request.evidence_bundle:
             operational = load_operational(request.evidence_bundle, asset.address)
         elif request.evidence_files:
             operational = read_selected(request.evidence_files, asset.address, simulated=request.evidence_simulated,
                                         cancelled=cancelled)
+        elif request.managed_inventory and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
+                                                or request.identity_evidence or request.siemens_evidence):
+            operational, intake_status = inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled) if evidence_workspace else (None, "unavailable")
+            managed = {"inbox": intake_status}
         if operational and request.engineering_reference:
             operational.data["equipment_validation"] = compare_engineering_reference(
                 request.engineering_reference, asset.address, operational
@@ -207,7 +221,7 @@ def assess_target(
             if archived is not None:
                 identification, industrial = archived
                 inventory = identification.get("inventory")
-        if not request.live and request.fixture is None:
+        if not request.live and request.fixture is None and not request.managed_inventory:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
             if industrial is not None:
                 sources.update(Origin.SIMULATED if record.source is IndustrialSource.SIMULATED else Origin.IMPORTED
@@ -220,6 +234,12 @@ def assess_target(
                 sources.update(operational.origins)
             if sources == {Origin.SIMULATED}:
                 origin = Origin.SIMULATED
+        if request.managed_inventory:
+            listeners, local_status = loopback_listeners(asset.address)
+            inventory = with_local_inventory(inventory, listeners)
+            identification = {**(identification or {"capture": None, "diagnostic_export": None, "remote_identity": "unsupported"}),
+                              "managed_inventory": {**(managed or {"inbox": "explicit_evidence"}), "local_listeners": local_status},
+                              **({"inventory": inventory} if inventory is not None else {})}
         legacy_fields = from_legacy(device)
         if legacy_fields or request.siemens_evidence or request.siemens_advisories or diagnostics:
             imported = tuple(
@@ -272,7 +292,12 @@ def assess_target(
     observations = tuple(rows)
     if cancelled():
         status, reason = RunStatus.CANCELLED, "operator_cancelled"
-    elif status is RunStatus.SUCCEEDED and not offline_files_only and not remaining_ms():
+    elif request.managed_inventory and not (inventory and inventory["endpoints"]) and not (
+        (identification or {}).get("capture") or ((identification or {}).get("operational") or {}).get("captures")
+        or any(field.get("value") for field in (industrial or {}).get("fields", {}).values())
+    ):
+        status, reason = RunStatus.PARTIAL, "no_scoped_observations"
+    elif status is RunStatus.SUCCEEDED and observation_ports and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
     elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
         PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED,
@@ -304,6 +329,30 @@ def assess_target(
     else:
         advisory_ids = correlate(device, catalog) if completed else ()
     official_records = ((identification or {}).get("operational") or {}).get("cve_records", ())
+    research = None
+    if evidence_workspace and available and (request.managed_inventory or request.public_advisories):
+        # A local exact product and recent firmware comparison nominates a public identifier.
+        eligible = sorted({row["identifier"] for row in official_records
+                           if row["disposition"] == "potentially_applicable" and CVE.fullmatch(row["identifier"])})
+        if eligible and not cancelled():
+            identifier = eligible[0]
+            try:
+                availability, document = ResearchEngine(evidence_workspace / "research-cache").cve_document(
+                    identifier, online=request.public_advisories)
+                research = {"identifier": identifier, "availability": "cached_reference_only"
+                            if availability == "cached" and document is None else availability}
+                if document and availability in {"online", "cached"}:
+                    updated, = correlate_cve_records((document,), industrial["fields"])
+                    if updated["identifier"] != identifier:
+                        raise ValueError("Unexpected public advisory identifier.")
+                    official_records = [{**updated, "comparison_origin": "official_public_record"}
+                                        if row["identifier"] == identifier else row for row in official_records]
+                    identification["operational"]["cve_records"] = official_records
+                    research["compared"] = True
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                research = {"identifier": identifier, "availability": "unavailable"}
+        else:
+            research = {"availability": "no_product_matched_identifier"}
     offline_reviews = reviews(checks if available else (), completed, official_records, industrial, siemens,
                               catalog_supplied=request.industrial_catalog is not None)
     if available:
@@ -395,6 +444,8 @@ def assess_target(
         identification=identification, industrial=industrial, siemens=siemens,
     )
     current["coverage"] = coverage(observations, identification, industrial, history=prior_evidence)
+    if research:
+        current["coverage"]["public_research"] = research
     current["reviews"] = offline_reviews
     path = output_dir / f"target_assessment_{run.run_id}.json"
     try:

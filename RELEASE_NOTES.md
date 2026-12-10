@@ -1,10 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.11
+# OT Safe Assessment Agent v2.0.0-rc.12
 
-This candidate addresses the RC10 operator's TCP-only Modbus demonstration assessment. Quick, Full and Interactive use the same authorized transport scope. Full reviews available offline evidence, and Interactive adds guided review and evidence attachment. Each result identifies current connections, historical protocols, and missing evidence separately.
+RC12 starts with an authorized IP and a passive scope. It combines exact-address Linux loopback listeners, approved inventory and monitoring exports, saved evidence and documented engineering records. Optional active connectivity remains limited to one explicitly scoped TCP connection in the IP-first workflow.
 
-- A linked offline assessment retains previously observed TCP evidence as history and adds no new connection.
-- A matched historical classic-PCAP Modbus Basic Device Identification exchange can contribute reported manufacturer, product code and device revision. Firmware and physical identity require separate evidence.
-- Advisory and protection reviews identify the supplied source or missing prerequisite.
-- The terminal presents a compact form, readable result groups, and a human-readable `otsafe doctor` view. Use `otsafe doctor --format json` for automation.
+The reconciled inventory shows every admitted endpoint, including unknown services. It distinguishes transport states, port hints, external claims, decoder observations and structurally verified exchanges. The selected offline reviews and the deterministic Copilot use those results to explain the next evidence needs. The advisory stage compares published CVE records with local product and firmware evidence. An explicitly approved lookup sends one public CVE identifier to its official source.
 
-See `docs/rc11-operator-review.md` for the before-and-after comparison and protected evidence prerequisites. The public demonstration service was not contacted during development. For a managed installation, use `otsafe update --channel prerelease --check` and `otsafe update --channel prerelease`.
+The installed acceptance lab uses three TCP listeners and one UDP socket on an isolated loopback address. It expects two classified services and two unidentified endpoints. The report verifies recorded Modbus evidence, HTTP monitoring evidence, documentary firmware, synthetic CVE applicability and zero connections from the assessment engine. See **VALIDATION.md** for the measured release checks.
+
+Remote service coverage depends on the approved evidence sources available for the IP. Automatic product-to-CVE discovery and active device identification remain unavailable. For managed installations, run `otsafe update --channel prerelease --check` and `otsafe update --channel prerelease`.

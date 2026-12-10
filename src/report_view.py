@@ -206,8 +206,9 @@ def advisory_sections(report: dict) -> Section:
     for entry in operational.get("cve_records", ()):
         indices = [str(index) for index, field, _ in industrial_observations(state, report.get("industrial"))
                    if field in entry["identity_fields"]]
-        notes = " · ".join(filter(None, (label(entry.get("relevance")), entry["remediation"], entry["official_reference"],
-                                           "Saved comparison, reusing unchanged recent identity" if entry.get("comparison_origin") else "",
+        comparison = {"saved_record": "Saved comparison, reusing unchanged recent identity",
+                      "official_public_record": "Compared with official public record"}.get(entry.get("comparison_origin"))
+        notes = " · ".join(filter(None, (label(entry.get("relevance")), entry["remediation"], entry["official_reference"], comparison,
                                            "Evidence " + ", ".join(indices) if indices else "")))
         rows.append((entry["identifier"], label(entry["disposition"]), "Unknown", notes))
     current_ids = {row[0] for row in rows}
@@ -225,6 +226,8 @@ def operation_summary(report: dict) -> str:
     observations = _members(report.get("observations"))
     attempts = sum(row.get("state") != "not_observed" for row in observations)
     capability = (report.get("capabilities") or {}).get("tcp_connect")
+    if ((report.get("identification") or {}).get("managed_inventory")):
+        return "Passive inventory assessment. No target traffic was sent."
     if report.get("industrial") and not attempts and origin != "live":
         return "Local industrial evidence was processed. No target traffic was sent."
     if origin == "live":
@@ -329,6 +332,16 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
     coverage_lines = assessment_summary(state)
     if coverage_lines:
         assessment_sections = (Section("Assessment coverage", tuple(coverage_lines)),)
+    services = (state.get("coverage") or {}).get("services") or ()
+    if services:
+        assessment_sections += (Section("Reconciled service inventory", (
+            "Service candidates retain their source basis. A recorded exchange describes the captured protocol interaction.",
+        ), ("Endpoint", "Class", "States", "Service evidence", "Selected offline review"), tuple((
+            f"{row['port']}/{row['transport']}", label(row["classification"]),
+            _joined([f"{label(item['state'])} ({label(item['basis'])})" for item in row["states"]]),
+            _joined([f"{item['application']} ({label(item['basis'])})" for item in row["candidates"]]) or "Unknown",
+            _joined([label(item["name"]) for item in row["modules"]]) or "Unselected",
+        ) for row in services)),)
     if state.get("reviews"):
         assessment_sections += (Section("Offline reviews", (), ("Review", "Outcome", "Next step", "References"), tuple((
             label(row["check"]), label(row["status"]), row["detail"], ", ".join(row["references"]) or "None",

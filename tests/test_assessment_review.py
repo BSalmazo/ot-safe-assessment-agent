@@ -117,7 +117,7 @@ def test_ip_first_reuses_exact_target_inventory_and_advisory_after_scope_approva
     def forbidden(*args):
         raise AssertionError("The evidence store was read before authorization")
 
-    proposal = propose("127.0.0.1", Mode.FULL)
+    proposal = propose("127.0.0.1", Mode.FULL, port=102)
     assert proposal.summary["tcp_ports"] == [102]
     denied = assess_target(proposal.request, output_dir=tmp_path, reviewed_evidence=forbidden)
     assert not denied.authorized

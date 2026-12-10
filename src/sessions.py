@@ -312,6 +312,8 @@ def execute_session(engine, request, store, *, identifier=None, parent=None, emi
     try:
         if request.reuse_reviewed_evidence:
             kwargs["reviewed_evidence"] = store.reviewed_evidence
+        if request.managed_inventory or request.public_advisories:
+            kwargs["evidence_workspace"] = store.path.parent
         result = engine(request, emit=progress, run_id=identifier, **kwargs)
         store.finish(identifier, result)
         return result

@@ -66,6 +66,12 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
 
     monkeypatch.setattr("src.tui.assess_target", fixture_engine)
     path = tmp_path / "config.json"
+    inbox = tmp_path / "evidence" / "10.2.3.4"
+    inbox.mkdir(parents=True)
+    (inbox / "inventory.xml").write_text(
+        '<nmaprun><host><address addr="10.2.3.4" addrtype="ipv4"/><ports>'
+        '<port protocol="tcp" portid="502"><state state="open"/></port></ports></host></nmaprun>'
+    )
 
     async def scenario():
         app = OperatorApp(path)
@@ -100,7 +106,9 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             await pilot.press("enter")
             assert pages.current == "progress"
             await await_result(app, pilot)
-            assert captured == [("10.2.3.4", 102)]
+            assert not captured
+            service, = app.last_result.assessment_state["coverage"]["services"]
+            assert service["port"] == 502 and service["classification"] == "unidentified"
             assert "Execution: Succeeded" in capture(app, tmp_path, "assessment-workspace", size)
             assert "identity" in str(app.query_one("#progress-state", Static).render()).lower()
 
@@ -228,7 +236,9 @@ def test_public_scope_renders_full_controls_on_ordinary_terminal(tmp_path):
     async def scenario():
         app = OperatorApp(tmp_path / "config.json")
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("ctrl+n", *"8.8.8.8", "enter")
+            await pilot.press("ctrl+n", *"8.8.8.8")
+            app.query_one("#target-port", Input).value = "102"
+            await pilot.press("enter")
             screen = capture(app, tmp_path, "public-scope-preview", (80, 24))
             assert "Authorize public IP" in screen and "Decline" in screen and "public opt-in" in screen
             await pilot.press("enter")

@@ -207,18 +207,18 @@ $("ip-assessment").addEventListener("submit", (event) => {
     notice();
     clearPlan();
     const settings = {target: $("target-ip").value, mode: $("ip-mode").value,
-      port: Number($("target-port").value), public: $("target-public").checked};
+      port: $("target-port").valueAsNumber || null, public: $("target-public").checked};
     const plan = await data("/api/plan", settings);
     // Discard a response if the operator edited the request while it was loading.
     if (settings.target !== $("target-ip").value || settings.mode !== $("ip-mode").value
-        || settings.port !== Number($("target-port").value)
+        || settings.port !== ($("target-port").valueAsNumber || null)
         || settings.public !== $("target-public").checked) return;
     planId = plan.id;
     const scope = plan.scope;
     display("scope-details", [
-      scope.target + " · TCP/" + scope.tcp_ports[0] + " · " + scope.mode,
+      scope.target + (scope.tcp_ports.length ? " · TCP/" + scope.tcp_ports[0] : " · Passive") + " · " + scope.mode,
       scope.operation, scope.mode_scope, scope.follow_up,
-      "Limits: 2 seconds per connection; 3 seconds total.",
+      scope.tcp_ports.length ? "Limits: 2 seconds per connection, 3 seconds total." : "",
       scope.reuse_reviewed_evidence ? "Saved evidence for this IP may be reused." : "",
       "Approval applies to this run only." + (scope.public_opt_in ? " Public IP opt-in enabled." : ""),
     ].filter(Boolean).join("\n"));

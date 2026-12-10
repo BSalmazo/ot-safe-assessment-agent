@@ -40,7 +40,7 @@ def check(baseline: Path, bundle: Path, *, public=False):
             else:
                 checksum = sha256(bundle.read_bytes()).hexdigest()
                 manifest = f"{checksum}  {bundle.name}\n".encode()
-                release = updates.Release("v2.0.0-rc.11", "Controlled release feed", bundle.stat().st_size,
+                release = updates.Release("v2.0.0-rc.12", "Controlled release feed", bundle.stat().st_size,
                                           f"sha256:{checksum}", f"sha256:{sha256(manifest).hexdigest()}")
                 with patch.object(updates, "_get", return_value=manifest), patch.object(
                     updates, "_open", side_effect=lambda url: bundle.open("rb")

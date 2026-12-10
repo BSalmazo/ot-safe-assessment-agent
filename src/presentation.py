@@ -5,7 +5,7 @@ from .contracts import RunEvent
 from .inventory_import import inventory_class
 from .target_models import TargetResult
 
-UNAVAILABLE = ("active OT identification", "active application protocol checks", "automatic online advisory retrieval")
+UNAVAILABLE = ("active OT identification", "active application protocol checks", "automatic online product-to-CVE discovery")
 
 
 def event_text(event: RunEvent) -> str:
@@ -214,6 +214,23 @@ def assessment_summary(state: dict) -> list[str]:
         lines.append("Operational inventory observations · " + " · ".join(
             f"{count} {kind.replace('_', ' ')}" for kind, count in totals.items()
         ))
+    managed = coverage.get("managed_inventory")
+    if managed:
+        lines.append(f"Passive sources · workspace inbox {managed['inbox'].replace('_', ' ')} · "
+                     f"loopback listener table {managed['local_listeners'].replace('_', ' ')}")
+    research = coverage.get("public_research")
+    if research:
+        lines.append("Official public research · " + (research.get("identifier", "") + " ").lstrip() +
+                     research["availability"].replace("_", " "))
+    if coverage.get("services"):
+        services = coverage["services"]
+        counts = {kind: sum(row["classification"] == kind for row in services)
+                  for kind in ("industrial", "non_industrial", "unidentified", "mixed")}
+        lines.append(f"{len(services)} distinct scoped endpoint(s) · " + " · ".join(
+            f"{count} {kind.replace('_', ' ')}" for kind, count in counts.items()))
+        modules = sorted({item["name"].replace("_", " ") for row in services for item in row["modules"]})
+        if modules:
+            lines.append("Selected offline evidence reviews · " + ", ".join(modules))
     if coverage.get("inventory_next_step"):
         lines.append(coverage["inventory_next_step"])
     lines.extend((coverage["protocol_next_step"], coverage["identity_next_step"]))

@@ -241,6 +241,7 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             screenshot("terminal-main-menu")
             await pilot.click("#menu-new")
             app.query_one("#target-ip", Input).value = target
+            app.query_one("#target-port", Input).value = "102"
             await pilot.pause()
             assert app.query_one("#start", Button).disabled
             await pilot.click("#review-scope")

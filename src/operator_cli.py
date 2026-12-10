@@ -26,7 +26,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
     assess = commands.add_parser("assess", help="Review and assess an IP or a previously registered target")
     add_target_arguments(assess, reusable=True)
-    assess.add_argument("--tcp-port", type=int, default=102, help="Single port for a first-run IP assessment (default 102)")
+    assess.add_argument("--tcp-port", type=int, help="Explicitly add one bounded active TCP connection")
+    assess.add_argument("--advisories-online", action="store_true", help="Permit one public CVE record lookup by identifier")
     assess.add_argument("--allow-public", action="store_true", help="Opt in to the exact public IP for this run")
     assess.add_argument("--offline", action="store_true", help="Analyze target-bound industrial evidence without a connection")
     assess.add_argument("--link-session", metavar="SESSION", help="Link an offline file assessment to a completed session")
@@ -147,6 +148,8 @@ def _config_command(args, path: Path) -> int:
 def _assess(args, path: Path) -> int:
     from .sessions import SessionStore
 
+    if args.advisories_online and (args.offline or args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile):
+        raise ConfigError("Public advisory lookup is available from the reviewed IP-first workflow.")
     parent = None
     if args.link_session and (not args.offline or not args.evidence):
         raise ConfigError("Link an existing session using --offline and at least one --evidence file.")
@@ -183,12 +186,13 @@ def _assess(args, path: Path) -> int:
             row.ip == args.target for row in config.targets.values()
         )
         if registered and not (args.review or args.offline):
-            if args.allow_public or args.tcp_port != 102:
+            if args.allow_public or args.tcp_port is not None or args.advisories_online:
                 raise ConfigError("Saved scopes cannot be expanded. Use the existing authorized scope.")
             request = config.request(args.target, args.mode, checks)
         else:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
                            allow_public=args.allow_public, checks=checks, offline=args.offline,
+                           public_advisories=args.advisories_online,
                            reuse_reviewed=not (args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            name=parent["alias"] if parent else None)
             if args.review:

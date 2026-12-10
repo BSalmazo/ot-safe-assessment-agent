@@ -237,8 +237,18 @@ class ResearchEngine:
         except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return dict(saved or {"records": []}, availability="stale" if saved else "unavailable")
         result = {"cached_at": self.clock(), "records": [asdict(item) for item in records]}
+        if source is ResearchSource.CVE and records:
+            atomic_write_json(self.cache / f"official-{identifier}.json", {"cached_at": result["cached_at"],
+                              "document": json.loads(raw)})
         atomic_write_json(key, result)
         return dict(result, availability="online" if records else "not_found")
+
+    def cve_document(self, identifier: str, *, online: bool = False):
+        context = self.lookup(ResearchSource.CVE, identifier, online=online)
+        receipt = self._cached(self.cache / f"official-{identifier}.json")
+        if receipt and receipt["cached_at"] == context.get("cached_at") and isinstance(receipt.get("document"), dict):
+            return context["availability"], json.dumps(receipt["document"], sort_keys=True).encode()
+        return context["availability"], None
 
     def import_csaf(self, source: ResearchSource, path: Path, reference: str) -> dict:
         parsed = urlsplit(reference)

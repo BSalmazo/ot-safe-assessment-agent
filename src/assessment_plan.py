@@ -22,9 +22,9 @@ class AssessmentPlan:
         return replace(self.request, approved=True)
 
 
-def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None = False,
+def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool | None = False,
             checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None,
-            reuse_reviewed: bool = True) -> AssessmentPlan:
+            reuse_reviewed: bool = True, public_advisories: bool = False) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -32,33 +32,38 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
     except ValueError as error:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.") from error
     parsed = ip_address(address)
-    public = not offline and parsed.is_global and not parsed.is_multicast
-    if not valid_ports((port,)):
+    active = port is not None and not offline
+    managed = port is None and not offline
+    public = active and parsed.is_global and not parsed.is_multicast
+    if port is not None and not valid_ports((port,)):
         raise ConfigError("Enter a valid TCP port.")
     if allow_public is None:
         # The terminal presents the appropriate approval wording in the scope review.
         allow_public = public
     name = name if name is not None else "target-" + uuid4().hex[:16]
-    profile = RegisteredTarget(address, (port,), authorized_live=not offline, timeout_ms=3000,
-                               allow_public=allow_public and not offline)
+    profile = RegisteredTarget(address, (port,) if port is not None else (), authorized_live=active, timeout_ms=3000,
+                               allow_public=allow_public and active)
     try:
-        target = profile if offline else validate_target(name, profile)
+        target = validate_target(name, profile) if active else profile
         request = target.request(name, Path("."), mode, checks)
         scope_from_policy(request.inline_policy)
     except ConfigError as error:
         raise ConfigError("Scope is not eligible. Use a valid TCP port and explicitly opt in for a public IP.") from error
     reuse_reviewed = reuse_reviewed and mode is not Mode.QUICK and not offline
-    request = replace(request, approved=False, reuse_reviewed_evidence=reuse_reviewed)
+    request = replace(request, approved=False, reuse_reviewed_evidence=reuse_reviewed, managed_inventory=managed,
+                      public_advisories=public_advisories)
     summary = {
         "target": address,
         "mode": mode.value,
         "mode_scope": MODE_DESCRIPTIONS[mode],
-        "tcp_ports": [] if offline else [port],
-        "operation": ("Analyze locally supplied evidence without creating a network connection." if offline
-                      else "Active TCP connectivity · one connection attempt, no application payload or retries."),
+        "tcp_ports": [port] if active else [],
+        "operation": ("Active TCP connectivity · one connection attempt, no application payload or retries." if active else
+                      "Passive inventory · exact-IP workspace evidence and local loopback listeners when applicable." if managed else
+                      "Analyze locally supplied evidence without creating a network connection."),
         "run_budget_ms": 3000,
-        "connection_timeout_ms": None if offline else 2000,
-        "follow_up": "Offline recommendations only; no active industrial identification.",
+        "connection_timeout_ms": 2000 if active else None,
+        "follow_up": ("One optional public CVE record lookup using its identifier only."
+                      if public_advisories else "Offline recommendations only; no active industrial identification."),
         "public_opt_in": public,
         "reuse_reviewed_evidence": reuse_reviewed,
         "approval": "one run only",
@@ -68,10 +73,10 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
 
 def describe(plan: AssessmentPlan) -> str:
     scope = plan.summary
-    if not plan.request.live:
-        return (f"{scope['target']} · Offline evidence only\n{scope['operation']}\n"
-                f"{scope['mode_scope']}\n{scope['follow_up']}")
     reuse = " Saved evidence for this IP may be reused." if scope.get("reuse_reviewed_evidence") else ""
+    if not plan.request.live:
+        return (f"{scope['target']} · {scope['mode']}\n{scope['operation']}\n"
+                f"{scope['mode_scope']}\n{scope['follow_up']}{reuse} Approval applies only to this run.")
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"
             f"{' · public opt-in' if plan.public else ''}\n"
             f"{scope['operation']}\n"

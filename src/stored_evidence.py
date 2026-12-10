@@ -22,7 +22,7 @@ def reviewed_projection(result, session, recorded_at, *, now=None):
                       "reused_from": {"session": session, "recorded_at": recorded_at}}
     inventory = original.get("inventory") or {}
     allowed = {row["reference"]: row["format"] for row in inventory.get("sources", ())
-               if row.get("origin") != "simulated" and row.get("matched_target")}
+               if row.get("origin") not in {"simulated", "local"} and row.get("matched_target")}
     if allowed:
         endpoints = [{**row, "references": {ref: count for ref, count in row["references"].items() if ref in allowed}}
                      for row in inventory["endpoints"] if allowed.keys() & row["references"].keys()]

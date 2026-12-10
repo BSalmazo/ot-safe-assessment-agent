@@ -1,6 +1,14 @@
 # Operational assessment
 
-Run `otsafe`, choose **Operational assessment**, enter the exact authorized IP and review the scope. Full is the first-run default. It reuses eligible evidence already saved for that IP after authorization. The current active observation is one bounded TCP connection attempt on the port shown in the scope review. The default is TCP/102 and advanced settings can replace it.
+Run `otsafe`, choose **Operational assessment**, enter the exact authorized IP and review the scope. Full is the first-run default. The ordinary workflow reads existing authorized evidence and reports any missing coverage. The optional active TCP port enables a single connection attempt. An approved scope displays the operation and destination before work starts.
+
+### Automatically available sources
+
+The evidence inbox is `evidence/<canonical-IP>/` beside the operator configuration file. Place approved exports for that IP there as local regular files. Supported inputs include Nmap XML, TShark, Zeek and Suricata exports, supported packet captures, engineering records and published CVE Record Format 5 documents. Full and Interactive can also reuse eligible saved evidence when the inbox supplies none. The inbox accepts up to twelve evidence files totaling 32 MiB and reports intake errors in coverage. See the [inventory format guide](inventory-evidence.md).
+
+For an exact loopback IP, Linux provides a point-in-time inventory of TCP listeners and unconnected UDP sockets explicitly bound to that address in the assessment process's namespace. Wildcard binds, other addresses, and remote or container namespaces are outside that source's coverage. Reports show local binding, imported inventory states, decoder observations and structurally verified exchanges separately. When no eligible source covers a remote IP, the report records a partial assessment with the missing prerequisite.
+
+With explicit `--advisories-online` approval, the workbench can retrieve one already correlated public CVE record and compare the official record with local identity evidence. The request sends only the public CVE identifier to the official endpoint. A product without an associated local CVE record still needs a curated advisory source. By default, research uses cached or supplied records.
 
 - **Quick** summarizes the current run's connectivity and any explicitly supplied files.
 - **Full** reviews supplied or eligible saved evidence for protection and advisory applicability and shows missing prerequisites.

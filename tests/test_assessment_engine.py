@@ -1,0 +1,74 @@
+"""Verify passive intake authorization and identifier-only public research."""
+from datetime import UTC, datetime
+import json
+
+from src.operator_cli import main
+from src.research_connectors import ResearchEngine
+from src.target_assessment import assess_target
+from src.target_models import Mode
+from src.assessment_plan import propose
+
+
+def test_passive_approval_and_remote_coverage(tmp_path, monkeypatch, capsys):
+    target = "192.0.2.61"
+    plan = propose(target, Mode.FULL)
+    assert plan.summary["tcp_ports"] == []
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Denied scope attempted evidence intake or a connection")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("src.target_assessment.inbox_evidence", forbidden)
+        patch.setattr("src.target_assessment.observe_tcp", forbidden)
+        result = assess_target(plan.request, output_dir=tmp_path, evidence_workspace=tmp_path)
+        assert not result.authorized
+    monkeypatch.setattr("src.target_assessment.observe_tcp", forbidden)
+    args = ["--config", str(tmp_path / "config.json"), target, "--approve", "--format", "json"]
+    assert main(args) == 1
+    view = json.loads(capsys.readouterr().out)
+    assert view["reason"] == "no_scoped_observations"
+    assert view["assessment_state"]["coverage"]["services"] == []
+    assert view["assessment_state"]["coverage"]["managed_inventory"]["local_listeners"] == "not_local_loopback"
+
+
+def test_official_research_uses_only_correlated_public_identifier(tmp_path, monkeypatch, capsys):
+    target, identifier = "192.0.2.72", "CVE-2099-11111"
+    observed_at = datetime.now(UTC).isoformat()
+    identity = {"manufacturer": "Example Controls", "hardware_model": "EC 100", "firmware": "1.0"}
+    inbox = tmp_path / "evidence" / target
+    inbox.mkdir(parents=True)
+    (inbox / "engineering.json").write_text(json.dumps({
+        "schema_version": 1, "target": target, "records": [
+            {"fields": identity, "reference": "controlled-lab", "source": "imported", "observed_at": observed_at},
+        ],
+    }))
+
+    def document(status):
+        return {
+            "dataType": "CVE_RECORD", "dataVersion": "5.1",
+            "cveMetadata": {"cveId": identifier, "state": "PUBLISHED"},
+            "containers": {"cna": {"affected": [{"vendor": identity["manufacturer"], "product": identity["hardware_model"],
+                                                "versions": [{"version": "1.0", "status": status}]}]}},
+        }
+
+    (inbox / "candidate.json").write_text(json.dumps(document("affected")))
+    requests = []
+
+    def fake_fetch(url):
+        requests.append(url)
+        return json.dumps(document("unaffected")).encode()
+
+    monkeypatch.setattr("src.target_assessment.ResearchEngine", lambda path: ResearchEngine(path, fetch=fake_fetch))
+    args = ["--config", str(tmp_path / "config.json"), target, "--approve", "--format", "json"]
+    assert main(args) == 0
+    locally_reviewed = json.loads(capsys.readouterr().out)
+    assert locally_reviewed["identification"]["operational"]["cve_records"][0]["disposition"] == "potentially_applicable"
+    assert not requests
+
+    assert main(args + ["--advisories-online"]) == 0
+    refreshed = json.loads(capsys.readouterr().out)
+    assert requests == [f"https://cveawg.mitre.org/api/cve/{identifier}"]
+    record, = refreshed["identification"]["operational"]["cve_records"]
+    assert record["disposition"] == "excluded_version"
+    assert record["comparison_origin"] == "official_public_record"
+    assert not refreshed["observations"]

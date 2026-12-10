@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.12
+
+- Start with a passive IP-first scope, exact loopback listener inventory and an approved evidence inbox.
+- Reconcile transport observations, service candidates, protocol evidence and typed offline reviews in one report.
+- Correlate documentary device identity with official public CVE records, with opt-in identifier-only retrieval.
+
 ## 2.0.0-rc.11
 
 - Explain the identical live authorization limits of Quick, Full and Interactive before execution.

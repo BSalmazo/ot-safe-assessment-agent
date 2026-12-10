@@ -1,7 +1,7 @@
 name: RC distribution
 on:
   push:
-    tags: [v2.0.0-rc.11]
+    tags: [v2.0.0-rc.12]
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +12,7 @@ on:
         required: true
 permissions:
   contents: read
-concurrency: otsafe-rc11-publication
+concurrency: otsafe-rc12-publication
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -29,9 +29,9 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.11 ]]
+          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.12 ]]
           test "$(git rev-parse HEAD)" = "$REQUESTED"
-          grep -Fx 'version = "2.0.0rc11"' pyproject.toml
+          grep -Fx 'version = "2.0.0rc12"' pyproject.toml
           echo "rev=$REQUESTED" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +44,7 @@ jobs:
           python scripts/review-artifacts.py dist "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
-          name: rc11-reviewed
+          name: rc12-reviewed
           path: dist/
           if-no-files-found: error
   matrix:
@@ -65,18 +65,18 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@v4
         with:
-          name: rc11-reviewed
+          name: rc12-reviewed
           path: dist
       - run: |
           python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
           python -m pytest -q
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.11-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.11-linux-offline --tui
+          tar -xzf dist/otsafe-2.0.0-rc.12-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.12-linux-offline --tui
   debian:
     needs: build
     runs-on: ubuntu-24.04-arm
-    container: debian:13
+    container: debian:13.8
     steps:
       - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates curl tshark
       - uses: actions/checkout@v4
@@ -85,27 +85,28 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc11-reviewed
+          name: rc12-reviewed
           path: dist
       - run: |
           set -eux
           test "$(uname -m)" = aarch64
           cat /etc/os-release
           cat /etc/debian_version
-          python3 --version
+          test "$(cat /etc/debian_version)" = 13.8
+          test "$(python3 --version)" = "Python 3.13.5"
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.11-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.11-linux-offline --tui
-          previous=otsafe-2.0.0-rc.10-linux-offline.tar.gz
-          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.10/$previous"
-          printf '%s  %s\n' b6d0e72456ef018758948235539fd27a01874b5228771b65662e3188441163a0 "$previous" | sha256sum --strict -c -
+          tar -xzf dist/otsafe-2.0.0-rc.12-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.12-linux-offline --tui
+          previous=otsafe-2.0.0-rc.11-linux-offline.tar.gz
+          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.11/$previous"
+          printf '%s  %s\n' d361a03be03c2e9c145ee040416d7808d3b54f0416409aad749b0c2f2e367a2c "$previous" | sha256sum --strict -c -
           tar -xzf "$previous"
-          OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.11-linux-offline --tui
+          OTSAFE_VALIDATE_IP_FIRST=1 OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.12-linux-offline --tui
           python3 -m venv /tmp/otsafe-debian-online
           /tmp/otsafe-debian-online/bin/pip install -c release-constraints.txt -r requirements-dev.txt '.[tui,simulators]'
           OTSAFE_REQUIRE_EXTERNAL=1 OTSAFE_REQUIRE_TSHARK=1 /tmp/otsafe-debian-online/bin/python -m pytest -q
           /tmp/otsafe-debian-online/bin/python scripts/test-managed-update.py "$PWD/${previous%.tar.gz}" \
-            "$PWD/dist/otsafe-2.0.0-rc.11-linux-offline.tar.gz"
+            "$PWD/dist/otsafe-2.0.0-rc.12-linux-offline.tar.gz"
   lab:
     needs: build
     strategy:
@@ -148,14 +149,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc11-reviewed
+          name: rc12-reviewed
           path: dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REV: ${{ needs.build.outputs.rev }}
         run: |
           set -euo pipefail
-          printf '# RC.11 validation\n\nCommit: %s\n\nPassed: six native Ubuntu Python jobs (3.11, 3.12, 3.13.5) on x86_64/AArch64, and the Debian 13 container on a native ARM64 runner. Loopback HTTP, verified HTTPS, Mosquitto, synthetic Modbus, PyModbus, asyncua plain and encrypted sessions, and Python-Snap7 classical identifier reads passed on two native Ubuntu architectures.\n\nThe full logs contain test counts, Debian point release, terminal startup, fresh installation, RC.10 upgrade, rollback, uninstall, and checksums. The Python matrix exercised mode scope, live loopback observation, linked evidence, documentary review and passive Modbus intake. Native Debian exercised offline capture conversion with system TShark. Browser smoke is opt-in. No real PLC was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
+          printf '# RC.12 validation\n\nCommit: %s\n\nPassed the six native Ubuntu Python jobs and the installed-workbench acceptance lab on Debian 13.8 AArch64 with CPython 3.13.5. The lab reconciled four exact-IP endpoints, identified the recorded Modbus and HTTP evidence, retained two unidentified endpoints, and verified documentary identity, synthetic CVE applicability, Copilot, and HTML output with zero assessment connections. The native job also validated RC.11 upgrades, data preservation, rollback, and distro TShark. No real PLC or public assessment target was contacted.\n\nhttps://github.com/%s/commit/%s/checks\n' "$REV" "$GITHUB_REPOSITORY" "$REV" > dist/VALIDATION.md
           (cd dist && sha256sum VALIDATION.md >> SHA256SUMS)
           python3 scripts/review-artifacts.py dist "$REV"
-          bash scripts/publish-rc.sh v2.0.0-rc.11 "$REV" dist
+          bash scripts/publish-rc.sh v2.0.0-rc.12 "$REV" dist
