@@ -214,13 +214,19 @@ def test_analysis_keeps_evidence_ids_for_subsets_and_reordering(tmp_path):
 
 def test_doctor_reports_installed_tools_without_enabling_them(monkeypatch, capsys):
     monkeypatch.setattr("src.diagnostics.which", lambda name: "/fixture/" + name)
+    monkeypatch.setattr("src.diagnostics.nmap_available", lambda: True)
+    monkeypatch.setattr("src.diagnostics.isolated_namespace", lambda: False)
     monkeypatch.setattr("src.diagnostics.platform.system", lambda: "Linux")
     monkeypatch.setattr("src.diagnostics.platform.machine", lambda: "aarch64")
     assert main(["doctor"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["platform"] == {"system": "Linux", "architecture": "aarch64", "supported": True}
     assert report["python"]["version"] == ".".join(map(str, sys.version_info[:3]))
-    assert report["optional"]["nmap"] == {"status": "installed", "workbench_support": "unsupported"}
+    assert report["optional"]["nmap"] == {"status": "installed", "workbench_support": "optional"}
+    assert report["features"]["managed_nmap"] == {
+        "status": "isolation_required", "requires_explicit_approval": True,
+    }
+    assert report["optional"]["nuclei"]["workbench_support"] == "unsupported"
     assert report["features"]["network_discovery"]["status"] == "unavailable"
     monkeypatch.setattr("src.diagnostics.platform.machine", lambda: "unknown")
     assert main(["doctor"]) == 1
