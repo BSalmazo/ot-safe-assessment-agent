@@ -4,12 +4,7 @@ import sys
 
 from .contracts import Operation, Profile
 
-# These are coverage points, not proof of protocol or device identity.
-LAB_HINTS = {
-    102: "iso_on_tcp_or_s7", 502: "modbus_tcp", 1883: "mqtt", 4840: "opc_ua",
-    8080: "http", 8443: "https", 44818: "ethernet_ip_cip",
-}
-LAB_PORTS = tuple(sorted((*LAB_HINTS, 18081)))
+LAB_PORTS = (102, 502, 1883, 4840, 8080, 8443, 18081, 44818)
 LAB_CONNECTION_MS = 250
 LAB_BUDGET_MS = 2500
 

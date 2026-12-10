@@ -75,8 +75,14 @@ The ordinary scope offers four methods. Quick prioritizes a compact inventory an
 
 System tools and optional libraries retain their upstream licensing. RC13 ships the existing core and terminal wheelhouse. Its native Debian job tests the installed application, update and rollback.
 
-## Isolated Lab discovery
+## Initial Isolated Lab discovery
 
-RC13 generated a passive Lab plan and denied active Lab requests. The existing TCP connector already supported scoped TCP handshakes. The development branch uses it for a fixed, exact-IP port list in a Linux namespace with only a loopback interface. The planner displays the full list and budgets before approval. The engine checks namespace isolation, authorizes every port and stops if isolation changes. The workflow retains every attempted state and labels recognized conventional ports as hypotheses.
+RC13 generated a passive Lab plan and denied active Lab requests. The initial discovery milestone used the existing TCP connector for a fixed, exact-IP port list in a Linux namespace with only a loopback interface. The planner displays the full list and budgets before approval. The engine checks namespace isolation and authorizes every port. Service names are conventional-port hypotheses.
 
-Nmap can perform TCP connect discovery and command-line scope controls, and OT Safe already imports its XML. This fixed profile uses the built-in connector to enforce approval, cancellation and deadlines at each connection and avoid invoking a generalized probe engine. The installed acceptance harness compares results with independently configured listeners in a disconnected namespace. No application bytes are sent.
+The installed acceptance harness compares results with independently configured listeners in a disconnected namespace and checks for application payload.
+
+## Managed Nmap orchestration
+
+The Isolated Lab method now runs the distro Nmap executable and reuses the Nmap XML inventory importer. The fixed profile uses TCP connect scanning with name resolution, host discovery and scan retries disabled. Nmap's host timeout, OT Safe's process deadline, bounded XML, cancellation and the loopback-only namespace check apply to the invocation. The parser verifies the approved target and TCP port set before admitting the inventory. The report retains the adapter, tool version and XML digest as provenance. The existing single authorized TCP observation outside the Lab method continues to use the built-in connector.
+
+The historical scanner remains disabled by its legacy-network guard. Nmap is optional and its absence is reported by Doctor. The managed profile follows the Nmap reference for [TCP connect scanning](https://nmap.org/book/man-port-scanning-techniques.html), [host discovery](https://nmap.org/book/man-host-discovery.html), [runtime limits](https://nmap.org/book/man-performance.html) and [XML output](https://nmap.org/book/output-formats-xml-output.html).

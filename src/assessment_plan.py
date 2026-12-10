@@ -36,8 +36,10 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
     except ValueError as error:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.") from error
     parsed = ip_address(address)
-    if mode in {Mode.PASSIVE, Mode.LAB} and (port is not None or public_advisories):
+    if mode is Mode.PASSIVE and (port is not None or public_advisories):
         raise ConfigError("This method uses passive evidence and local review. Select Quick or Full for active TCP or online research.")
+    if mode is Mode.LAB and (port is not None or public_advisories):
+        raise ConfigError("Isolated Lab uses a fixed TCP port list and local review.")
     if mode is Mode.LAB and not parsed.is_loopback:
         raise ConfigError("Isolated Lab assessments require an exact loopback IP.")
     lab_discovery = mode is Mode.LAB and not offline
@@ -73,7 +75,7 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
     summary = {
         "target": address,
         "mode": mode.value,
-        "mode_scope": MODE_DESCRIPTIONS[mode],
+        "mode_scope": "Analyze supplied Lab evidence locally." if mode is Mode.LAB and offline else MODE_DESCRIPTIONS[mode],
         "tcp_ports": list(ports) if active else [],
         "operation": ("Active TCP connectivity · one connection attempt, no application payload or retries." if active else
                       f"Passive inventory · exact-IP evidence, approved monitor receipts (up to {MONITOR_WINDOW} seconds), "
@@ -88,7 +90,7 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
         "approval": "one run only",
     }
     if lab_discovery:
-        summary["operation"] = "Active TCP discovery in a loopback-only namespace. One attempt per port, no application payload."
+        summary["operation"] = "Managed Nmap TCP connect discovery in a loopback-only namespace. No application payload."
     if interface:
         summary["monitor_interface"] = interface
         summary["operation"] = f"Passive capture on {interface} · {CAPTURE_SECONDS} seconds, up to {PACKET_LIMIT} packets, exact IP only."

@@ -17,7 +17,8 @@ from .assessment_review import coverage, reviews
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
-from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_HINTS, LAB_PORTS, exact_lab_scope, isolated_namespace
+from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_PORTS, exact_lab_scope, isolated_namespace
+from .nmap_adapter import NmapError, discover
 from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
 from .monitor_acquisition import capture_passively, valid_interface
 from .service_analysis import analyze_services
@@ -126,7 +127,7 @@ def assess_target(
     ):
         return finish(RunStatus.DENIED, "invalid_check_selection")
     if request.lab_discovery and (
-        request.mode is not Mode.LAB or not request.live or request.ports != LAB_PORTS
+        request.mode is not Mode.LAB or not request.live or request.ports != LAB_PORTS or connector is not None
         or request.reuse_reviewed_evidence or request.public_advisories or request.evidence_files or request.inventory
         or request.industrial_evidence or request.siemens_evidence
         or any(source is not None for source in (request.evidence_bundle, request.diagnostic_export,
@@ -340,7 +341,27 @@ def assess_target(
         item is None for item in (request.fixture, request.capture, request.diagnostic_export)
     )
     status, reason = RunStatus.SUCCEEDED, None
-    for port in observation_ports:
+    if request.lab_discovery:
+        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="nmap_running"))
+        try:
+            inventory, states = discover(scope, asset, approved=request.approved,
+                                         remaining_ms=remaining_ms(), cancelled=cancelled)
+        except NmapError as error:
+            if error.status in {RunStatus.CANCELLED, RunStatus.DENIED, RunStatus.UNAVAILABLE}:
+                return finish(error.status, str(error))
+            status, reason = error.status, str(error)
+        else:
+            identification = {"capture": None, "diagnostic_export": None, "remote_identity": "unsupported",
+                              "inventory": inventory}
+            candidates = {row["port"]: row["application"] for row in inventory["endpoints"] if row["state"] == "open"}
+            rows.extend(ServiceObservation(port, states[port], Origin.LIVE, candidates.get(port))
+                        for port in observation_ports if port in states)
+            if len(rows) != len(observation_ports):
+                status, reason = RunStatus.PARTIAL, "nmap_ports_not_reported"
+            emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=len(rows),
+                          total=len(observation_ports),
+                          assessment_state=with_evidence(snapshot(tuple(rows), device), identification=identification)))
+    for port in (() if request.lab_discovery else observation_ports):
         if cancelled():
             status, reason = RunStatus.CANCELLED, "operator_cancelled"
             break
@@ -349,11 +370,6 @@ def assess_target(
             status, reason = RunStatus.PARTIAL, "budget_exhausted"
             break
         if request.live:
-            if request.lab_discovery and not isolated_namespace():
-                if not rows:
-                    return finish(RunStatus.DENIED, "lab_requires_loopback_only_namespace")
-                status, reason = RunStatus.PARTIAL, "lab_namespace_changed"
-                break
             try:
                 state = observe_tcp(scope, asset, port, approved=request.approved,
                                     timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining,
@@ -365,10 +381,7 @@ def assess_target(
                 break
         else:
             state = fixture_states.get(port, PortState.NOT_OBSERVED)
-        observed = normalize(port, state, origin)
-        if request.lab_discovery and state is PortState.OPEN:
-            observed = replace(observed, protocol_hint=LAB_HINTS.get(port))
-        rows.append(observed)
+        rows.append(normalize(port, state, origin))
         state_view = with_evidence(snapshot(tuple(rows), device), identification=identification,
                                    industrial=industrial, siemens=interim_siemens)
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation",
@@ -384,7 +397,7 @@ def assess_target(
     elif status is RunStatus.SUCCEEDED and observation_ports and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
     elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
-        PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED,
+        PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED, PortState.FILTERED,
     } for row in rows):
         status, reason = RunStatus.PARTIAL, "inconclusive_observations"
 
@@ -536,6 +549,7 @@ def assess_target(
         refused = sum(row.state is PortState.REFUSED for row in observations)
         current["coverage"]["lab_discovery"] = {
             "attempted": len(observations), "scoped": len(observation_ports), "open": opened, "refused": refused,
+            "tool": "Nmap", "tool_version": inventory["sources"][0].get("tool_version") if inventory else None,
             "inconclusive": len(observations) - opened - refused,
         }
         current["coverage"]["lab_limit"] = (

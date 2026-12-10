@@ -33,7 +33,7 @@ DECODER_APPLICATIONS = {label: label for label in GENERAL_APPLICATIONS} | PROTOC
 SERVICE_NAMES = DECODER_APPLICATIONS | {
     label: label for label in ("domain", "ssl", "microsoft-ds", "ms-wbt-server", "s7", "iso-tsap",
                               "http-proxy", "http-alt")
-}
+} | {"mbap": Protocol.MODBUS, "opcua-tcp": Protocol.OPC_UA, "EtherNetIP-2": Protocol.ENIP, "https-alt": Protocol.HTTPS}
 INDUSTRIAL_APPLICATIONS = frozenset(PROTOCOLS.values()) - GENERAL_APPLICATIONS
 
 
@@ -73,13 +73,18 @@ def _timestamp(value):
     return None
 
 
-def _nmap(data, target):
+def nmap_document(data):
     text = data.decode("utf-8-sig").replace("<!DOCTYPE nmaprun>", "", 1)
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.IGNORECASE) or "\x00" in text:
         raise ValueError("Unsupported Nmap XML declaration.")
     root = ET.fromstring(text)
     if root.tag != "nmaprun" or sum(1 for _ in root.iter()) > 4 * MAX_ROWS:
         raise ValueError("Unsupported Nmap XML structure.")
+    return root
+
+
+def _nmap(data, target):
+    root = nmap_document(data)
     for host in root.findall("host"):
         if not any(_matches(item.get("addr"), target) for item in host.findall("address")
                    if item.get("addrtype") in {"ipv4", "ipv6"}):

@@ -151,7 +151,7 @@ def test_managed_monitor_scope_and_registered_opc_ua_diagnostic(tmp_path, monkey
 
 @pytest.mark.parametrize("method", [Mode.PASSIVE, Mode.LAB])
 def test_passive_methods_do_not_grant_active_authority(tmp_path, method):
-    with pytest.raises(ValueError, match="passive"):
+    with pytest.raises(ValueError, match="passive|fixed TCP port list"):
         propose("127.0.0.1", method, port=102)
     active = propose("127.0.0.1", Mode.QUICK, port=102).authorize(True)
     result = assess_target(replace(active, mode=method), output_dir=tmp_path)

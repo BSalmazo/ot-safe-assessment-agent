@@ -15,6 +15,8 @@ def event_text(event: RunEvent) -> str:
         return "Imported and correlated scoped evidence"
     if event.stage == "monitor_ready":
         return "Collecting passive observations on the approved interface"
+    if event.stage == "nmap_running":
+        return "Running the approved Nmap TCP connect profile"
     if event.stage == "observation":
         return f"Observed {event.completed}/{event.total} port(s)"
     if event.stage == "validating":
@@ -274,7 +276,8 @@ def assessment_summary(state: dict) -> list[str]:
     if coverage.get("lab_limit"):
         lab = coverage.get("lab_discovery")
         if lab:
-            lines.append(f"Lab TCP coverage · {lab['attempted']}/{lab['scoped']} attempted · "
+            tool = " ".join(filter(None, (lab.get("tool", "Lab"), lab.get("tool_version"))))
+            lines.append(f"{tool} TCP coverage · {lab['attempted']}/{lab['scoped']} reported · "
                          f"{lab['open']} open · {lab['refused']} refused · {lab['inconclusive']} inconclusive")
         lines.append(coverage["lab_limit"])
     return lines

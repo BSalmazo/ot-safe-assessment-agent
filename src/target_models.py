@@ -26,6 +26,7 @@ class Origin(StrEnum):
 class PortState(StrEnum):
     OPEN = "open"
     REFUSED = "refused"
+    FILTERED = "filtered"
     TIMED_OUT = "timed_out"
     UNREACHABLE = "unreachable"
     ERROR = "error"

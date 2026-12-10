@@ -1392,6 +1392,7 @@ class OperatorApp(App):
         operational = (state.get("identification") or {}).get("operational") or {}
         packets = sum(row["scoped_packets"] for row in operational.get("captures", ()))
         stage = {"validating": "Validating scope", "authorized": "Scope authorized",
+                 "nmap_running": "Running approved Nmap profile",
                  "monitor_ready": "Collecting passive observations",
                  "observation": "Collecting observations"}.get(event.stage, "Processing")
         text = (

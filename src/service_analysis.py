@@ -84,7 +84,7 @@ def analyze_services(observations, identification):
         classes = {("industrial" if name in INDUSTRIAL_APPLICATIONS else "non_industrial")
                    for name in strongest if name != "iso_on_tcp_or_s7"}
         status = next(iter(classes)) if len(classes) == 1 else "mixed" if classes else "unidentified"
-        if all(basis == "active_tcp" and state != "open" for state, basis, _ in entry["states"]):
+        if all(basis in {"active_tcp", "nmap_connect"} and state != "open" for state, basis, _ in entry["states"]):
             status = "not_established"
         result.append({"transport": transport, "port": port, "classification": status,
                        "states": [{"state": state, "basis": basis, "role": role}
