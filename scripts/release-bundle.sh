@@ -10,7 +10,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd -- "$root"
 
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+revision=$(git rev-parse HEAD)
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct "$revision")}
+mkdir "$tmp/tree"
+git archive "$revision" | tar -x -C "$tmp/tree"
+cd -- "$tmp/tree"
 name=otsafe-2.0.0-rc.8-linux-offline
 bundle="$tmp/$name"
 mkdir -p "$bundle/wheels" "$bundle/examples"
