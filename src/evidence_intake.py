@@ -14,8 +14,10 @@ from .local_evidence import read_regular_file
 from .operational_evidence import CHANNELS, asset_column, project_operational
 
 MAX_SELECTION = 12
+MAX_MANAGED_SELECTION = 32
 MAX_SELECTED_BYTES = 32 * 1024 * 1024
 MAX_CVE_BYTES = 512 * 1024
+MAX_MANAGED_ENDPOINTS = 1024
 
 
 class IntakeError(ValueError):
@@ -67,16 +69,20 @@ def identify(raw):
     raise ValueError("Unsupported evidence format.")
 
 
-def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled=lambda: False):
-    if not 1 <= len(paths) <= MAX_SELECTION:
+def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled=lambda: False, managed=False):
+    if not 1 <= len(paths) <= (MAX_MANAGED_SELECTION if managed else MAX_SELECTION):
         raise IntakeError("Select between one and twelve evidence files.")
     items, cves = [], []
     seen = set()
+    rejected = 0
+    remaining = MAX_SELECTED_BYTES
     for index, path in enumerate(paths, 1):
         if cancelled():
             raise IntakeError("Evidence processing cancelled.")
         try:
-            raw = read_regular_file(path.expanduser(), MAX_SELECTED_BYTES)
+            raw = read_regular_file(path.expanduser(), remaining if managed else MAX_SELECTED_BYTES)
+            if managed:
+                remaining -= len(raw)
             fmt = identify(raw)
             digest = sha256(raw).hexdigest()
             if fmt == "cve":
@@ -108,10 +114,35 @@ def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled
             items.append((row, b"" if digest in seen else raw))
             seen.add(digest)
         except (OSError, ValueError, UnicodeError, csv.Error, RecursionError) as error:
+            if managed:
+                rejected += 1
+                continue
             message = str(error) if isinstance(error, ValueError) and not isinstance(error, (UnicodeError, json.JSONDecodeError)) else (
                 "The selected file is unreadable or has invalid structured text."
             )
             raise IntakeError(f"Evidence file {index}. {message}") from error
     if not items:
         raise IntakeError("Select at least one target evidence file alongside advisory records.")
-    return project_operational(items, target, advisory_inputs=tuple(cves), cancelled=cancelled)
+    if not managed:
+        return project_operational(items, target, advisory_inputs=tuple(cves), cancelled=cancelled)
+    try:
+        result = project_operational(items, target, advisory_inputs=tuple(cves), cancelled=cancelled,
+                                     max_endpoints=MAX_MANAGED_ENDPOINTS)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        # Isolate a failing source without dropping the rest of the approved feed.
+        eligible = []
+        for item in items:
+            if cancelled():
+                raise IntakeError("Evidence processing cancelled.")
+            if not item[1]:
+                continue
+            try:
+                project_operational((item,), target, cancelled=cancelled, max_endpoints=MAX_MANAGED_ENDPOINTS)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                rejected += 1
+            else:
+                eligible.append(item)
+        result = project_operational(eligible, target, advisory_inputs=tuple(cves), cancelled=cancelled,
+                                     max_endpoints=MAX_MANAGED_ENDPOINTS)
+    result.data["rejected_files"] = rejected
+    return result

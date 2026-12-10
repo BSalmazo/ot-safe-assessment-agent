@@ -6,40 +6,69 @@ import json
 from pathlib import Path
 import stat
 from struct import pack
+from time import monotonic, sleep
 
-from .evidence_intake import MAX_SELECTED_BYTES, MAX_SELECTION, read_selected
+from .evidence_intake import MAX_MANAGED_SELECTION, MAX_SELECTED_BYTES, read_selected
 
 SUFFIXES = {".json", ".jsonl", ".log", ".xml", ".csv", ".pcap", ".pcapng", ".ek"}
 TABLE_LIMIT = 4 * 1024 * 1024
+MONITOR_WINDOW = 3
+
+
+def _approved_directory(root, target):
+    directory = root / str(target)
+    if root.is_symlink() or directory.is_symlink():
+        raise ValueError("An approved evidence directory must be local.")
+    return directory if directory.is_dir() else None
 
 
 def inbox_evidence(workspace, target, *, cancelled):
-    root = workspace / "evidence"
-    directory = root / str(target)
-    if not directory.exists():
-        return None, "absent"
-    if root.is_symlink() or directory.is_symlink():
-        return None, "rejected"
+    coverage = {}
     try:
+        inbox = _approved_directory(workspace / "evidence", target)
+        monitor = _approved_directory(workspace / "monitoring", target)
+        if monitor is not None:
+            # External publishers finalize files using atomic rename. We only read
+            # completed local receipts, and never start or control the recorder.
+            coverage["monitor"] = "window_closed"
+            deadline = monotonic() + MONITOR_WINDOW
+            while not cancelled() and (remaining := deadline - monotonic()) > 0:
+                sleep(min(0.1, remaining))
+        if cancelled():
+            return None, {"inbox": "cancelled", **coverage}
+        if inbox is None and monitor is None:
+            return None, {"inbox": "absent"}
         paths = []
         size = 0
-        for index, path in enumerate(directory.iterdir(), 1):
-            if index > 128:
-                return None, "limit_exceeded"
-            if path.name.startswith(".") or path.suffix.lower() not in SUFFIXES:
+        rejected = 0
+        for directory in (inbox, monitor):
+            if directory is None:
                 continue
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode):
-                return None, "rejected"
-            paths.append(path)
-            size += info.st_size
-            if len(paths) > MAX_SELECTION or size > MAX_SELECTED_BYTES:
-                return None, "limit_exceeded"
+            previous = len(paths)
+            for index, path in enumerate(directory.iterdir(), 1):
+                if index > 128:
+                    return None, {"inbox": "limit_exceeded", **coverage}
+                if path.name.startswith(".") or path.suffix.lower() not in SUFFIXES:
+                    continue
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    rejected += 1
+                    continue
+                paths.append(path)
+                size += info.st_size
+                if len(paths) > MAX_MANAGED_SELECTION or size > MAX_SELECTED_BYTES:
+                    return None, {"inbox": "limit_exceeded", **coverage}
+            if directory == monitor:
+                coverage["monitor"] = "receipts_available" if len(paths) > previous else "no_receipts"
         if not paths:
-            return None, "empty"
-        return read_selected(tuple(sorted(paths)), target, cancelled=cancelled), "processed"
+            return None, {"inbox": "rejected" if rejected else "empty", **coverage}
+        result = read_selected(tuple(sorted(paths)), target, managed=True, cancelled=cancelled)
+        rejected += result.data["rejected_files"]
+        if rejected:
+            coverage["rejected_files"] = rejected
+        return result, {"inbox": "partial" if rejected else "processed", **coverage}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
-        return None, "rejected"
+        return None, {"inbox": "rejected", **coverage}
 
 
 def loopback_listeners(target):

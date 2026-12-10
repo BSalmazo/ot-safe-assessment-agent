@@ -7,6 +7,7 @@ STRUCTURES = {
     "opc_ua_tcp_hello_ack": ("opc_ua", "opc_ua_transport"),
     "mqtt311_connect_connack": ("mqtt", "mqtt_transport"),
     "tpkt_cotp_connection_confirm": ("tpkt_cotp", "iso_transport"),
+    "http_request_response": ("http", "http_exchange"),
 }
 DECODERS = {
     "s7comm": "s7_decoder_review", "s7comm_plus": "s7_decoder_review",
@@ -64,6 +65,8 @@ def analyze_services(observations, identification):
         for flow in capture.get("flows", ()):
             entry = endpoint(flow["transport"], flow["target_port"])
             entry["states"].add(("recorded_traffic", "packet_capture", flow["direction"]))
+            if flow.get("observed_transport"):
+                entry["states"].add((flow["observed_transport"], "packet_capture", "target_responder"))
             if flow.get("confidence") == "hypothesis" and flow.get("service"):
                 name = flow["service"]
                 application(entry, HINT_ALIASES.get(name, name), "port_hint", (reference,))

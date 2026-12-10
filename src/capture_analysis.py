@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from ipaddress import ip_address
 from pathlib import Path
+import re
 from struct import unpack
 
 from .contracts import IPAddress
@@ -24,6 +25,8 @@ MAGIC = {
     b"\xa1\xb2\x3c\x4d": (">", 1_000_000_000),
 }
 HINTS = {102: "iso_on_tcp_or_s7", 502: "modbus_tcp", 4840: "opc_ua", 44818: "ethernet_ip"}
+HTTP_REQUEST = re.compile(rb"(?:GET|HEAD|POST|OPTIONS|PUT|DELETE|PATCH) [!-~]{1,480} HTTP/1\.[01]")
+HTTP_RESPONSE = re.compile(rb"HTTP/1\.[01] [1-5][0-9]{2}(?: [ -~]*)?")
 
 
 class ServiceConfidence(StrEnum):
@@ -47,6 +50,7 @@ class Flow:
     confidence: ServiceConfidence
     provenance: str = "offline_pcap"
     structural_observations: tuple[str, ...] = ()
+    observed_transport: str | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +136,11 @@ def analyze_capture(path: Path, target: IPAddress, *, synthetic: bool = False) -
     return decode_capture(read_regular_file(path, MAX_CAPTURE_BYTES), target, synthetic=synthetic)
 
 
+def _http_line(data, outgoing):
+    line, delimiter, _ = data[:512].partition(b"\r\n")
+    return bool(delimiter and (HTTP_RESPONSE if outgoing else HTTP_REQUEST).fullmatch(line))
+
+
 def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
                    modbus_identity=None) -> CaptureAnalysis:
     if len(raw) < 24 or raw[:4] not in MAGIC:
@@ -143,6 +152,7 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
 
     cursor, packets, scoped = 24, 0, 0
     peers, flows, pending, windows = {}, {}, {}, {}
+    transport_requests, roles = {}, {}
     while cursor < len(raw):
         packets += 1
         if packets > MAX_PACKETS or cursor + 16 > len(raw):
@@ -177,10 +187,21 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
             microseconds=fraction if units == 1_000_000 else fraction // 1000,
         )).isoformat()
         service, confidence = _classification(transport, target_port, body if complete else b"")
+        endpoint = transport, target_port, peer_port, peers[peer]
+        captured_at = seconds * units + fraction
+        if transport == "udp":
+            if not outgoing:
+                transport_requests[endpoint] = captured_at
+            elif endpoint in transport_requests and 0 <= captured_at - transport_requests[endpoint] <= 5 * units:
+                roles[endpoint] = "datagram_reply_pattern"
         if transport == "tcp":
-            endpoint = peer, target_port, peer_port
-            captured_at = seconds * units + fraction
             flags = data[13]
+            if not outgoing and (flags & 0x16) == 0x02:
+                transport_requests[endpoint] = (captured_at, int.from_bytes(data[4:8], "big"))
+            elif outgoing and (flags & 0x16) == 0x12 and endpoint in transport_requests:
+                request_at, sequence = transport_requests[endpoint]
+                if 0 <= captured_at - request_at <= 5 * units and int.from_bytes(data[8:12], "big") == (sequence + 1) % (1 << 32):
+                    roles[endpoint] = "syn_ack_observed"
             if flags & 0x06 or not complete:  # SYN/RST, or a truncated IP payload
                 windows.pop(key, None)
                 for pending_key in [item for item in pending if item[0] == endpoint]:
@@ -202,6 +223,8 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
                     signal = signal or mqtt311_frame(body)
                     request = basic_request(body) if not outgoing else None
                     response = basic_response(body) if outgoing else None
+                if not (signal or request or response) and (_http_line(joined, outgoing) or _http_line(body, outgoing)):
+                    protocol, signal = "http", "ack" if outgoing else "hello"
                 if request or signal == "hello" and not outgoing:
                     token = ("modbus", request.transaction, request.unit) if request else (protocol,)
                     if len(pending) >= MAX_PENDING_EXCHANGES:
@@ -213,7 +236,8 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
                     seen = pending.pop((endpoint, token), None)
                     if seen and 0 <= captured_at - seen[0] <= 5 * units and packets - seen[1] <= 64:
                         service = ("modbus_tcp_device_identification" if response else
-                                   "opc_ua_tcp_hello_ack" if protocol == "opc_ua" else "mqtt311_connect_connack")
+                                   "opc_ua_tcp_hello_ack" if protocol == "opc_ua" else
+                                   "http_request_response" if protocol == "http" else "mqtt311_connect_connack")
                         confidence = ServiceConfidence.OBSERVED
                         if response and modbus_identity is not None and source != destination:
                             modbus_identity(timestamp, target_port, response.objects)
@@ -234,8 +258,10 @@ def decode_capture(raw: bytes, target: IPAddress, *, synthetic: bool = False,
             service, confidence = next(iter(hints)), ServiceConfidence.HYPOTHESIS
         else:
             service, confidence = None, ServiceConfidence.UNSUPPORTED
+        transport, _, target_port, peer_port, peer_ref = key
         results.append(Flow(*key, count, start, end, service, confidence,
-                            structural_observations=tuple(sorted(observed))))
+                            structural_observations=tuple(sorted(observed)),
+                            observed_transport=roles.get((transport, target_port, peer_port, peer_ref))))
     return CaptureAnalysis(
         "ethernet" if link == 1 else "raw_ip", packets, scoped,
         tuple(results),

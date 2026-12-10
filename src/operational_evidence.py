@@ -12,7 +12,7 @@ import re
 from .capture_analysis import MAX_CAPTURE_BYTES, decode_capture
 from .diagnostic_export import MAX_XML_BYTES, decode_nodeset
 from .industrial import Evidence, Field, Source, decode_evidence, fields, from_diagnostics, summarize
-from .inventory_import import FORMATS, MAX_BYTES, project_inventory
+from .inventory_import import FORMATS, MAX_BYTES, MAX_ENDPOINTS, project_inventory
 from .local_evidence import read_regular_file
 from .target_models import Origin
 
@@ -160,7 +160,8 @@ def load_operational(path: Path, target, *, now: datetime | None = None) -> Oper
     return project_operational(prepared, target, advisory_inputs=advisory_inputs, now=now)
 
 
-def project_operational(prepared, target, *, advisory_inputs=(), now=None, cancelled=lambda: False):
+def project_operational(prepared, target, *, advisory_inputs=(), now=None, cancelled=lambda: False,
+                        max_endpoints=MAX_ENDPOINTS):
     """Project validated manifest entries or automatically recognized local inputs."""
     now = now or datetime.now(UTC)
     results, captures, inventory_files, receipts = [], [], [], {}
@@ -245,7 +246,8 @@ def project_operational(prepared, target, *, advisory_inputs=(), now=None, cance
         receipts[reference] = receipt
 
     inventory = project_inventory(inventory_files, target, allow_unmatched=bool(captures or ops_identity or sim_identity)
-                                  and any(item["automatic"] for item in results if "automatic" in item)) if inventory_files else None
+                                  and any(item["automatic"] for item in results if "automatic" in item),
+                                  max_endpoints=max_endpoints) if inventory_files else None
     reports = {item["asset_source"]: item for item in (inventory or {}).get("sources", ())}
     for ref, item in reports.items():
         receipt = receipts[ref]

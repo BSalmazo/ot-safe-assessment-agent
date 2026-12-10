@@ -218,6 +218,10 @@ def assessment_summary(state: dict) -> list[str]:
     if managed:
         lines.append(f"Passive sources · workspace inbox {managed['inbox'].replace('_', ' ')} · "
                      f"loopback listener table {managed['local_listeners'].replace('_', ' ')}")
+        if managed.get("monitor"):
+            lines.append("Approved monitor · " + managed["monitor"].replace("_", " "))
+        if managed.get("rejected_files"):
+            lines.append(f"Evidence files rejected · {managed['rejected_files']}. Review the inventory source input.")
     research = coverage.get("public_research")
     if research:
         lines.append("Official public research · " + (research.get("identifier", "") + " ").lstrip() +

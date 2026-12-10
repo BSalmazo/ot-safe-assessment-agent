@@ -86,6 +86,7 @@ def coverage(observations, identification, industrial, *, history=None):
         "modbus_tcp_device_identification": "modbus_tcp",
         "opc_ua_tcp_hello_ack": "opc_ua",
         "mqtt311_connect_connack": "mqtt",
+        "http_request_response": "http",
     }
     captures = operational.get("captures", ()) or ([(identification.get("capture") or {})] if identification.get("capture") else ())
     for capture in captures:

@@ -288,7 +288,7 @@ def load_inventory(specs: tuple[str, ...], target) -> dict:
     return project_inventory(files(), target)
 
 
-def project_inventory(files, target, *, allow_unmatched=False):
+def project_inventory(files, target, *, allow_unmatched=False, max_endpoints=MAX_ENDPOINTS):
     sources = []
     endpoints = {}
     seen = {}
@@ -310,7 +310,7 @@ def project_inventory(files, target, *, allow_unmatched=False):
                     if stamp:
                         times.add(stamp)
                     continue
-                if endpoint not in endpoints and len(endpoints) >= MAX_ENDPOINTS:
+                if endpoint not in endpoints and len(endpoints) >= max_endpoints:
                     raise ValueError("Too many scoped inventory endpoints.")
                 refs = endpoints.setdefault(endpoint, {})
                 refs[source] = refs.get(source, 0) + 1

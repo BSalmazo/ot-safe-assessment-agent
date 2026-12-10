@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .authorization import scope_from_policy, valid_ports
 from .assessment_review import MODE_DESCRIPTIONS
+from .managed_inventory import MONITOR_WINDOW
 from .operator_config import ConfigError, RegisteredTarget, validate_target
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -58,7 +59,8 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
         "mode_scope": MODE_DESCRIPTIONS[mode],
         "tcp_ports": [port] if active else [],
         "operation": ("Active TCP connectivity · one connection attempt, no application payload or retries." if active else
-                      "Passive inventory · exact-IP workspace evidence and local loopback listeners when applicable." if managed else
+                      f"Passive inventory · exact-IP evidence, approved monitor receipts (up to {MONITOR_WINDOW} seconds), "
+                      "or local loopback listeners." if managed else
                       "Analyze locally supplied evidence without creating a network connection."),
         "run_budget_ms": 3000,
         "connection_timeout_ms": 2000 if active else None,

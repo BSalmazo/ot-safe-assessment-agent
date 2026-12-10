@@ -2,6 +2,8 @@
 from datetime import UTC, datetime
 import json
 
+import pytest
+
 from src.operator_cli import main
 from src.research_connectors import ResearchEngine
 from src.target_assessment import assess_target
@@ -72,3 +74,29 @@ def test_official_research_uses_only_correlated_public_identifier(tmp_path, monk
     assert record["disposition"] == "excluded_version"
     assert record["comparison_origin"] == "official_public_record"
     assert not refreshed["observations"]
+
+
+def test_managed_inventory_keeps_valid_receipts_across_both_sources(tmp_path, monkeypatch, capsys):
+    target = "192.0.2.61"
+    monkeypatch.setattr("src.managed_inventory.MONITOR_WINDOW", 0)
+    monkeypatch.setattr("src.target_assessment.observe_tcp",
+                        lambda *args, **kwargs: pytest.fail("Passive intake initiated a connection"))
+    for root in ("evidence", "monitoring"):
+        (tmp_path / root / target).mkdir(parents=True)
+    for index in range(14):
+        source = tmp_path / ("monitoring" if index % 2 else "evidence") / target / f"{index}.xml"
+        ports = "".join(f'<port protocol="tcp" portid="{port}"><state state="open"/></port>'
+                        for port in range(20000 + 10 * index, 20010 + 10 * index))
+        source.write_text(f'<nmaprun><host><address addr="{target}" addrtype="ipv4"/>'
+                          f'<ports>{ports}</ports></host></nmaprun>')
+    (tmp_path / "monitoring" / target / "broken.xml").write_text("<nmaprun>")
+    (tmp_path / "evidence" / target / "other.json").write_text(json.dumps({
+        "schema_version": 1, "target": "192.0.2.62", "records": [],
+    }))
+    assert main(["--config", str(tmp_path / "config.json"), target, "--approve", "--format", "json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    state = result["assessment_state"]["coverage"]
+    assert state["managed_inventory"]["inbox"] == "partial"
+    assert state["managed_inventory"]["rejected_files"] == 2
+    assert {row["port"] for row in state["services"]} == set(range(20000, 20140))
+    assert all(row["classification"] == "unidentified" for row in state["services"])

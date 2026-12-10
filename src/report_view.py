@@ -338,7 +338,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             "Service candidates retain their source basis. A recorded exchange describes the captured protocol interaction.",
         ), ("Endpoint", "Class", "States", "Service evidence", "Selected offline review"), tuple((
             f"{row['port']}/{row['transport']}", label(row["classification"]),
-            _joined([f"{label(item['state'])} ({label(item['basis'])})" for item in row["states"]]),
+            _joined([f"{label(item['state'])} ({label(item['basis'])}, {label(item['role'])})" for item in row["states"]]),
             _joined([f"{item['application']} ({label(item['basis'])})" for item in row["candidates"]]) or "Unknown",
             _joined([label(item["name"]) for item in row["modules"]]) or "Unselected",
         ) for row in services)),)

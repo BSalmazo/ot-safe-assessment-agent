@@ -188,8 +188,7 @@ def assess_target(
                                         cancelled=cancelled)
         elif request.managed_inventory and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
                                                 or request.identity_evidence or request.siemens_evidence):
-            operational, intake_status = inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled) if evidence_workspace else (None, "unavailable")
-            managed = {"inbox": intake_status}
+            operational, managed = inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled) if evidence_workspace else (None, {"inbox": "unavailable"})
         if operational and request.engineering_reference:
             operational.data["equipment_validation"] = compare_engineering_reference(
                 request.engineering_reference, asset.address, operational
@@ -204,7 +203,19 @@ def assess_target(
             candidates = industrial_candidates(request.industrial_catalog, identity) if request.industrial_catalog else ()
             industrial = {"fields": identity, "advisory_candidates": [asdict(candidate) for candidate in candidates]}
         if operational:
-            operational.data["cve_records"] = correlate_cve_records(operational.advisory_inputs, operational.identity)
+            if managed is None:
+                operational.data["cve_records"] = correlate_cve_records(operational.advisory_inputs, operational.identity)
+            else:
+                accepted = {}
+                for document in operational.advisory_inputs:
+                    try:
+                        record, = correlate_cve_records((document,), operational.identity)
+                    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                        managed["rejected_files"] = managed.get("rejected_files", 0) + 1
+                        managed["inbox"] = "partial"
+                        continue
+                    accepted.setdefault(record["identifier"], record)
+                operational.data["cve_records"] = list(accepted.values())
         if capture is not None or diagnostics or inventory or operational:
             identification = {
                 "capture": asdict(capture) if capture is not None else None,
@@ -235,7 +246,12 @@ def assess_target(
             if sources == {Origin.SIMULATED}:
                 origin = Origin.SIMULATED
         if request.managed_inventory:
-            listeners, local_status = loopback_listeners(asset.address)
+            if cancelled():
+                listeners, local_status = None, "cancelled"
+            elif managed and "monitor" in managed:
+                listeners, local_status = None, "monitor_scope"
+            else:
+                listeners, local_status = loopback_listeners(asset.address)
             inventory = with_local_inventory(inventory, listeners)
             identification = {**(identification or {"capture": None, "diagnostic_export": None, "remote_identity": "unsupported"}),
                               "managed_inventory": {**(managed or {"inbox": "explicit_evidence"}), "local_listeners": local_status},
