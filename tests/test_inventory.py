@@ -131,6 +131,7 @@ def test_ai_outbound_and_report_have_no_synthetic_secrets(tmp_path, monkeypatch)
 def test_optional_dependency_absence_and_provider_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("src.diagnostics.find_spec", lambda name: object() if name == "yaml" else None)
     monkeypatch.setattr("src.diagnostics.which", lambda name: None)
+    monkeypatch.setattr("src.diagnostics.TSHARK", tmp_path / "absent-tshark")
     assert main(["doctor"]) == 0
     diagnostics = json.loads(capsys.readouterr().out)
     assert all(value["status"] == "missing" for value in diagnostics["optional"].values())
