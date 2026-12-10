@@ -24,10 +24,24 @@ PROTOCOLS = {item.value: item for item in Protocol if item != Protocol.UNKNOWN} 
     "bacnet": Protocol.BACNET, "iec104": Protocol.IEC104, "iec60870_104": Protocol.IEC104,
     "pn_io": Protocol.PROFINET, "omron": Protocol.FINS,
 }
-SERVICE_NAMES = PROTOCOLS | {
-    label: label for label in ("ssh", "telnet", "ftp", "domain", "dns", "snmp", "s7", "iso-tsap", "tls", "ssl",
-                              "http-proxy", "microsoft-ds", "ms-wbt-server", "http-alt")
+GENERAL_APPLICATIONS = frozenset({
+    "dns", "ssh", "tls", "ntp", "dhcp", "dhcpv6", "ftp", "smtp", "imap", "pop3", "smb", "ldap",
+    "rdp", "http2", "http3", "quic", "snmp", "sip", "telnet", "kerberos",
+    "http", "https", "mqtt", "mqtts",
+})
+DECODER_APPLICATIONS = {label: label for label in GENERAL_APPLICATIONS} | PROTOCOLS | {"ssl": "tls"}
+SERVICE_NAMES = DECODER_APPLICATIONS | {
+    label: label for label in ("domain", "ssl", "microsoft-ds", "ms-wbt-server", "s7", "iso-tsap",
+                              "http-proxy", "http-alt")
 }
+INDUSTRIAL_APPLICATIONS = frozenset(PROTOCOLS.values()) - GENERAL_APPLICATIONS
+
+
+def inventory_class(row):
+    application = row.get("application")
+    if not application or row["basis"] == "transport_envelope" or application in {"iso-tsap", "s7"}:
+        return "unidentified"
+    return "industrial" if application in INDUSTRIAL_APPLICATIONS else "non_industrial"
 
 
 @dataclass(frozen=True)
@@ -190,7 +204,7 @@ def _tshark(data, target):
         if not src or not dst:
             continue
         usable = "_ws.malformed" not in stack and layers.get("_ws.malformed") is None
-        apps = tuple(dict.fromkeys(PROTOCOLS[item] for item in stack if item in PROTOCOLS)) if usable else ()
+        apps = tuple(dict.fromkeys(DECODER_APPLICATIONS[item] for item in stack if item in DECODER_APPLICATIONS)) if usable else ()
         envelopes = tuple(name for name in ("tpkt", "cotp") if usable and name in stack)
         yield from _traffic_rows(src, dst, _one(layers, transport + ".srcport"),
                                  _one(layers, transport + ".dstport"), transport, apps,
@@ -226,7 +240,7 @@ def _zeek(data, target):
         if not {"id.orig_h", "id.resp_h", "proto", "ts"} <= row.keys():
             raise ValueError("Expected Zeek connection fields.")
         services = row.get("service")
-        apps = tuple(dict.fromkeys(PROTOCOLS[name] for name in services.split(",") if name in PROTOCOLS)
+        apps = tuple(dict.fromkeys(DECODER_APPLICATIONS[name] for name in services.split(",") if name in DECODER_APPLICATIONS)
                      ) if isinstance(services, str) else ()
         transport = row["proto"] if isinstance(row["proto"], str) else None
         yield from _traffic_rows(row["id.orig_h"], row["id.resp_h"], row.get("id.orig_p"), row.get("id.resp_p"),
@@ -241,7 +255,7 @@ def _suricata(data, target):
         if event != "flow":
             continue
         value = row.get("app_proto")
-        app = PROTOCOLS.get(value) if isinstance(value, str) else None
+        app = DECODER_APPLICATIONS.get(value) if isinstance(value, str) else None
         transport = row.get("proto")
         src, dst = row.get("src_ip"), row.get("dest_ip")
         flow = row.get("flow")

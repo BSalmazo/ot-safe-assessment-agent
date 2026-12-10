@@ -6,7 +6,10 @@ from pathlib import Path
 import sys
 
 from .contracts import Profile, RunStatus
-from .presentation import industrial_lines, event_text, finding_lines, recommendation_lines, result_view, service_lines, siemens_lines, identification_lines, inventory_lines, operational_lines
+from .presentation import (
+    assessment_summary, event_text, finding_lines, identification_lines, industrial_lines, inventory_lines,
+    operational_lines, recommendation_lines, result_view, service_lines, siemens_lines,
+)
 from .target_models import FollowUp, Mode, TargetRequest
 
 
@@ -114,7 +117,8 @@ def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
         print(f"Assessment {run.status} · {result.origin} · {request.mode}")
         if run.reason:
             print(f"Stop reason: {run.reason}")
-        for line in (service_lines(view) + operational_lines(view) + inventory_lines(view) + identification_lines(view) + industrial_lines(view)
+        summary = assessment_summary(view["assessment_state"] or {}) if modern else []
+        for line in (summary + service_lines(view) + operational_lines(view) + inventory_lines(view) + identification_lines(view) + industrial_lines(view)
                      + finding_lines(view) + siemens_lines(view) + recommendation_lines(view)):
             print(line)
         if modern:

@@ -66,6 +66,7 @@ class TargetRequest:
     evidence_files: tuple[Path, ...] = ()
     evidence_simulated: bool = False
     engineering_reference: Path | None = None
+    reuse_reviewed_evidence: bool = False
 
 
 @dataclass(frozen=True)

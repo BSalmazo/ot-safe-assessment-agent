@@ -23,7 +23,8 @@ class AssessmentPlan:
 
 
 def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None = False,
-            checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None) -> AssessmentPlan:
+            checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None,
+            reuse_reviewed: bool = True) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -46,18 +47,20 @@ def propose(ip: str, mode: Mode, *, port: int = 102, allow_public: bool | None =
         scope_from_policy(request.inline_policy)
     except ConfigError as error:
         raise ConfigError("Scope is not eligible. Use a valid TCP port and explicitly opt in for a public IP.") from error
-    request = replace(request, approved=False)
+    reuse_reviewed = reuse_reviewed and mode is not Mode.QUICK and not offline
+    request = replace(request, approved=False, reuse_reviewed_evidence=reuse_reviewed)
     summary = {
         "target": address,
         "mode": mode.value,
         "mode_scope": MODE_DESCRIPTIONS[mode],
         "tcp_ports": [] if offline else [port],
         "operation": ("Analyze locally supplied evidence without creating a network connection." if offline
-                      else "One TCP connection attempt; no application payload or retries."),
+                      else "Active TCP connectivity · one connection attempt, no application payload or retries."),
         "run_budget_ms": 3000,
         "connection_timeout_ms": None if offline else 2000,
         "follow_up": "Offline recommendations only; no active industrial identification.",
         "public_opt_in": public,
+        "reuse_reviewed_evidence": reuse_reviewed,
         "approval": "one run only",
     }
     return AssessmentPlan(request, public, summary)
@@ -68,8 +71,9 @@ def describe(plan: AssessmentPlan) -> str:
     if not plan.request.live:
         return (f"{scope['target']} · Offline evidence only\n{scope['operation']}\n"
                 f"{scope['mode_scope']}\n{scope['follow_up']}")
+    reuse = " Saved evidence for this IP may be reused." if scope.get("reuse_reviewed_evidence") else ""
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"
             f"{' · public opt-in' if plan.public else ''}\n"
             f"{scope['operation']}\n"
             "Limits: 2 seconds per connection, 3 seconds total.\n"
-            f"{scope['mode_scope']}\n{scope['follow_up']} Approval applies only to this run.")
+            f"{scope['mode_scope']}\n{scope['follow_up']}{reuse} Approval applies only to this run.")

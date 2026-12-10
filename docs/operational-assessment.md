@@ -1,6 +1,12 @@
 # Operational assessment
 
-Run `otsafe` and choose **Operational assessment**. Enter the exact authorized literal IP, select a local operational evidence manifest, and choose whether the assessment is offline. Review the scope before starting.
+Run `otsafe`, choose **Operational assessment**, enter the exact authorized IP and review the scope. Full is the first-run default. It reuses eligible evidence already saved for that IP after authorization. The current active observation is one bounded TCP connection attempt on the port shown in the scope review. The default is TCP/102 and advanced settings can replace it.
+
+- **Quick** summarizes the current run's connectivity and any explicitly supplied files.
+- **Full** reviews supplied or eligible saved evidence for protection and advisory applicability and shows missing prerequisites.
+- **Interactive** lets you explore the evidence with Copilot, attach more evidence and optionally select offline reviews.
+
+The inventory separates endpoint state, port-table hints, external probe claims and decoder labels. It preserves rows for industrial, general-purpose and unidentified services within the importer limits. An endpoint labeled by a historical capture does not establish a current service or exact hardware identity. A published CVE record is compared locally using supported product and firmware rules. Applicability remains a candidate for verification.
 
 - **Offline** processes local files with no target connection. This is appropriate for historical or anonymized addresses.
 - **Live with evidence** reviews the same files and allows only the already authorized bounded TCP connectivity observation. For a first-run public IP, CLI users must explicitly opt in and approve. A TCP observation does not identify a protocol, manufacturer, hardware or firmware.
@@ -15,7 +21,9 @@ otsafe "$target" --tcp-port "$approved_port" --allow-public --approve \
 
 The public workflow example requires applicable authorization for that address and port. Use the existing saved-scope workflow when appropriate. Keep capture files, diagnostic exports and asset records in their authorized location. No manufacturer information is required to submit an assessment.
 
-## Manifest
+Attach files directly from the workbench to use supported exports without a manifest. Use an optional manifest to declare which files came from the same acquisition or to record additional provenance.
+
+## Optional manifest
 
 Place the manifest and evidence files in one directory. Member entries use local filenames. Compute each SHA-256 with `sha256sum -- FILE` and copy the digest to the corresponding entry. `acquired_at` is the original acquisition timestamp with timezone. It is not the day on which a derived export was created. Copy the exact authorized IP into `target`. This is an abridged shape; replace each placeholder before use.
 

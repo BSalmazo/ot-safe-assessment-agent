@@ -2,9 +2,10 @@
 from dataclasses import asdict
 
 from .contracts import RunEvent
+from .inventory_import import inventory_class
 from .target_models import TargetResult
 
-UNAVAILABLE = ("active OT identification", "application protocol checks", "live advisory lookup", "Brain chat")
+UNAVAILABLE = ("active OT identification", "active application protocol checks", "automatic online advisory retrieval")
 
 
 def event_text(event: RunEvent) -> str:
@@ -147,7 +148,8 @@ def inventory_lines(view: dict) -> list[str]:
     )
     lines.extend(
         f"  {row['port']}/{row['transport']} · {row['side'].replace('_', ' ')} · {row['state'].replace('_', ' ')}"
-        f" · {row['application'] or 'unknown application'} · {row['basis'].replace('_', ' ')}"
+        f" · {row['application'] or 'unknown application'} · {inventory_class(row).replace('_', ' ')}"
+        f" · {row['basis'].replace('_', ' ')}"
         f" · {', '.join(row['references'])}"
         for row in inventory["endpoints"]
     )
@@ -201,7 +203,22 @@ def assessment_summary(state: dict) -> list[str]:
             lines.append("Earlier protocol evidence · " + ", ".join(
                 row["application"] for row in history["historical_protocols"]
             ))
+    saved = coverage.get("saved_evidence")
+    if saved:
+        lines.append(f"Reused saved evidence · session {saved['session']} · recorded {saved['recorded_at']}")
+    saved_inventory = coverage.get("saved_inventory")
+    if saved_inventory:
+        lines.append(f"Reused inventory · session {saved_inventory['session']} · recorded {saved_inventory['recorded_at']}")
+    totals = coverage.get("inventory_totals") or {}
+    if sum(totals.values()):
+        lines.append("Operational inventory observations · " + " · ".join(
+            f"{count} {kind.replace('_', ' ')}" for kind, count in totals.items()
+        ))
+    if coverage.get("inventory_next_step"):
+        lines.append(coverage["inventory_next_step"])
     lines.extend((coverage["protocol_next_step"], coverage["identity_next_step"]))
+    if coverage.get("advisory_next_step"):
+        lines.append(coverage["advisory_next_step"])
     return lines
 
 

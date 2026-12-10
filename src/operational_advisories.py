@@ -80,6 +80,11 @@ def correlate_cve_records(inputs, identity):
         products = [item for item in affected if _key(item.get("vendor")) == _key(vendor)
                     and _key(item.get("vendor")) not in {"", "n/a", "unknown"}
                     and _key(item.get("product")) in {_key(model), _key(family)} and _key(item.get("product"))]
+        target_identity = [Field.MANUFACTURER]
+        if model and any(_key(item["product"]) == _key(model) for item in products):
+            target_identity.append(Field.HARDWARE)
+        if family and any(_key(item["product"]) == _key(family) for item in products):
+            target_identity.append(Field.PRODUCT_FAMILY)
         if not products:
             disposition = "insufficient_evidence" if not vendor or not (model or family) else "unmatched_product"
         elif not firmware["value"] or not any(row["freshness"] == "recent" for row in firmware["observations"]):
@@ -94,11 +99,6 @@ def correlate_cve_records(inputs, identity):
                     statuses.add("unknown")
                 else:
                     statuses.add(_affected_status(entries, firmware["value"], item.get("defaultStatus")))
-            target_identity = [Field.MANUFACTURER]
-            if model and any(_key(item["product"]) == _key(model) for item in products):
-                target_identity.append(Field.HARDWARE)
-            if family and any(_key(item["product"]) == _key(family) for item in products):
-                target_identity.append(Field.PRODUCT_FAMILY)
             recent = all(any(row["freshness"] == "recent" for row in identity[field]["observations"])
                          for field in target_identity)
             disposition = "insufficient_evidence"
@@ -119,5 +119,6 @@ def correlate_cve_records(inputs, identity):
             "remediation": solution or "Review the official record and use a vendor-supported remediation plan.",
             "identity_fields": [field for field in (Field.MANUFACTURER, Field.HARDWARE, Field.PRODUCT_FAMILY,
                                                      Field.REVISION, Field.FIRMWARE)],
+            "matching_fields": [*target_identity, Field.FIRMWARE] if products else [],
         })
     return results

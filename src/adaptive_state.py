@@ -232,10 +232,22 @@ def explain(state: dict, question: Question) -> str:
                 f"{item['identifier']} is an unverified applicability candidate. {item['remediation']}"
                 for item in candidates[:4]
             )
+        coverage = state.get("coverage") or {}
+        saved = coverage.get("stored_advisories", ())
+        if saved:
+            return ("Earlier comparisons: " + ", ".join(
+                f"{item['identifier']} ({item['disposition'].replace('_', ' ')})" for item in saved[:4]
+            ) + ". " + coverage["advisory_next_step"])
+        if coverage.get("advisory_next_step"):
+            return coverage["advisory_next_step"]
         return "Local catalog matches are applicability candidates. Confirm hardware, firmware and vendor guidance."
     if question is Question.NEXT_STEPS:
         coverage = state.get("coverage") or {}
         checks = [row["detail"] for row in state.get("reviews", ()) if row["status"] == "needs_evidence"]
+        if coverage.get("advisory_next_step"):
+            steps = (coverage.get("inventory_next_step"), coverage["protocol_next_step"], coverage["identity_next_step"],
+                     coverage["advisory_next_step"], *checks)
+            return " ".join(dict.fromkeys(filter(None, steps)))
         if coverage and checks:
             return " ".join((coverage["protocol_next_step"], *checks))
         if industrial:

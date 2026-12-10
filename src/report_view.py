@@ -6,6 +6,7 @@ import json
 from .adaptive_state import IDENTITY_FIELDS
 from .presentation import assessment_summary, recorded_transport_lines
 from .evidence_index import industrial_observations, inventory_observations
+from .inventory_import import inventory_class
 
 
 @dataclass(frozen=True)
@@ -206,8 +207,14 @@ def advisory_sections(report: dict) -> Section:
         indices = [str(index) for index, field, _ in industrial_observations(state, report.get("industrial"))
                    if field in entry["identity_fields"]]
         notes = " · ".join(filter(None, (label(entry.get("relevance")), entry["remediation"], entry["official_reference"],
+                                           "Saved comparison, reusing unchanged recent identity" if entry.get("comparison_origin") else "",
                                            "Evidence " + ", ".join(indices) if indices else "")))
         rows.append((entry["identifier"], label(entry["disposition"]), "Unknown", notes))
+    current_ids = {row[0] for row in rows}
+    for entry in (state.get("coverage") or {}).get("stored_advisories", ()):
+        if entry["identifier"] not in current_ids:
+            rows.append((entry["identifier"], "Historical comparison", "Unknown",
+                         " · ".join((label(entry["disposition"]), entry["reference"]))))
     return Section("Advisory applicability", (
         "Advisory matches require independent applicability verification." if rows else "No advisory candidates recorded.",
     ), ("Advisory", "Disposition", "Severity", "Evidence and remediation"), tuple(rows))
@@ -221,7 +228,7 @@ def operation_summary(report: dict) -> str:
     if report.get("industrial") and not attempts and origin != "live":
         return "Local industrial evidence was processed. No target traffic was sent."
     if origin == "live":
-        return f"{attempts} TCP connection attempt(s) recorded. No application payload was sent."
+        return f"Active TCP connectivity. {attempts} connection attempt(s) recorded. No application payload was sent."
     if origin == "simulated" or capability == "mocked":
         return f"{attempts} simulated observation(s) recorded. No target traffic was sent."
     if origin == "imported":
@@ -274,9 +281,9 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             "Endpoint roles describe the recorded traffic. Several exports can derive from the same capture.",
             *(f"{row['application']} decoder labels · {', '.join(row['formats'])}"
               for row in imported.get("protocols", ())),
-        ), ("Evidence", "Endpoint", "Role", "State", "Application", "Basis", "References"), tuple((
+        ), ("Evidence", "Endpoint", "Role", "State", "Application", "Class", "Basis", "References"), tuple((
             str(index), f"{row['port']}/{row['transport']}", label(row["side"]), label(row["state"]),
-            label(row["application"]), label(row["basis"]),
+            label(row["application"]), label(inventory_class(row)), label(row["basis"]),
             ", ".join(f"{key} ({count})" for key, count in row["references"].items()),
         ) for index, row in inventory_observations(state, imported))),)
     operational = (report.get("identification") or {}).get("operational") or {}

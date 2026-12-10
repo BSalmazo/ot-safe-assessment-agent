@@ -189,6 +189,7 @@ def _assess(args, path: Path) -> int:
         else:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
                            allow_public=args.allow_public, checks=checks, offline=args.offline,
+                           reuse_reviewed=not (args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            name=parent["alias"] if parent else None)
             if args.review:
                 print(json.dumps(plan.summary) if (args.assessment_format or args.format) == "json" else describe(plan))

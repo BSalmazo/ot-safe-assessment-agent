@@ -21,7 +21,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Preferences:
-    mode: str = "quick"
+    mode: str = "full"
     output_format: str = "plain"
     reports_dir: str = "reports"
     ai_model: str | None = None

@@ -49,6 +49,7 @@ def assess_target(
     connector: Connector | None = None,
     run_id: str | None = None,
     prior_evidence: dict | None = None,
+    reviewed_evidence: Callable[[str], tuple[dict, dict | None] | None] | None = None,
     select_checks: Callable[[tuple[ServiceObservation, ...], DeviceEvidence | None], tuple[FollowUp, ...]] | None = None,
 ) -> TargetResult:
     if run_id is not None and not re.fullmatch(r"[a-f0-9]{32}", run_id):
@@ -77,6 +78,7 @@ def assess_target(
         or not isinstance(request.asset_id, str) or not request.asset_id.strip()
         or not valid_ports(request.ports)
         or type(request.live) is not bool
+        or type(request.reuse_reviewed_evidence) is not bool
         or type(request.capture_synthetic) is not bool
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
         or not isinstance(request.inventory, tuple) or len(request.inventory) > 8
@@ -198,6 +200,13 @@ def assess_target(
                 **({"inventory": inventory} if inventory is not None else {}),
                 **({"operational": operational.data} if operational else {}),
             }
+        if (reviewed_evidence and request.reuse_reviewed_evidence and request.mode is not Mode.QUICK
+                and identification is None and industrial is None and device is None and not request.siemens_evidence
+                and request.fixture is None):
+            archived = reviewed_evidence(str(asset.address))
+            if archived is not None:
+                identification, industrial = archived
+                inventory = identification.get("inventory")
         if not request.live and request.fixture is None:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
             if industrial is not None:
@@ -228,7 +237,7 @@ def assess_target(
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
     interim_siemens = summarize_siemens(siemens_identity, (), evaluate_advisories=False) if siemens_identity else None
-    if inventory is not None or operational:
+    if identification is not None or industrial is not None:
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="evidence_imported",
                       assessment_state=with_evidence(snapshot((), device), identification=identification,
                                                      industrial=industrial, siemens=interim_siemens)))
@@ -294,7 +303,8 @@ def assess_target(
         advisory_ids = ()
     else:
         advisory_ids = correlate(device, catalog) if completed else ()
-    offline_reviews = reviews(checks if available else (), completed, operational, industrial, siemens,
+    official_records = ((identification or {}).get("operational") or {}).get("cve_records", ())
+    offline_reviews = reviews(checks if available else (), completed, official_records, industrial, siemens,
                               catalog_supplied=request.industrial_catalog is not None)
     if available:
         completed = tuple(row["check"] for row in offline_reviews if row["status"] == "reviewed")
@@ -366,7 +376,7 @@ def assess_target(
             siemens, open_ports=tuple(row.port for row in observations if row.state is PortState.OPEN),
             configuration_selected=available and FollowUp.CONFIGURATION_REVIEW in checks,
         )
-    if identification is not None and identification["capture"] is not None:
+    if capture is not None:
         known = any(flow.confidence == "observed" for flow in capture.flows)
         recommendations += (Recommendation(
             "review_capture_provenance",
@@ -384,7 +394,7 @@ def assess_target(
                  completed=completed, blocked=blocked, rejected=rejected, stop_reason=reason, advisories=advisory_ids),
         identification=identification, industrial=industrial, siemens=siemens,
     )
-    current["coverage"] = coverage(observations, identification, history=prior_evidence)
+    current["coverage"] = coverage(observations, identification, industrial, history=prior_evidence)
     current["reviews"] = offline_reviews
     path = output_dir / f"target_assessment_{run.run_id}.json"
     try:

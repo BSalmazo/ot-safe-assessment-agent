@@ -1209,8 +1209,6 @@ class OperatorApp(App):
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
-            if mode is Mode.INTERACTIVE and not checks:
-                raise ConfigError("Select at least one offline follow-up.")
             if offline and not (evidence or inventory or capture or bundle or selected):
                 raise ConfigError("Select local evidence before starting an offline assessment.")
             if parent and (not offline or not selected):
@@ -1220,6 +1218,7 @@ class OperatorApp(App):
             if len(selected) > 12:
                 raise ConfigError("Select up to twelve evidence files.")
             plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline,
+                           reuse_reviewed=not (selected or bundle or evidence or inventory or capture),
                            name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
@@ -1273,8 +1272,6 @@ class OperatorApp(App):
             checks = tuple(check for check, widget in (
                 (FollowUp.FIRMWARE_ADVISORIES, "#firmware"), (FollowUp.CONFIGURATION_REVIEW, "#review"),
             ) if mode is Mode.INTERACTIVE and self.workbench.query_one(widget, Checkbox).value)
-            if mode is Mode.INTERACTIVE and not checks:
-                raise ConfigError("Select at least one offline follow-up.")
             fields = self._ip_fields()
             if fields[0]:
                 if self.reviewed is None or self.reviewed[0] != fields:

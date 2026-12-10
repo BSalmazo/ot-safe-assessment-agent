@@ -130,15 +130,24 @@ async function refreshSession(id) {
   display("session-ref", session.id);
   display("session-status", session.status + (result.origin ? " · " + result.origin : ""));
   const tcp = result.observations || snapshot.facts?.filter(item => item.field === "tcp_observation") || [];
-  evidenceList("observations", tcp.map(item => [
+  const observations = tcp.map(item => [
     item.port ? item.port + "/tcp" : item.evidence_ref || "TCP",
     [item.state || item.value, item.confidence, item.origin || item.source].filter(Boolean).join(" · "),
-  ]));
+  ]);
+  const identification = result.identification || snapshot.identification;
+  for (const endpoint of identification?.inventory?.endpoints || []) {
+    observations.push([endpoint.port + "/" + endpoint.transport + " · imported",
+      [endpoint.state, endpoint.application || "unidentified", endpoint.basis].join(" · ")]);
+  }
+  evidenceList("observations", observations);
   const siemens = result.siemens || snapshot.siemens;
-  const industrial = siemens ? Object.entries(siemens.fields || {}).filter(([, field]) => field.status !== "unknown")
+  const identity = result.industrial || snapshot.industrial;
+  const fieldEntries = new Map([siemens, identity].flatMap(record =>
+    Object.entries(record?.fields || {}).filter(([, field]) => field.status !== "unknown")));
+  const industrial = Array.from(fieldEntries)
     .map(([name, field]) => [name, [field.value, field.status,
-      ...field.observations.map(item => [item.confidence, item.source].join(" · "))].filter(Boolean).join(" · ")]) : [];
-  const capture = (result.identification || snapshot.identification)?.capture;
+      ...field.observations.map(item => [item.confidence, item.source].filter(Boolean).join(" · "))].filter(Boolean).join(" · ")]);
+  const capture = identification?.capture;
   if (capture) for (const flow of capture.flows) industrial.push([
     flow.transport + "/" + flow.target_port, [flow.service || "unknown service", flow.confidence].join(" · "),
   ]);
@@ -146,6 +155,12 @@ async function refreshSession(id) {
   const findings = [];
   for (const item of result.advisory_candidates || []) findings.push([item.id, "Potential applicability"]);
   for (const item of siemens?.advisories || []) findings.push([item.advisory.identifier, item.disposition]);
+  for (const item of identification?.operational?.cve_records || []) {
+    findings.push([item.identifier, [item.disposition.replaceAll("_", " "), item.official_reference].join(" · ")]);
+  }
+  const coverage = snapshot.coverage || {};
+  for (const step of [coverage.inventory_next_step, coverage.protocol_next_step,
+    coverage.identity_next_step, coverage.advisory_next_step].filter(Boolean)) findings.push(["Defensive continuation", step]);
   for (const item of result.recommendations || []) findings.push([item.code, item.rationale]);
   evidenceList("findings", findings, "No confirmed findings.");
   const evidence = (snapshot.facts || []).filter(item => item.confidence !== "unknown")
@@ -202,10 +217,11 @@ $("ip-assessment").addEventListener("submit", (event) => {
     const scope = plan.scope;
     display("scope-details", [
       scope.target + " · TCP/" + scope.tcp_ports[0] + " · " + scope.mode,
-      scope.operation, scope.follow_up,
+      scope.operation, scope.mode_scope, scope.follow_up,
       "Limits: 2 seconds per connection; 3 seconds total.",
+      scope.reuse_reviewed_evidence ? "Saved evidence for this IP may be reused." : "",
       "Approval applies to this run only." + (scope.public_opt_in ? " Public IP opt-in enabled." : ""),
-    ].join("\n"));
+    ].filter(Boolean).join("\n"));
     $("scope-review").hidden = false;
     $("approve-plan").focus();
   });

@@ -97,3 +97,12 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 ## RC.8 integration matrix
 
 [RC7-to-RC8 comparison and technology decisions](architecture-integration-review.md#rc7-to-rc8-results). [Formats, bounds and operator workflow](inventory-evidence.md).
+
+## RC.11 IP-first development
+
+| Capability | Behavior in the assessment workflow | Boundary |
+|---|---|---|
+| Current connectivity | One independently authorized TCP connection attempt with the scoped IP and port shown before approval | Transport observation only |
+| Saved inventory and identity | Full and Interactive can reuse eligible original evidence from the exact IP. Inventory retains industrial, general-purpose and unidentified rows within importer limits. | Historical provenance and simulator isolation are preserved |
+| Official advisory correlation | Approved published CVE records are compared offline against recorded product and firmware. Saved comparisons require unchanged recent identity. | Potential applicability requires independent verification. Automatic online retrieval is unavailable. |
+| Continuation | Reports and the deterministic Copilot use the current inventory, identity gaps and available advisory evidence | Recommendations and offline reviews carry no transport authority |

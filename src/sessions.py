@@ -174,6 +174,43 @@ class SessionStore:
                                  FROM sessions GROUP BY asset_key ORDER BY created_at DESC LIMIT 200""")
             return [dict(row) for row in rows]
 
+    def reviewed_evidence(self, target: str):
+        """Find original documentary evidence under an exact historical address binding."""
+        with self.connect() as db:
+            salt = db.execute("SELECT value FROM metadata WHERE key='salt'").fetchone()[0]
+            db.create_function("scoped_asset_key", 1, lambda alias:
+                               sha256(f"{salt}\0{alias}\0{target}".encode()).hexdigest(), deterministic=True)
+            rows = db.execute("""SELECT id, updated_at, result FROM sessions
+                WHERE status IN ('succeeded','partial') AND result IS NOT NULL
+                  AND json_extract(result, '$.origin') <> 'simulated'
+                  AND json_type(result, '$.identification.reused_from') IS NULL
+                  AND (json_type(result, '$.identification.inventory') = 'object'
+                       OR json_type(result, '$.identification.capture') = 'object'
+                       OR json_type(result, '$.identification.operational') = 'object'
+                       OR json_type(result, '$.industrial') = 'object')
+                  AND asset_key IN (SELECT asset_key FROM assets WHERE asset_key=scoped_asset_key(alias))
+                ORDER BY updated_at DESC, id DESC LIMIT 20""")
+            from .stored_evidence import reviewed_projection
+
+            newest = identity = inventory = None
+            for row in rows:
+                evidence = reviewed_projection(json.loads(row["result"]), row["id"], row["updated_at"])
+                if evidence is None:
+                    continue
+                newest = newest or evidence
+                if evidence[1] and identity is None:
+                    identity = evidence
+                if inventory is None and evidence[0].get("inventory"):
+                    inventory = evidence[0]
+                if identity and inventory:
+                    break
+        selected = identity or newest
+        if selected and inventory and not selected[0].get("inventory"):
+            identification, industrial = selected
+            return {**identification, "inventory": inventory["inventory"],
+                    "inventory_reused_from": inventory["reused_from"]}, industrial
+        return selected
+
     def decide(self, identifier, code, approved):
         record = self.get(identifier)
         items = (record["result"] or {}).get("recommendations", [])
@@ -273,6 +310,8 @@ def execute_session(engine, request, store, *, identifier=None, parent=None, emi
         store.event(identifier, event)
         emit(event)
     try:
+        if request.reuse_reviewed_evidence:
+            kwargs["reviewed_evidence"] = store.reviewed_evidence
         result = engine(request, emit=progress, run_id=identifier, **kwargs)
         store.finish(identifier, result)
         return result

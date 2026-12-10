@@ -34,3 +34,11 @@ Direct evidence selection removes manifest creation and checksum commands from o
 ## RC.11 operator remediation
 
 Full and Interactive now expose evidence-dependent review outcomes and their missing prerequisites without changing live scope. The linked report projects verified same-target prior transport observations as history. Direct operational classic PCAP can retain the three reported fields from a matching Modbus Basic Device Identification exchange. The terminal has clear mode labels, compact controls and readable diagnostics. See [the operator comparison and practical evidence sources](docs/rc11-operator-review.md).
+
+### IP-first addendum
+
+The first-run mode is Full. After exact-target authorization, Full and Interactive reuse original approved evidence already stored for the IP. The latest eligible identity remains associated with its original advisory comparison. A separately saved inventory can fill an inventory gap without altering the identity basis. The lookup is limited to 20 recent eligible original sessions and requires no schema migration. Explicit file selections take precedence. Saved assessments, the current observation, decoder labels and simulated evidence retain distinct provenance.
+
+The assessment retains scoped industrial, general-purpose and unidentified endpoint observations. The state, terminal, reports and offline Copilot describe useful continuation based on evidence gaps and recorded advisory applicability. Reused advisory comparisons are carried forward only when their original matching identity fields remain unchanged and recent. Earlier comparisons with stale or undocumented identity remain visible as history.
+
+First-run active observation is limited to one scoped TCP connection attempt (TCP/102 by default). Broad network inventory, live device identification and online advisory discovery are unavailable in the IP-first workflow. An empty evidence workspace can only report the active TCP result until a supported source is added. Imported decoder labels describe historical observations. Potentially applicable CVEs require independent verification.

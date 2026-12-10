@@ -69,15 +69,20 @@ class Copilot:
         industrial_ids = [index for index, field, _ in industrial_observations(state) if field in relevant]
         legacy_ids = [row["id"] for row in context["facts"] if row["confidence"] != "unknown"]
         imported_ids = []
-        if topic is Question.PROTOCOL:
+        if topic in {Question.PROTOCOL, Question.NEXT_STEPS}:
             imported = sorted(inventory_observations(state), key=lambda item: (
                 {"decoder_label": 0, "service_probe_claim": 1}.get(item[1]["basis"], 2), item[0]
             ))
             imported_ids = [index for index, _ in imported[:6]]
         ids = tuple((imported_ids + industrial_ids + legacy_ids)[:8])
+        unavailable = set(state.get("completed_checks", ())) | {
+            decision["capability"] for decision in state.get("operator_decisions", ())
+            if decision["decision"] == "rejected"
+        }
         next_steps = tuple(
             check["capability"] for check in state.get("applicable_checks", [])
             if check.get("capability") in {"firmware_advisories", "configuration_review"}
+            and check["capability"] not in unavailable
         )
         result = Answer(topic, fallback, ids, "offline", next_steps)
         if self.provider is None:
