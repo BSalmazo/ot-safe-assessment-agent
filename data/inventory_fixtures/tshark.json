@@ -1,0 +1,1217 @@
+[
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.000000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43000"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.020000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "502"
+        ],
+        "tcp.dstport": [
+          "43000"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.040000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43000"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:mbtcp:modbus"
+        ],
+        "frame.time_epoch": [
+          "1767000000.060000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43000"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:mbtcp:modbus"
+        ],
+        "frame.time_epoch": [
+          "1767000000.080000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "502"
+        ],
+        "tcp.dstport": [
+          "43000"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.100000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43000"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.120000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "502"
+        ],
+        "tcp.dstport": [
+          "43000"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.140000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43000"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.160000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.180000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "102"
+        ],
+        "tcp.dstport": [
+          "43008"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.200000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:tpkt:cotp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.220000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:tpkt:cotp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.240000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "102"
+        ],
+        "tcp.dstport": [
+          "43008"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:tpkt:cotp:s7comm"
+        ],
+        "frame.time_epoch": [
+          "1767000000.260000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.280000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.300000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "102"
+        ],
+        "tcp.dstport": [
+          "43008"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.320000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43008"
+        ],
+        "tcp.dstport": [
+          "102"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.340000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43017"
+        ],
+        "tcp.dstport": [
+          "1883"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.360000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "1883"
+        ],
+        "tcp.dstport": [
+          "43017"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.380000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43017"
+        ],
+        "tcp.dstport": [
+          "1883"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:mqtt"
+        ],
+        "frame.time_epoch": [
+          "1767000000.400000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43017"
+        ],
+        "tcp.dstport": [
+          "1883"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:mqtt"
+        ],
+        "frame.time_epoch": [
+          "1767000000.420000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "1883"
+        ],
+        "tcp.dstport": [
+          "43017"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.440000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43017"
+        ],
+        "tcp.dstport": [
+          "1883"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.460000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "1883"
+        ],
+        "tcp.dstport": [
+          "43017"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.480000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43017"
+        ],
+        "tcp.dstport": [
+          "1883"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.500000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43025"
+        ],
+        "tcp.dstport": [
+          "18080"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.520000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "18080"
+        ],
+        "tcp.dstport": [
+          "43025"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.540000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43025"
+        ],
+        "tcp.dstport": [
+          "18080"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:http"
+        ],
+        "frame.time_epoch": [
+          "1767000000.560000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43025"
+        ],
+        "tcp.dstport": [
+          "18080"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp:http:data-text-lines"
+        ],
+        "frame.time_epoch": [
+          "1767000000.580000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "18080"
+        ],
+        "tcp.dstport": [
+          "43025"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.600000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43025"
+        ],
+        "tcp.dstport": [
+          "18080"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.620000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "18080"
+        ],
+        "tcp.dstport": [
+          "43025"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.640000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43025"
+        ],
+        "tcp.dstport": [
+          "18080"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.660000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43033"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.680000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "502"
+        ],
+        "tcp.dstport": [
+          "43033"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.700000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43033"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.720000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43033"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.740000000"
+        ],
+        "ip.src": [
+          "127.0.0.1"
+        ],
+        "ip.dst": [
+          "127.0.0.2"
+        ],
+        "tcp.srcport": [
+          "502"
+        ],
+        "tcp.dstport": [
+          "43033"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.760000000"
+        ],
+        "ip.src": [
+          "127.0.0.2"
+        ],
+        "ip.dst": [
+          "127.0.0.1"
+        ],
+        "tcp.srcport": [
+          "43033"
+        ],
+        "tcp.dstport": [
+          "502"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.780000000"
+        ],
+        "ip.src": [
+          "192.0.2.78"
+        ],
+        "ip.dst": [
+          "192.0.2.77"
+        ],
+        "tcp.srcport": [
+          "43039"
+        ],
+        "tcp.dstport": [
+          "80"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.800000000"
+        ],
+        "ip.src": [
+          "192.0.2.77"
+        ],
+        "ip.dst": [
+          "192.0.2.78"
+        ],
+        "tcp.srcport": [
+          "80"
+        ],
+        "tcp.dstport": [
+          "43039"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.820000000"
+        ],
+        "ip.src": [
+          "192.0.2.78"
+        ],
+        "ip.dst": [
+          "192.0.2.77"
+        ],
+        "tcp.srcport": [
+          "43039"
+        ],
+        "tcp.dstport": [
+          "80"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.840000000"
+        ],
+        "ip.src": [
+          "192.0.2.78"
+        ],
+        "ip.dst": [
+          "192.0.2.77"
+        ],
+        "tcp.srcport": [
+          "43039"
+        ],
+        "tcp.dstport": [
+          "80"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.860000000"
+        ],
+        "ip.src": [
+          "192.0.2.77"
+        ],
+        "ip.dst": [
+          "192.0.2.78"
+        ],
+        "tcp.srcport": [
+          "80"
+        ],
+        "tcp.dstport": [
+          "43039"
+        ]
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame.protocols": [
+          "eth:ethertype:ip:tcp"
+        ],
+        "frame.time_epoch": [
+          "1767000000.880000000"
+        ],
+        "ip.src": [
+          "192.0.2.78"
+        ],
+        "ip.dst": [
+          "192.0.2.77"
+        ],
+        "tcp.srcport": [
+          "43039"
+        ],
+        "tcp.dstport": [
+          "80"
+        ]
+      }
+    }
+  }
+]

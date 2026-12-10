@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 from .contracts import Profile, RunStatus
-from .presentation import industrial_lines, event_text, finding_lines, recommendation_lines, result_view, service_lines, siemens_lines, identification_lines
+from .presentation import industrial_lines, event_text, finding_lines, recommendation_lines, result_view, service_lines, siemens_lines, identification_lines, inventory_lines
 from .target_models import FollowUp, Mode, TargetRequest
 
 
@@ -30,6 +30,8 @@ def add_target_arguments(parser: ArgumentParser, *, reusable: bool = False) -> N
     parser.add_argument("--siemens-evidence", type=Path, action="append", help="Target-bound normalized Siemens identity JSON; repeat to compare sources")
     parser.add_argument("--siemens-advisories", type=Path, help="Local structured Siemens advisory catalog")
     parser.add_argument("--advisory-catalog", type=Path, help="Optional offline advisory JSON catalog")
+    parser.add_argument("--inventory", metavar="FORMAT=PATH", action="append",
+                        help="Import target-scoped Nmap XML, TShark fields, Zeek conn JSON or Suricata EVE (repeatable; prefix synthetic: for a lab recording)")
     parser.add_argument("--industrial-evidence", type=Path, action="append",
                         help="Target-bound normalized industrial evidence; repeat to compare sources")
     parser.add_argument("--industrial-catalog", type=Path, help="Local vendor-neutral advisory catalog")
@@ -66,7 +68,7 @@ def run_target_command(args: Namespace) -> int:
         identity_evidence=args.identity_evidence,
         siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
         capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
-        industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog,
+        industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()),
     ), output_dir=args.output_dir, events=args.events)
 
 
@@ -105,7 +107,7 @@ def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
         print(f"Assessment {run.status} · {result.origin} · {request.mode}")
         if run.reason:
             print(f"Stop reason: {run.reason}")
-        for line in (service_lines(view) + identification_lines(view) + industrial_lines(view)
+        for line in (service_lines(view) + inventory_lines(view) + identification_lines(view) + industrial_lines(view)
                      + finding_lines(view) + siemens_lines(view) + recommendation_lines(view)):
             print(line)
         if modern:

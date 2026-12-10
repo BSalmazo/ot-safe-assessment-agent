@@ -93,3 +93,7 @@ Baseline: `2b50e029a394a038a9ca7eee1b295f26ddf456bc`. The current column describ
 | External Modbus TCP | PyModbus actually served Basic Device Identification on loopback. The independent wire decoder agreed with returned vendor, product code and revision. |
 | OPC UA diagnostics and protection | asyncua actually served read-only DI and synthetic vendor properties in plain and pinned SignAndEncrypt sessions. Firmware can be distinguished from software revision. |
 | Offline protocol structure | Bounded split and reordered Modbus, OPC UA HEL/ACK and clean MQTT handshakes. Identity, encryption and firmware cannot be inferred from these envelopes. |
+
+## RC.8 integration matrix
+
+[RC7-to-RC8 comparison and technology decisions](architecture-integration-review.md#rc7-to-rc8-results). [Formats, bounds and operator workflow](inventory-evidence.md).

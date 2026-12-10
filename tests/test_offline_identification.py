@@ -248,3 +248,34 @@ def test_mqtt_clean_handshake_is_not_a_port_hint(tmp_path):
     hello = bytes.fromhex("101000044d51545404020005000474657374")
     result = _split_capture(tmp_path, [(False, 100, hello), (True, 200, bytes.fromhex("20020000"))])
     assert result.flows[1].service == "mqtt311_connect_connack"
+
+
+def test_nodeset_merges_supported_opc_ua_identity_fields_into_generic_inventory(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from src.diagnostic_export import UA, TYPES
+    from src.industrial import Field, from_diagnostics, summarize
+    from src.adaptive_state import snapshot, with_evidence
+
+    document = ET.parse(DATA / "device.nodeset2.xml")
+    variable = document.getroot().find(f"{UA}UAVariable[@BrowseName='1:SoftwareRevision']")
+    assert variable is not None
+    namespace = variable.attrib["BrowseName"].split(":")[0]
+    for name, value in (("HardwareRevision", "H2"), ("ProductCode", "LAB-UA-007")):
+        node = ET.fromstring(ET.tostring(variable))
+        node.set("NodeId", f"ns={namespace};s={name}")
+        node.set("BrowseName", f"{namespace}:{name}")
+        node.find(f"{UA}Value/{TYPES}String").text = value
+        document.getroot().append(node)
+    document.write(tmp_path / "device.nodeset2.xml")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes((DATA / "diagnostic-manifest.json").read_bytes())
+    rows = load_diagnostic_export(manifest, ASSET)
+    fields = summarize(from_diagnostics(rows))
+    expected = {Field.MANUFACTURER, Field.HARDWARE, Field.SOFTWARE, Field.REVISION, Field.PRODUCT_CODE}
+    assert {field for field, info in fields.items() if info["value"] is not None} == expected
+    assert {fields[field]["observations"][0]["source"] for field in expected} == {"simulated"}
+    assert fields[Field.FIRMWARE]["status"] == "unknown"
+    state = with_evidence(snapshot(), industrial={"fields": fields})
+    assert "manufacturer" not in state["missing_information"]
+    assert "firmware_version" in state["missing_information"]

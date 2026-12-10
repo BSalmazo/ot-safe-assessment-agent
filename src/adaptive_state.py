@@ -83,6 +83,38 @@ def snapshot(
     }
 
 
+
+_INDUSTRIAL_STATE_FIELDS = {
+    "product_family": "device_family", "firmware": "firmware_version",
+}
+_SIEMENS_STATE_FIELDS = {
+    "product_family": "device_family", "product_model": "hardware_model",
+}
+
+
+def with_evidence(state: dict, *, identification=None, industrial=None, siemens=None) -> dict:
+    """Attach structured evidence while keeping legacy fact indices stable for saved citations."""
+    missing = set(state["missing_information"])
+    conflicts = set()
+    for key, evidence, names in (
+        ("industrial", industrial, _INDUSTRIAL_STATE_FIELDS), ("siemens", siemens, _SIEMENS_STATE_FIELDS),
+    ):
+        if evidence is None:
+            continue
+        state[key] = evidence
+        for field, info in evidence["fields"].items():
+            label = names.get(field, field)
+            if info.get("status") == "conflicting":
+                conflicts.add(label)
+            if info.get("value") is not None or info.get("status") == "conflicting":
+                missing.discard(label)
+    state["missing_information"] = [field for field in state["missing_information"] if field in missing]
+    if conflicts:
+        state["conflicting_information"] = sorted(conflicts)
+    if identification is not None:
+        state["identification"] = identification
+    return state
+
 class Question(StrEnum):
     IDENTITY = "identity"
     PROTOCOL = "protocol"
@@ -96,7 +128,7 @@ def explain(state: dict, question: Question) -> str:
     if question is Question.IDENTITY:
         if industrial:
             fields = industrial["fields"]
-            primary = ("manufacturer", "product_family", "hardware_model", "product_code", "firmware", "device_revision")
+            primary = ("manufacturer", "product_family", "hardware_model", "cpu_model", "product_code", "firmware", "device_revision")
             recorded = [f"{name.replace('_', ' ')}: {fields[name]['value']}" for name in primary
                         if fields.get(name, {}).get("status") == "recorded"]
             unknown = [name.replace("_", " ") for name in primary
@@ -120,21 +152,38 @@ def explain(state: dict, question: Question) -> str:
             " Independent device identity validation is unavailable."
         )
     if question is Question.PROTOCOL:
+        inventory = (state.get("identification") or {}).get("inventory") or {}
+        endpoints = inventory.get("endpoints") or ()
+        decoded = [f"{row['application']} ({', '.join(row['formats'])})"
+                   for row in inventory.get("protocols", ())]
+        capture = (state.get("identification") or {}).get("capture") or {}
+        events = sorted({item.replace("_", " ") for row in capture.get("flows", ())
+                         for item in row.get("structural_observations", ())})
+        claims = sorted({row["application"] for row in endpoints if row["basis"] == "service_probe_claim"})
+        if inventory:
+            summary = "Imported decoder labels: " + (", ".join(decoded) if decoded else "none") + "."
+            if claims:
+                summary += " Inventory probe claims: " + ", ".join(claims) + "."
+            summary += " Port-table associations are hypotheses. Review each imported source before relying on its classification."
+            if events:
+                summary += " Local capture structures: " + ", ".join(events) + "."
+            if not industrial:
+                return summary
+        else:
+            summary = ""
         if industrial:
             protection = industrial["fields"]["encryption"]
             value = protection["value"] or protection["status"]
             protocol = industrial["fields"].get("protocol_family", {}).get("value")
-            summary = f"Recorded protocol: {protocol.replace('_', ' ') if protocol else 'unknown'}. "
+            summary += f" Recorded protocol: {protocol.replace('_', ' ') if protocol else 'unknown'}. "
             security = industrial["fields"].get("security_configuration", {}).get("value")
             summary += f"Recorded encryption status: {value}."
             if security:
                 summary += f" Recorded security configuration: {security}."
-            return summary + " Review the cited provenance."
-        capture = (state.get("identification") or {}).get("capture") or {}
-        events = {item for row in capture.get("flows", ()) for item in row.get("structural_observations", ())}
+            return summary.strip() + " Review the cited provenance."
         if events:
             return ("The supplied capture contains structural observations: "
-                    + ", ".join(sorted(event.replace("_", " ") for event in events))
+                    + ", ".join(events)
                     + ". Capture evidence does not establish physical-device identity.")
         return "Protocol hints are hypotheses based on conventional TCP ports. A handshake cannot establish the protocol."
     if question is Question.ADVISORIES:

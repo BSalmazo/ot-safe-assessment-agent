@@ -8,7 +8,7 @@ from urllib.request import Request, build_opener
 
 from .adaptive_state import IDENTITY_FIELDS, UNKNOWN_FIELDS, Knowledge, Question, explain
 from .research_connectors import _NoRedirect
-from .evidence_index import industrial_observations
+from .evidence_index import industrial_observations, inventory_observations
 
 FIELDS = frozenset((*IDENTITY_FIELDS, *UNKNOWN_FIELDS, "tcp_observation", "protocol_hint", "advisory_candidate"))
 TOPICS = {
@@ -20,11 +20,12 @@ TOPICS = {
 
 
 _INDUSTRIAL_TOPICS = {
-    Question.IDENTITY: {"manufacturer", "product_family", "device_category", "hardware_model",
+    Question.IDENTITY: {"manufacturer", "product_family", "device_category", "hardware_model", "cpu_model",
                         "order_number", "product_code", "hardware_revision", "device_revision", "firmware", "software_version"},
     Question.PROTOCOL: {"protocol_family", "protocol_variant", "encryption", "tls_version", "cipher",
                         "certificate_sha256", "security_configuration", "communication_interfaces"},
-    Question.ADVISORIES: {"manufacturer", "product_family", "firmware", "hardware_revision"},
+    Question.ADVISORIES: {"manufacturer", "product_family", "firmware", "hardware_revision",
+                          "hardware_model", "cpu_model", "order_number", "product_code"},
     Question.NEXT_STEPS: {"protocol_family", "firmware", "security_configuration", "encryption"},
 }
 
@@ -67,7 +68,13 @@ class Copilot:
         relevant = _INDUSTRIAL_TOPICS[topic]
         industrial_ids = [index for index, field, _ in industrial_observations(state) if field in relevant]
         legacy_ids = [row["id"] for row in context["facts"] if row["confidence"] != "unknown"]
-        ids = tuple((industrial_ids + legacy_ids)[:8])
+        imported_ids = []
+        if topic is Question.PROTOCOL:
+            imported = sorted(inventory_observations(state), key=lambda item: (
+                {"decoder_label": 0, "service_probe_claim": 1}.get(item[1]["basis"], 2), item[0]
+            ))
+            imported_ids = [index for index, _ in imported[:6]]
+        ids = tuple((imported_ids + industrial_ids + legacy_ids)[:8])
         next_steps = tuple(
             check["capability"] for check in state.get("applicable_checks", [])
             if check.get("capability") in {"firmware_advisories", "configuration_review"}

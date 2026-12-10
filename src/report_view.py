@@ -5,7 +5,7 @@ import json
 
 from .adaptive_state import IDENTITY_FIELDS
 from .presentation import recorded_transport_lines
-from .evidence_index import industrial_observations
+from .evidence_index import industrial_observations, inventory_observations
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,18 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
     identification = report.get("identification") or {}
     capture = identification.get("capture") or {}
     diagnostics = identification.get("diagnostic_export") or {}
+    inventory = identification.get("inventory") or {}
+    if inventory:
+        items.append(Section("Inventory source provenance", (),
+                             ("Reference", "Format", "Origin", "SHA-256", "In scope", "First evidence", "Last evidence"),
+                             tuple((row["reference"], row["format"], label(row.get("origin", "imported")), row["sha256"], label(row["matched_target"]),
+                                    label(row["first_observed"]), label(row["last_observed"]))
+                                   for row in inventory["sources"])))
+        items.extend(Section(f"Evidence {index} · Imported endpoint", (
+            f"{row['port']}/{row['transport']} · {label(row['side'])} · {label(row['state'])}",
+            f"Application: {label(row['application'])} · Basis: {label(row['basis'])}",
+            "Source: " + ", ".join(f"{key} ({count} matching rows)" for key, count in row["references"].items()),
+        )) for index, row in inventory_observations(state, inventory))
     if capture:
         items.append(Section("Offline packet capture", (
             f"{capture.get('scoped_packets', 0)} of {capture.get('packets_read', 0)} packets matched scope. "
@@ -162,7 +174,11 @@ def advisory_sections(report: dict) -> Section:
         rows.append((str(row.get("identifier") or "Unknown"), label(entry.get("disposition")),
                      label(row.get("severity")), notes))
     for row in _members((report.get("industrial") or {}).get("advisory_candidates")):
-        notes = " · ".join(filter(None, (row.get("remediation"), row.get("published_at"), row.get("source"))))
+        state = report.get("assessment_state") or {}
+        indices = [str(index) for index, field, _ in industrial_observations(state, report.get("industrial"))
+                   if field in (row.get("identity_fields") or ())]
+        notes = " · ".join(filter(None, (row.get("remediation"), row.get("published_at"), row.get("source"),
+                                           "Evidence " + ", ".join(indices) if indices else "")))
         rows.append((_text(row.get("identifier")), label(row.get("applicability")),
                      label(row.get("severity")), notes))
     return Section("Advisory applicability", (
@@ -211,7 +227,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
         f"Target: {subject}",
         f"Started: {started.strftime('%Y-%m-%d %H:%M:%S UTC') if started else 'Not recorded'} · Duration: {elapsed}",
         f"Profile: {label(report.get('profile') or scope.get('profile'))} · Mode: {label(report.get('mode'))}",
-        f"Scoped TCP ports: {_joined(scope.get('requested_ports')) or 'Not recorded'}"
+        f"Scoped TCP ports: {_joined(scope.get('requested_ports')) or ('None (offline)' if scope.get('requested_ports') == [] else 'Not recorded')}"
         + (f" · Budget: {scope['observation_budget_ms']} ms" if 'observation_budget_ms' in scope else ""),
         f"Completion: {label(reasons).capitalize() if reasons else status}",
         f"Completed offline checks: {len(state.get('completed_checks') or ())} · "
@@ -223,6 +239,19 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
         label(row.get("protocol_hint_confidence") or ("hypothesis" if row.get("protocol_hint") else "unavailable")),
         f"{label(row.get('confidence'))} · {label(row.get('origin'))}",
     ) for row in observations)
+    imported = (report.get("identification") or {}).get("inventory")
+    imported_sections = ()
+    if imported:
+        imported_sections = (Section("Imported network inventory", (
+            f"{len(imported['sources'])} source file(s) · {len(imported['endpoints'])} scoped endpoint observation(s).",
+            "Endpoint roles describe the recorded traffic. Several exports can derive from the same capture.",
+            *(f"{row['application']} decoder labels · {', '.join(row['formats'])}"
+              for row in imported.get("protocols", ())),
+        ), ("Evidence", "Endpoint", "Role", "State", "Application", "Basis", "References"), tuple((
+            str(index), f"{row['port']}/{row['transport']}", label(row["side"]), label(row["state"]),
+            label(row["application"]), label(row["basis"]),
+            ", ".join(f"{key} ({count})" for key, count in row["references"].items()),
+        ) for index, row in inventory_observations(state, imported))),)
     recommended = []
     for row in _members(report.get("recommendations")):
         parts = [label(row.get("code")).capitalize(), str(row.get("rationale") or "")]
@@ -250,6 +279,7 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
                     () if network else ("No target network observations recorded.",)),
 
                 ("Port", "State", "Protocol hint", "Hint confidence", "Observation"), network),
+        *imported_sections,
         *_generic_identity(report),
         _identity(report),
         Section("Inventory findings" if inventory else "Confirmed findings",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.8
+
+- Import scoped Nmap, Wireshark/TShark, Zeek and Suricata evidence into one assessment with source digests.
+- Add an optional isolated classic S7 identity lab using Python-Snap7.
+- Reconcile NodeSet2 identity fields with generic evidence and require typed hardware selectors for applicable advisory rules.
+
 ## 2.0.0-rc.2
 
 - Add Python 3.13, a six-platform wheelhouse, Debian 13 ARM64 validation and rollback.

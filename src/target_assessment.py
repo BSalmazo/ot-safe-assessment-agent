@@ -12,11 +12,12 @@ from .authorization import (
 )
 from .contracts import AssessmentRun, Asset, DecisionCode, Operation, RunEvent, RunStatus
 from .persistence import atomic_write_json
-from .adaptive_state import snapshot
+from .adaptive_state import snapshot, with_evidence
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
+from .inventory_import import load_inventory
 from .industrial import Source as IndustrialSource, advisory_candidates as industrial_candidates
-from .industrial import import_evidence as import_industrial, summarize as summarize_industrial
+from .industrial import import_evidence as import_industrial, summarize as summarize_industrial, from_diagnostics
 from .siemens_advisories import load_catalog as load_siemens_catalog
 from .siemens_identity import Identity, from_legacy, load_identity
 from .siemens_intelligence import recommend_siemens, summarize as summarize_siemens
@@ -72,10 +73,12 @@ def assess_target(
         or type(request.live) is not bool
         or type(request.capture_synthetic) is not bool
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
-        or (request.industrial_catalog is not None and not request.industrial_evidence)
+        or not isinstance(request.inventory, tuple) or len(request.inventory) > 8
+        or any(not isinstance(source, str) or len(source) > 4096 for source in request.inventory)
+        or (request.industrial_catalog is not None and not (request.industrial_evidence or request.diagnostic_export))
         or (request.capture_synthetic and request.capture is None)
         or (request.live and (request.fixture is not None or request.capture is not None))
-        or (not request.live and not request.industrial_evidence and all(source is None for source in (
+        or (not request.live and not request.industrial_evidence and not request.inventory and all(source is None for source in (
             request.fixture, request.capture, request.diagnostic_export,
         )))
     ):
@@ -130,17 +133,13 @@ def assess_target(
             return finish(RunStatus.DENIED, decision.code)
 
     authorized = True
-    emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(request.ports),
+    offline_files_only = not request.live and request.fixture is None and (bool(request.inventory) or request.capture is not None)
+    observation_ports = () if offline_files_only else request.ports
+    emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(observation_ports),
                   assessment_state=snapshot()))
     origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
     fixture_states, device = {}, None
     try:
-        if request.industrial_evidence:
-            generic_records = tuple(record for path in request.industrial_evidence
-                             for record in import_industrial(path, str(asset.address)))
-            identity = summarize_industrial(generic_records)
-            candidates = industrial_candidates(request.industrial_catalog, identity) if request.industrial_catalog else ()
-            industrial = {"fields": identity, "advisory_candidates": [asdict(candidate) for candidate in candidates]}
         if request.fixture is not None:
             origin, fixture_states, device = load_fixture(request.fixture, asset)
         if request.identity_evidence is not None:
@@ -154,18 +153,30 @@ def assess_target(
             raise ValueError("too many Siemens evidence sources")
         capture = analyze_capture(request.capture, asset.address, synthetic=request.capture_synthetic) if request.capture is not None else None
         diagnostics = load_diagnostic_export(request.diagnostic_export, asset) if request.diagnostic_export else ()
-        if capture is not None or diagnostics:
+        inventory = load_inventory(request.inventory, asset.address) if request.inventory else None
+        generic_records = tuple(record for path in request.industrial_evidence
+                                for record in import_industrial(path, str(asset.address))) + from_diagnostics(diagnostics)
+        if generic_records:
+            identity = summarize_industrial(generic_records)
+            candidates = industrial_candidates(request.industrial_catalog, identity) if request.industrial_catalog else ()
+            industrial = {"fields": identity, "advisory_candidates": [asdict(candidate) for candidate in candidates]}
+        if capture is not None or diagnostics or inventory:
             identification = {
                 "capture": asdict(capture) if capture is not None else None,
                 "diagnostic_export": {"format": "opc_ua_nodeset2_di", "supported_fields": len(diagnostics),
                                       "status": "simulated" if diagnostics[0].origin is Origin.SIMULATED else "imported_unverified"} if diagnostics else None,
                 "remote_identity": "unsupported",
+                **({"inventory": inventory} if inventory is not None else {}),
             }
         if not request.live and request.fixture is None:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
             if industrial is not None:
                 sources.update(Origin.SIMULATED if record.source is IndustrialSource.SIMULATED else Origin.IMPORTED
                                for record in generic_records)
+            if inventory is not None:
+                sources.update(Origin(item["origin"]) for item in inventory["sources"] if item["matched_target"])
+            if request.identity_evidence is not None:
+                sources.add(Origin.IMPORTED)
             if sources == {Origin.SIMULATED}:
                 origin = Origin.SIMULATED
         legacy_fields = from_legacy(device)
@@ -182,11 +193,16 @@ def assess_target(
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
+    interim_siemens = summarize_siemens(siemens_identity, (), evaluate_advisories=False) if siemens_identity else None
+    if inventory is not None:
+        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="evidence_imported",
+                      assessment_state=with_evidence(snapshot((), device), identification=identification,
+                                                     industrial=industrial, siemens=interim_siemens)))
     industrial_only = industrial is not None and not request.live and all(
         item is None for item in (request.fixture, request.capture, request.diagnostic_export)
     )
     status, reason = RunStatus.SUCCEEDED, None
-    for port in request.ports:
+    for port in observation_ports:
         if cancelled():
             status, reason = RunStatus.CANCELLED, "operator_cancelled"
             break
@@ -206,15 +222,10 @@ def assess_target(
         else:
             state = fixture_states.get(port, PortState.NOT_OBSERVED)
         rows.append(normalize(port, state, origin))
-        state_view = snapshot(tuple(rows), device)
-        if identification is not None:
-            state_view["identification"] = identification
-        if industrial is not None:
-            state_view["industrial"] = industrial
-        if siemens_identity is not None:
-            state_view["siemens"] = summarize_siemens(siemens_identity, (), evaluate_advisories=False)
+        state_view = with_evidence(snapshot(tuple(rows), device), identification=identification,
+                                   industrial=industrial, siemens=interim_siemens)
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation",
-                      completed=len(rows), total=len(request.ports), assessment_state=state_view))
+                      completed=len(rows), total=len(observation_ports), assessment_state=state_view))
     observations = tuple(rows)
     if cancelled():
         status, reason = RunStatus.CANCELLED, "operator_cancelled"
@@ -257,6 +268,13 @@ def assess_target(
             ("authorized offline evidence",), "defensive_recommendation",
             expected_impact="local review only; no target traffic",
         ),)
+    if inventory is not None:
+        recommendations += (Recommendation(
+            "review_imported_inventory",
+            "Review the original capture or inventory records before relying on application labels and endpoint roles.",
+            ("authorized offline evidence",), "defensive_recommendation",
+            expected_impact="local review only; no target traffic",
+        ),)
     if industrial is not None and industrial["advisory_candidates"]:
         recommendations += (Recommendation(
             "review_industrial_applicability",
@@ -285,15 +303,11 @@ def assess_target(
             operator_approval="approved local evidence import; no active operation",
             expected_impact="local file processing only; no traffic",
         ),)
-    current = snapshot(observations, device, selected=checks if request.mode is Mode.INTERACTIVE else (),
-                       completed=completed, blocked=blocked, rejected=rejected,
-                       stop_reason=reason, advisories=advisory_ids)
-    if industrial is not None:
-        current["industrial"] = industrial
-    if siemens is not None:
-        current["siemens"] = siemens
-    if identification is not None:
-        current["identification"] = identification
+    current = with_evidence(
+        snapshot(observations, device, selected=checks if request.mode is Mode.INTERACTIVE else (),
+                 completed=completed, blocked=blocked, rejected=rejected, stop_reason=reason, advisories=advisory_ids),
+        identification=identification, industrial=industrial, siemens=siemens,
+    )
     path = output_dir / f"target_assessment_{run.run_id}.json"
     try:
         atomic_write_json(path, {
@@ -305,7 +319,7 @@ def assess_target(
             "target_ref": "asset-1",
             "started_at": started_at,
             "updated_at": datetime.now(UTC).isoformat(),
-            "scope": {"requested_ports": list(request.ports), "profile": request.profile,
+            "scope": {"requested_ports": list(observation_ports), "profile": request.profile,
                       "observation_budget_ms": min(scope.timeout_ms, 30_000)},
             "profile": request.profile,
             "mode": request.mode,
@@ -315,7 +329,7 @@ def assess_target(
                 else "connection_refused" if any(row.state is PortState.REFUSED for row in observations)
                 else "inconclusive"
             ) if origin is Origin.LIVE else "not_live_tested",
-            "ports_requested": len(request.ports),
+            "ports_requested": len(observation_ports),
             "observations": [
                 asdict(row) | {"protocol_hint_confidence": "hypothesis" if row.protocol_hint else None}
                 for row in observations
@@ -329,7 +343,7 @@ def assess_target(
             "confirmed_findings": [],
             "capabilities": {
                 "tcp_connect": ("mocked" if connector is not None else "authorized") if request.live else "not_requested",
-                "protocol_detection": "port_hints_only",
+                "protocol_detection": "imported_decoder_labels" if inventory is not None else "port_hints_only",
                 "active_ot_identification": "unavailable",
                 "application_protocol_checks": "unavailable",
                 "offline_advisory_matching": "completed" if completed else (

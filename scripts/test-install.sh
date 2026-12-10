@@ -46,6 +46,26 @@ test "$before" = "$(sha256sum "$config")"
 test "$report_digest" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f -exec sha256sum {} +)"
 test "$count" = "$(find "$XDG_CONFIG_HOME/otsafe/reports" -type f | wc -l)"
 "$command" sessions list | "$OTSAFE_PYTHON" -c 'import json,sys; assert len(json.load(sys.stdin)) == 1'
+fixtures="$bundle/examples/data/inventory_fixtures"
+if [[ -d "$fixtures" ]]; then
+    "$command" --format json 127.0.0.1 --offline \
+        --inventory "synthetic:nmap=$fixtures/nmap.xml" \
+        --inventory "synthetic:tshark=$fixtures/tshark.json" \
+        --inventory "synthetic:zeek=$fixtures/zeek.json" \
+        --inventory "synthetic:suricata=$fixtures/suricata.json" > "$tmp/inventory.json"
+    "$OTSAFE_PYTHON" - "$tmp/inventory.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+result = json.loads(Path(sys.argv[1]).read_text())
+assert result["status"] == "succeeded" and result["origin"] == "simulated"
+assert result["observations"] == [] and result["device"] is None
+inventory = result["identification"]["inventory"]
+assert len(inventory["sources"]) == 4
+assert {row["application"] for row in inventory["protocols"]} == {"http", "s7comm", "mqtt", "modbus_tcp"}
+print("Installed workbench imported four recorded producers without target traffic.")
+PYTHON
+fi
 "$bundle/uninstall.sh"
 test ! -e "$command"
 test -s "$config"

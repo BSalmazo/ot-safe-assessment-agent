@@ -37,6 +37,11 @@ _UA_FIELDS = {
     "protocol_family": Protocol.OPC_UA,
 }
 ADAPTERS = {
+    "snap7": ExternalAdapter(
+        "Python-Snap7 · Classic S7 fixture", "snap7", Protocol.S7, "Read CPU and module identification",
+        {"cpu_model": "CPU 315-2 PN/DP", "order_number": "6ES7 315-2EH14-0AB0",
+         "firmware": "3.3.0", "protocol_family": Protocol.S7},
+    ),
     "pymodbus": ExternalAdapter(
         "PyModbus · Bench Modbus Controller", "pymodbus", Protocol.MODBUS, "Read Basic Device Identification",
         {"manufacturer": "Rivermill Instruments", "product_code": "LAB-MB-701",
@@ -61,6 +66,39 @@ def adapter_status():
                "operation": adapter.operation}
         for name, adapter in ADAPTERS.items()
     }
+
+
+def _snap7():
+    from snap7.client import Client
+    from snap7.server import Server
+    from snap7.type import Parameter
+
+    server = Server(log=False)
+    client = Client(auto_reconnect=False, heartbeat_interval=0)
+    client.use_optimizer = False
+    for setting in (Parameter.PingTimeout, Parameter.SendTimeout, Parameter.RecvTimeout):
+        client.set_param(setting, 1000)
+    try:
+        # Keep the OS-assigned port owned by this newly created listener.
+        server.start_to(LOOPBACK, 0)
+        host, port = server.server_socket.getsockname()
+        if host != LOOPBACK:
+            raise ValueError("The S7 simulator did not bind to loopback.")
+        client.connect(LOOPBACK, 0, 2, tcp_port=port)
+        cpu = client.get_cpu_info()
+        module = client.get_order_code()
+        observed = {"protocol_family": Protocol.S7, "protocol_variant": "Classic S7 SZL diagnostics"}
+        if cpu.ModuleTypeName:
+            observed["cpu_model"] = cpu.ModuleTypeName.decode("ascii").strip()
+        if module.OrderCode:
+            observed["order_number"] = module.OrderCode.decode("ascii").strip()
+            observed["firmware"] = f"{module.V1}.{module.V2}.{module.V3}"
+        return observed
+    finally:
+        try:
+            client.disconnect()
+        finally:
+            server.destroy()
 
 
 async def _pymodbus(expected):
@@ -226,7 +264,9 @@ def collect_external(name, root):
                 return await _pymodbus(adapter.expected)
             return await _asyncua(adapter.expected, root, secure=name == "asyncua_secure")
 
+    distribution = "python-snap7" if name == "snap7" else adapter.package
     try:
-        return asyncio.run(collect()), f"{adapter.package} {version(adapter.package)}"
+        observed = _snap7() if name == "snap7" else asyncio.run(collect())
+        return observed, f"{distribution} {version(distribution)}"
     except Exception as error:
         raise ValueError(f"{adapter.package} loopback diagnostic validation could not complete.") from error

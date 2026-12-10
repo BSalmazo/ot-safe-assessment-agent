@@ -9,7 +9,9 @@ UNAVAILABLE = ("active OT identification", "application protocol checks", "live 
 
 def event_text(event: RunEvent) -> str:
     if event.stage == "authorized":
-        return f"Authorized · {event.total} port(s) in scope"
+        return f"Authorized · {event.total} port(s) in scope" if event.total else "Authorized · local evidence only"
+    if event.stage == "evidence_imported":
+        return "Imported and correlated scoped evidence"
     if event.stage == "observation":
         return f"Observed {event.completed}/{event.total} port(s)"
     if event.stage == "validating":
@@ -91,6 +93,29 @@ def identification_lines(view: dict) -> list[str]:
         lines.append("Independently validated service identity: unavailable")
     return lines
 
+
+
+def inventory_lines(view: dict) -> list[str]:
+    inventory = (view.get("identification") or {}).get("inventory")
+    if not inventory:
+        return []
+    lines = ["Imported network inventory"]
+    lines.extend(
+        f"  {row['application']} · decoder labels from {', '.join(row['formats'])}"
+        for row in inventory.get("protocols", ())
+    )
+    lines.extend(
+        f"  {item['reference']} · {item['format']} · {item.get('origin', 'imported')} · "
+        + ("matched target" if item["matched_target"] else "no matching records")
+        for item in inventory["sources"]
+    )
+    lines.extend(
+        f"  {row['port']}/{row['transport']} · {row['side'].replace('_', ' ')} · {row['state'].replace('_', ' ')}"
+        f" · {row['application'] or 'unknown application'} · {row['basis'].replace('_', ' ')}"
+        f" · {', '.join(row['references'])}"
+        for row in inventory["endpoints"]
+    )
+    return lines
 
 def siemens_lines(view: dict) -> list[str]:
     siemens = view.get("siemens")

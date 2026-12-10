@@ -61,6 +61,7 @@ class TargetRequest:
     diagnostic_export: Path | None = None
     industrial_evidence: tuple[Path, ...] = ()
     industrial_catalog: Path | None = None
+    inventory: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

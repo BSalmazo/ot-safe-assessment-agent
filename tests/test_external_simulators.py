@@ -14,7 +14,7 @@ from src.operator_config import load_config
 from src.report_view import evidence_sections, report_sections
 from src.sessions import SessionStore, session_state
 
-ADAPTERS = (("pymodbus", 5), ("asyncua", 11), ("asyncua_secure", 11))
+ADAPTERS = (("snap7", 4), ("pymodbus", 5), ("asyncua", 11), ("asyncua_secure", 11))
 
 
 def require(adapter):
@@ -36,6 +36,9 @@ def test_external_server_fields_match_ground_truth(adapter, count):
     observed = result["evidence"]["records"][0]["fields"]
     if adapter == "pymodbus":
         assert "firmware" not in observed and observed["device_revision"] == "3.2"
+    elif adapter == "snap7":
+        assert observed["firmware"] == "3.3.0" and "manufacturer" not in observed
+        assert "product_family" not in observed and "serial_number" not in observed
     else:
         assert observed["firmware"] == "2.7.1"
         assert observed["software_version"] == "4.3.2"

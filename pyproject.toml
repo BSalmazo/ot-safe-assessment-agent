@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ot-safe-assessment-agent"
-version = "2.0.0rc7"
+version = "2.0.0rc8"
 description = "Scoped OT inventory and defensive assessment workbench"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,7 +19,7 @@ classifiers = [
 [project.optional-dependencies]
 tui = ["textual>=1,<2"]
 ai = ["openai>=1.93.0"]
-simulators = ["pymodbus==3.16.3", "asyncua==2.2.0"]
+simulators = ["pymodbus==3.16.3", "asyncua==2.2.0", "python-snap7==3.8.0"]
 
 [project.scripts]
 otsafe = "src.operator_cli:main"

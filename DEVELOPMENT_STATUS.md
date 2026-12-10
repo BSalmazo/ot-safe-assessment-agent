@@ -16,3 +16,7 @@ RC.5 adds vendor-neutral industrial evidence, encryption and certificate metadat
 RC.6 develops the operator workflow, persistence, offline structural evidence, research and managed update checks through separate checkpoint cycles. See [the autonomous engineering sprint](AUTONOMOUS_SPRINT.md) for before-and-after measurements and remaining work.
 
 RC.7 extends actual simulator interoperability with PyModbus and asyncua, field-level benchmark results, bounded offline protocol reconstruction, and integration into the reviewed terminal assessment pipeline. See [the industrial lab guide](docs/industrial-lab.md).
+
+## RC.8 strategic integration review
+
+Implemented and exercised recorded Nmap XML, Wireshark/TShark JSON and EK, Zeek conn.log JSON Lines and Suricata EVE flow imports. Reports and offline copilot use exact-target scoped evidence receipts and shared provenance. The optional classic Python-Snap7 lab exercised two identification requests on its own loopback listener. The [architecture integration review](docs/architecture-integration-review.md) documents the RC7 comparison, practical tool selection, validation and limits. [Inventory input guide](docs/inventory-evidence.md).

@@ -15,7 +15,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import (
-    Button, Checkbox, Collapsible, ContentSwitcher, Input, OptionList, ProgressBar, Select, Static, TabbedContent, TabPane,
+    Button, Checkbox, Collapsible, ContentSwitcher, Input, Label, OptionList, ProgressBar, Select, Static, TabbedContent, TabPane, TextArea,
 )
 from textual.widgets.option_list import Option
 
@@ -28,7 +28,7 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    industrial_lines, recorded_transport_lines,
+    industrial_lines, inventory_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -88,6 +88,7 @@ class OperatorApp(App):
         Binding("ctrl+q", "safe_exit", priority=True, show=False),
     ]
     CSS = """
+    #inventory-sources { height: 6; }
     Screen { background: #10191f; color: #e3edf2; }
     #app-header { background: #192a33; color: #b7eeea; height: 1; padding: 0 1; text-style: bold; }
     #workspace-context { height: 1; color: #bdcdd5; padding: 0 1; background: #14232b; }
@@ -197,8 +198,10 @@ class OperatorApp(App):
                         yield Input(placeholder="Optional local PCAP", id="pcap")
                         yield Checkbox("Label PCAP as synthetic", id="pcap-synthetic")
                         yield Input(placeholder="Optional OPC UA DI diagnostic manifest", id="diagnostic-export")
-                        yield Checkbox("Analyze industrial evidence offline", id="industrial-offline")
+                        yield Checkbox("Analyze local evidence offline", id="industrial-offline")
                         yield Input(placeholder="Optional generic industrial evidence", id="industrial-evidence")
+                        yield Label("Inventory sources · one FORMAT=PATH per line (nmap, tshark, zeek, suricata)")
+                        yield TextArea(id="inventory-sources", soft_wrap=False)
                         yield Input(placeholder="Optional vendor-neutral advisory catalog", id="industrial-catalog")
                     yield Static("", id="new-state", markup=False)
                 with Vertical(id="scope-actions", classes="actions"):
@@ -1101,20 +1104,23 @@ class OperatorApp(App):
             self.workbench.query_one("#review", Checkbox).value,
             self.workbench.query_one("#industrial-offline", Checkbox).value,
             self.workbench.query_one("#industrial-evidence", Input).value.strip(),
+            tuple(line.strip() for line in self.workbench.query_one("#inventory-sources", TextArea).text.splitlines()
+                  if line.strip()),
+            self.workbench.query_one("#pcap", Input).value.strip(),
         )
 
     def review_scope(self) -> None:
         status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
-            ip, port, mode, firmware, configuration, offline, evidence = fields = self._ip_fields()
+            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture = fields = self._ip_fields()
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
             if mode is Mode.INTERACTIVE and not checks:
                 raise ConfigError("Select at least one offline follow-up.")
-            if offline and not evidence:
-                raise ConfigError("Choose a local industrial evidence file for offline analysis.")
+            if offline and not (evidence or inventory or capture):
+                raise ConfigError("Choose an inventory source, industrial evidence file or local PCAP.")
             plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
@@ -1126,7 +1132,11 @@ class OperatorApp(App):
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id in {"target-ip", "target-port", "industrial-evidence"}:
+        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap"}:
+            self.sync_start_button()
+
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        if event.text_area.id == "inventory-sources":
             self.sync_start_button()
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
@@ -1186,6 +1196,7 @@ class OperatorApp(App):
                 capture_synthetic=self.workbench.query_one("#pcap-synthetic", Checkbox).value,
                 diagnostic_export=Path(diagnostic).expanduser().resolve() if diagnostic else None,
                 industrial_evidence=(Path(industrial).expanduser().resolve(),) if industrial else (),
+                inventory=fields[7],
                 industrial_catalog=Path(industrial_catalog).expanduser().resolve() if industrial_catalog else None,
                 siemens_evidence=(Path(siemens).expanduser().resolve(),) if siemens else (),
                 siemens_advisories=Path(catalog).expanduser().resolve() if catalog else None,
@@ -1326,15 +1337,20 @@ class OperatorApp(App):
 
     def render_result(self, view):
         view = view or {"observations": [], "device": None, "advisory_candidates": [], "recommendations": []}
-        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + recorded_transport_lines(view)) or "No observations.")
+        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + inventory_lines(view) + recorded_transport_lines(view)) or "No observations.")
         findings = ["Confirmed vulnerability findings: 0", *finding_lines(view)]
         if self.current_state is not None:
             findings.append(explain_assessment(self.current_state, Question.IDENTITY))
             for fact in self.current_state["facts"]:
+                if fact["confidence"] == "unknown":
+                    continue
                 findings.append(f"{fact['field']} · {fact['confidence']} · {fact.get('source', 'source unknown')}")
             missing = self.current_state["missing_information"]
             if missing:
                 findings.append("Unknown: " + ", ".join(missing))
+            conflicts = self.current_state.get("conflicting_information")
+            if conflicts:
+                findings.append("Conflicting sources: " + ", ".join(conflicts))
         self.workbench.query_one("#findings-data", Static).update("\n".join(findings))
         self.workbench.query_one("#siemens-data", Static).update("\n".join(industrial_lines(view) + siemens_lines(view) + identification_lines(view)) or
                                                      "No device or firmware evidence. Remote identity remains unavailable.")

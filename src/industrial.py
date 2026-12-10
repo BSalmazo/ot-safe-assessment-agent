@@ -7,6 +7,8 @@ import re
 from urllib.parse import urlsplit
 
 from .target_evidence import read_evidence_json
+from .siemens_identity import IdentityField
+from .target_models import Origin
 
 
 class Protocol(StrEnum):
@@ -63,7 +65,9 @@ def _ethernet(protocol):
 REGISTRY = {
     item.protocol: item for item in (
         _tcp(Protocol.S7, offline="TPKT/COTP capture evidence and normalized identity",
-             diagnostics="Normalized Siemens identity import", validation=Validation.OFFLINE),
+             diagnostics="Normalized Siemens identity import and classic SZL in the isolated lab",
+             simulator="Optional Python-Snap7 classic S7", validation=Validation.SIMULATOR,
+             compatibility="Classic synthetic CPU/module diagnostics; no S7 Plus or PLCSIM validation"),
         _tcp(Protocol.S7_PLUS, offline="Normalized Siemens evidence; no Plus decoder",
              validation=Validation.OFFLINE),
         _tcp(Protocol.MODBUS, offline="Matched complete basic Device Identification exchanges in classic PCAP",
@@ -102,6 +106,7 @@ class Field(StrEnum):
     PRODUCT_FAMILY = "product_family"
     CATEGORY = "device_category"
     HARDWARE = "hardware_model"
+    CPU_MODEL = "cpu_model"
     REVISION = "hardware_revision"
     DEVICE_REVISION = "device_revision"
     ORDER_NUMBER = "order_number"
@@ -132,7 +137,7 @@ class Evidence:
     values: dict[Field, str]
     source: Source
     reference: str
-    observed_at: str
+    observed_at: str | None
     validation: str | None = None
 
 
@@ -144,6 +149,7 @@ class Candidate:
     published_at: str
     severity: str
     remediation: str
+    identity_fields: tuple[Field, ...] = ()
 
 
 def capability_matrix():
@@ -204,6 +210,24 @@ def import_evidence(path, target):
     return tuple(evidence)
 
 
+
+_DIAGNOSTIC_FIELDS = {
+    IdentityField.MANUFACTURER: Field.MANUFACTURER,
+    IdentityField.PRODUCT_MODEL: Field.HARDWARE,
+    IdentityField.HARDWARE_REVISION: Field.REVISION,
+    IdentityField.SOFTWARE: Field.SOFTWARE,
+    IdentityField.PRODUCT_CODE: Field.PRODUCT_CODE,
+}
+
+
+def from_diagnostics(rows):
+    return tuple(
+        Evidence({_DIAGNOSTIC_FIELDS[row.field]: row.value},
+                 Source.SIMULATED if row.origin is Origin.SIMULATED else Source.IMPORTED,
+                 row.evidence_ref, row.observed_at)
+        for row in rows if row.field in _DIAGNOSTIC_FIELDS
+    )
+
 def summarize(evidence):
     result = {}
     for field in Field:
@@ -249,7 +273,7 @@ def advisory_candidates(path, identity):
     for row in rows:
         expected = {"id", "manufacturer", "product_family", "from", "before", "source", "published_at",
                     "severity", "remediation"}
-        if not isinstance(row, dict) or set(row) != expected:
+        if not isinstance(row, dict) or not expected <= row.keys() or row.keys() - expected - {"selectors"}:
             raise ValueError("Invalid normalized advisory.")
         source = urlsplit(_text(row["source"]))
         if source.scheme != "https" or source.netloc not in ADVISORY_HOSTS:
@@ -257,20 +281,39 @@ def advisory_candidates(path, identity):
         lower, upper = _version(row["from"]), _version(row["before"])
         if lower >= upper:
             raise ValueError("Invalid advisory firmware interval.")
-        candidate = Candidate(_text(row["id"], 80), "unverified_version", row["source"], _instant(row["published_at"]),
-                              _text(row["severity"], 20), _text(row["remediation"], 500))
-        expected_vendor = _text(row["manufacturer"]).casefold()
-        expected_family = _text(row["product_family"]).casefold()
-        vendor = identity[Field.MANUFACTURER]["value"]
-        family = identity[Field.PRODUCT_FAMILY]["value"]
-        if not vendor or not family or vendor.casefold() != expected_vendor or family.casefold() != expected_family:
+        identifier = _text(row["id"], 80)
+        published_at = _instant(row["published_at"])
+        severity = _text(row["severity"], 20)
+        remediation = _text(row["remediation"], 500)
+        selectors = row.get("selectors", {})
+        allowed = {Field.HARDWARE, Field.CPU_MODEL, Field.REVISION, Field.ORDER_NUMBER, Field.PRODUCT_CODE}
+        if not isinstance(selectors, dict) or selectors.keys() - allowed:
+            raise ValueError("Unsupported advisory identity selectors.")
+        required = {Field.MANUFACTURER: _text(row["manufacturer"]),
+                    Field.PRODUCT_FAMILY: _text(row["product_family"])}
+        extra = {Field(key): _text(value) for key, value in selectors.items()}
+        if any(not identity[field]["value"] or identity[field]["value"].casefold() != expected_value.casefold()
+               for field, expected_value in required.items()):
             continue
+        required.update(extra)
+        if any(identity[field]["value"] and identity[field]["value"].casefold() != expected_value.casefold()
+               for field, expected_value in required.items()):
+            continue
+        # Simulated identity can exercise a rule only with a complete simulated profile.
+        keys = (*required, Field.FIRMWARE)
+        provenance = [{item["source"] == Source.SIMULATED for item in identity[field]["observations"]}
+                      for field in keys]
         try:
             firmware = _version(identity[Field.FIRMWARE]["value"])
         except ValueError:
-            candidates.append(candidate)
+            firmware = None
+        if firmware is not None and not lower <= firmware < upper:
+            continue
+        if any(identity[field]["value"] is None for field in required):
+            disposition = "unverified_identity"
+        elif firmware is None or not set.intersection(*provenance):
+            disposition = "unverified_version"
         else:
-            if lower <= firmware < upper:
-                candidates.append(Candidate(candidate.identifier, "potentially_applicable", candidate.source,
-                                            candidate.published_at, candidate.severity, candidate.remediation))
+            disposition = "potentially_applicable"
+        candidates.append(Candidate(identifier, disposition, row["source"], published_at, severity, remediation, keys))
     return candidates
