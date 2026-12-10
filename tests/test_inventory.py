@@ -132,6 +132,8 @@ def test_optional_dependency_absence_and_provider_failure(tmp_path, monkeypatch,
     monkeypatch.setattr("src.diagnostics.find_spec", lambda name: object() if name == "yaml" else None)
     monkeypatch.setattr("src.diagnostics.which", lambda name: None)
     monkeypatch.setattr("src.diagnostics.TSHARK", tmp_path / "absent-tshark")
+    monkeypatch.setattr("src.diagnostics.TCPDUMP", (tmp_path / "absent-tcpdump",))
+    monkeypatch.setattr("src.diagnostics.nmap_available", lambda: False)
     assert main(["doctor"]) == 0
     diagnostics = json.loads(capsys.readouterr().out)
     assert all(value["status"] == "missing" for value in diagnostics["optional"].values())
