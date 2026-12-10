@@ -217,7 +217,7 @@ class OperatorApp(App):
                         yield Label("Inventory sources · one FORMAT=PATH per line (nmap, tshark, zeek, suricata)")
                         yield TextArea(id="inventory-sources", soft_wrap=False)
                         yield Input(placeholder="Optional vendor-neutral advisory catalog", id="industrial-catalog")
-                    yield Static("", id="new-state", markup=False)
+                yield Static("", id="new-state", markup=False)
                 with Vertical(id="scope-actions", classes="actions"):
                     yield Button("Review scope", id="review-scope", variant="primary")
                     yield Button("Start assessment", id="start", disabled=True)
