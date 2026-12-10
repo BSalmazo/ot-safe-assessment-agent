@@ -69,13 +69,20 @@ def identify(raw):
     raise ValueError("Unsupported evidence format.")
 
 
-def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled=lambda: False, managed=False):
-    if not 1 <= len(paths) <= (MAX_MANAGED_SELECTION if managed else MAX_SELECTION):
+def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled=lambda: False, managed=False,
+                  acquired=b"", diagnostic=None):
+    if not 1 <= len(paths) + bool(acquired) <= (MAX_MANAGED_SELECTION if managed else MAX_SELECTION):
         raise IntakeError("Select between one and twelve evidence files.")
     items, cves = [], []
     seen = set()
     rejected = 0
-    remaining = MAX_SELECTED_BYTES
+    remaining = MAX_SELECTED_BYTES - len(acquired)
+    if acquired:
+        digest = sha256(acquired).hexdigest()
+        items.append(({"format": "pcap", "origin": "imported", "acquisition": "managed-interface",
+                       "channel": "traffic_capture", "automatic": True, "sha256": digest,
+                       "association": "address_matched", "adapter": "managed_passive_interface"}, acquired))
+        seen.add(digest)
     for index, path in enumerate(paths, 1):
         if cancelled():
             raise IntakeError("Evidence processing cancelled.")
@@ -84,6 +91,8 @@ def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled
             if managed:
                 remaining -= len(raw)
             fmt = identify(raw)
+            if path == diagnostic and fmt not in {"nodeset2", "industrial-json", "asset-csv"}:
+                raise ValueError("The registered diagnostic uses an unsupported format.")
             digest = sha256(raw).hexdigest()
             if fmt == "cve":
                 if len(raw) > MAX_CVE_BYTES:
@@ -100,6 +109,8 @@ def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled
                 "channel": channel, "automatic": True, "sha256": digest,
                 "association": "operator_bound" if fmt == "nodeset2" else "address_matched",
             }
+            if path == diagnostic:
+                row["adapter"] = "registered_engineering_export"
             large_capture = fmt in {"pcap", "pcapng"} and len(raw) > MAX_CAPTURE_BYTES
             if (fmt == "pcapng" or large_capture) and digest not in seen:
                 raw = offline_capture_fields(raw, target, prefix=large_capture, cancelled=cancelled)

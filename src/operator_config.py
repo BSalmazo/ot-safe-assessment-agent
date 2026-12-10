@@ -8,6 +8,8 @@ import re
 
 from .authorization import scope_from_policy, valid_ports
 from .contracts import Profile
+from .local_evidence import read_regular_file
+from .monitor_acquisition import valid_interface
 from .persistence import atomic_write_json
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -62,10 +64,32 @@ class RegisteredTarget:
 
 
 @dataclass(frozen=True)
+class AcquisitionSource:
+    interface: str | None = None
+    diagnostic: str | None = None
+
+
+def validate_source(value, source):
+    try:
+        target = ip_address(value)
+    except ValueError as error:
+        raise ConfigError("Acquisition sources require a literal IP.") from error
+    if (str(target) != value or "%" in value or target.is_multicast or target.is_unspecified
+            or (source.interface is None and source.diagnostic is None)
+            or (source.interface is not None and
+                (not valid_interface(source.interface) or target.is_loopback != (source.interface == "lo")))
+            or (source.diagnostic is not None and
+                (not _path_field(source.diagnostic) or not Path(source.diagnostic).is_absolute()))):
+        raise ConfigError("Invalid acquisition source. Use an exact IP, dedicated interface, or absolute diagnostic path.")
+    return source
+
+
+@dataclass(frozen=True)
 class OperatorConfig:
     path: Path
     preferences: Preferences = field(default_factory=Preferences)
     targets: dict[str, RegisteredTarget] = field(default_factory=dict)
+    sources: dict[str, AcquisitionSource] = field(default_factory=dict)
 
     @property
     def sessions_path(self) -> Path:
@@ -74,6 +98,10 @@ class OperatorConfig:
     @property
     def reports_dir(self) -> Path:
         return (self.path.parent / self.preferences.reports_dir).resolve()
+
+    @property
+    def sources_path(self) -> Path:
+        return self.path.with_name(self.path.name + ".sources.json")
 
     def request(self, selection: str, mode: Mode | None = None,
                 checks: tuple[FollowUp, ...] = ()) -> TargetRequest:
@@ -97,6 +125,12 @@ class OperatorConfig:
             })
         except OSError as error:
             raise ConfigError("Could not save configuration.") from error
+
+    def store_sources(self) -> None:
+        try:
+            atomic_write_json(self.sources_path, {ip: asdict(source) for ip, source in self.sources.items()})
+        except OSError as error:
+            raise ConfigError("Could not save acquisition source bindings.") from error
 
 
 def default_config_path() -> Path:
@@ -143,6 +177,14 @@ def validate_target(name: str, target: RegisteredTarget) -> RegisteredTarget:
 
 def load_config(path: Path, *, allow_missing: bool = False) -> OperatorConfig:
     path = path.expanduser().absolute()
+    empty = OperatorConfig(path)
+    try:
+        source_data = json.loads(read_regular_file(empty.sources_path, 262_144))
+        sources = {ip: validate_source(ip, AcquisitionSource(**entry)) for ip, entry in source_data.items()}
+    except FileNotFoundError:
+        sources = {}
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as error:
+        raise ConfigError("Invalid acquisition source bindings.") from error
     try:
         with path.open("rb") as stream:
             raw = stream.read(262_145)
@@ -150,8 +192,8 @@ def load_config(path: Path, *, allow_missing: bool = False) -> OperatorConfig:
             raise ValueError("config too large")
         data = json.loads(raw)
     except FileNotFoundError as error:
-        if allow_missing:
-            return OperatorConfig(path)
+        if allow_missing or sources:
+            return OperatorConfig(path, sources=sources)
         raise ConfigError("Configuration missing. Run otsafe config init, then otsafe config add.") from error
     except (OSError, ValueError, RecursionError) as error:
         raise ConfigError("Could not read configuration JSON.") from error
@@ -163,7 +205,7 @@ def load_config(path: Path, *, allow_missing: bool = False) -> OperatorConfig:
         prefs = Preferences(**data.get("preferences", {}))
         targets = {name: validate_target(name, RegisteredTarget(**value))
                    for name, value in data["targets"].items()}
-        return OperatorConfig(path, validate_preferences(prefs), targets)
+        return OperatorConfig(path, validate_preferences(prefs), targets, sources)
     except ConfigError:
         raise
     except (TypeError, KeyError, AttributeError, ValueError) as error:

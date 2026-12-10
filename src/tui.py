@@ -1219,6 +1219,7 @@ class OperatorApp(App):
                 raise ConfigError("Select up to twelve evidence files.")
             plan = propose(ip, mode, port=int(port) if port else None, allow_public=None, checks=checks, offline=offline,
                            reuse_reviewed=not (selected or bundle or evidence or inventory or capture),
+                           sources=load_config(self.config_path, allow_missing=True).sources,
                            name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
@@ -1380,6 +1381,7 @@ class OperatorApp(App):
         evidence = sum(row.get("confidence") != "unknown" for row in state.get("facts", ()))
         observations = sum(row.get("field") == "tcp_observation" for row in state.get("facts", ()))
         stage = {"validating": "Validating scope", "authorized": "Scope authorized",
+                 "monitor_ready": "Collecting passive observations",
                  "observation": "Collecting observations"}.get(event.stage, "Processing")
         text = (
             f"Stage: {stage}\n"

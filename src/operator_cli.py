@@ -1,6 +1,7 @@
 """Installed operator CLI. Optional UI modules are loaded only for tui."""
 import argparse
 from dataclasses import asdict, replace
+from ipaddress import ip_address
 import json
 from pathlib import Path
 import sys
@@ -10,7 +11,8 @@ from .adaptive_state import Question
 from .brain import explain_assessment
 from .contracts import Profile
 from .operator_config import (
-    ConfigError, RegisteredTarget, default_config_path, load_config, validate_preferences, validate_target,
+    AcquisitionSource, ConfigError, RegisteredTarget, default_config_path, load_config, validate_preferences,
+    validate_source, validate_target,
 )
 from .operator_reports import read_report, report_paths
 from .target_cli import add_target_arguments, run_request
@@ -105,11 +107,16 @@ def _parser() -> argparse.ArgumentParser:
     preferences.add_argument("--output-format", choices=("plain", "json"))
     preferences.add_argument("--reports-dir")
     preferences.add_argument("--ai-model", help="Model preference only; does not enable provider calls")
+    acquisition = actions.add_parser("source", help="Bind a passive acquisition source to one exact IP")
+    acquisition.add_argument("ip")
+    acquisition.add_argument("--interface", help="Approved local observation interface")
+    acquisition.add_argument("--diagnostic", type=Path, help="Local vendor engineering export for this IP")
+    acquisition.add_argument("--remove", action="store_true", help="Revoke this IP's acquisition source binding")
     return parser
 
 
 def _config_command(args, path: Path) -> int:
-    config = load_config(path, allow_missing=args.action in {"init", "add"})
+    config = load_config(path, allow_missing=args.action in {"init", "add", "source"})
     if args.action == "init":
         if not path.exists():
             config.store()
@@ -136,11 +143,29 @@ def _config_command(args, path: Path) -> int:
                   if getattr(args, key) is not None}
         replace(config, preferences=validate_preferences(replace(config.preferences, **values))).store()
         print(config.path)
+    elif args.action == "source":
+        try:
+            ip = str(ip_address(args.ip))
+        except ValueError as error:
+            raise ConfigError("Acquisition sources require a literal IP.") from error
+        if args.remove:
+            if args.interface or args.diagnostic:
+                raise ConfigError("Choose removal or a source binding.")
+            if ip not in config.sources:
+                raise ConfigError("No acquisition source is registered for this IP.")
+            replace(config, sources={key: value for key, value in config.sources.items() if key != ip}).store_sources()
+            print("Acquisition source binding revoked.")
+        else:
+            diagnostic = str(args.diagnostic.expanduser().absolute()) if args.diagnostic else None
+            source = validate_source(ip, AcquisitionSource(args.interface, diagnostic))
+            replace(config, sources=config.sources | {ip: source}).store_sources()
+            print("Acquisition source bound. The assessment still requires scope approval.")
     else:
         print(json.dumps({
             "schema_version": 1,
             "preferences": asdict(config.preferences),
             "targets": {name: asdict(target) for name, target in config.targets.items()},
+            **({"sources": {ip: asdict(source) for ip, source in config.sources.items()}} if config.sources else {}),
         }, indent=2))
     return 0
 
@@ -185,7 +210,11 @@ def _assess(args, path: Path) -> int:
         registered = args.target in config.targets or any(
             row.ip == args.target for row in config.targets.values()
         )
-        if registered and not (args.review or args.offline):
+        try:
+            has_source = str(ip_address(args.target)) in config.sources
+        except ValueError:
+            has_source = False
+        if registered and not (args.review or args.offline or (has_source and args.tcp_port is None)):
             if args.allow_public or args.tcp_port is not None or args.advisories_online:
                 raise ConfigError("Saved scopes cannot be expanded. Use the existing authorized scope.")
             request = config.request(args.target, args.mode, checks)
@@ -193,6 +222,7 @@ def _assess(args, path: Path) -> int:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
                            allow_public=args.allow_public, checks=checks, offline=args.offline,
                            public_advisories=args.advisories_online,
+                           sources=config.sources,
                            reuse_reviewed=not (args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            name=parent["alias"] if parent else None)
             if args.review:

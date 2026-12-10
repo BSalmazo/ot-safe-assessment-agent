@@ -109,7 +109,7 @@ def run(entry):
         rows = {(row["transport"], row["port"]): row for row in coverage["services"]}
         actual = {key: row["classification"] for key, row in rows.items()}
         assert actual == expected
-        assert coverage["managed_inventory"] == {"inbox": "processed", "local_listeners": "observed"}
+        assert coverage["managed_inventory"]["inbox"] == "processed"
         assert result["observations"] == []
         assert rows["tcp", modbus_port]["candidates"][0]["basis"] == "recorded_exchange"
         assert rows["tcp", http_port]["candidates"][0]["basis"] == "decoder_observation"

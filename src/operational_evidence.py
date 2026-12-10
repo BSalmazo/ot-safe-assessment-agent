@@ -187,6 +187,8 @@ def project_operational(prepared, target, *, advisory_inputs=(), now=None, cance
                    "freshness": _freshness(stamp, now)}
         if automatic:
             receipt.update(automatic=True, association=row["association"])
+        if row.get("adapter"):
+            receipt["adapter"] = row["adapter"]
         if row.get("converted_format"):
             receipt["converted_format"] = row["converted_format"]
         if row.get("capture_prefix_limit"):

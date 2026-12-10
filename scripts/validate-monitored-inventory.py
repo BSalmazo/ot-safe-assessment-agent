@@ -47,11 +47,12 @@ def record_packets(listener, stop, frames):
         frames[packet[9]].append(pack("<IIII", seconds, fraction // 1000, len(packet), len(packet)) + packet)
 
 
-def run(entry):
+def run(entry, *, managed=False):
     with TemporaryDirectory() as working, ExitStack() as stack:
         root = Path(working)
         inbox = root / "monitoring" / TARGET
-        inbox.mkdir(parents=True)
+        if not managed:
+            inbox.mkdir(parents=True)
         http_servers = [stack.enter_context(HTTPServer((TARGET, 0), _Handler)) for _ in range(2)]
         tcp_modbus = stack.enter_context(TCPServer((TARGET, 0), _ModbusIdentityLab))
         tcp_opaque = [stack.enter_context(TCPServer((TARGET, 0), OpaqueTCP)) for _ in range(2)]
@@ -73,20 +74,25 @@ def run(entry):
             **{("tcp", port): "unidentified" for port in unknown_tcp_ports},
             **{("udp", port): "unidentified" for port in unknown_udp_ports},
         }
-        recorder = stack.enter_context(socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)))
-        recorder.bind(("lo", 0x0800))
-        recorder.settimeout(.1)
-        stop = Event()
-        frames = {6: [], 17: []}
-        worker = Thread(target=record_packets, args=(recorder, stop, frames), daemon=True)
-        worker.start()
-        stack.callback(worker.join, 1)
-        stack.callback(stop.set)
+        if not managed:
+            recorder = stack.enter_context(socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)))
+            recorder.bind(("lo", 0x0800))
+            recorder.settimeout(.1)
+            stop = Event()
+            frames = {6: [], 17: []}
+            worker = Thread(target=record_packets, args=(recorder, stop, frames), daemon=True)
+            worker.start()
+            stack.callback(worker.join, 1)
+            stack.callback(stop.set)
 
         base = [entry, "--config", str(root / "config.json")]
         scope = json.loads(check_output([*base, TARGET, "--review", "--format", "json"], cwd=root, timeout=10))
         assert scope["tcp_ports"] == []
-        assert not (root / "sessions.sqlite3").exists() and not list(inbox.iterdir())
+        assert not (root / "sessions.sqlite3").exists()
+        if managed:
+            assert scope["monitor_interface"] == "lo" and not list(root.iterdir())
+        else:
+            assert not list(inbox.iterdir())
         with Popen([*base, TARGET, "--approve", "--events", "--format", "json"], cwd=root,
                    stdout=PIPE, stderr=PIPE, bufsize=0) as process, DefaultSelector() as selector:
             try:
@@ -95,7 +101,7 @@ def run(entry):
                     line = process.stderr.readline()
                     if not line:
                         raise AssertionError("Assessment exited before authorizing its scope.")
-                    if json.loads(line).get("stage") == "authorized":
+                    if json.loads(line).get("stage") == ("monitor_ready" if managed else "authorized"):
                         break
                 else:
                     raise TimeoutError("Assessment did not authorize its scope.")
@@ -122,16 +128,16 @@ def run(entry):
                         client.sendto(b"lab datagram", (TARGET, port))
                         assert client.recvfrom(128)[0] == b"opaque udp"
 
-                # The recorder captures actual kernel-delivered IP packets. A
-                # short drain lets the thread consume the last UDP response.
-                worker.join(.2)
-                stop.set()
-                worker.join(1)
-                assert not worker.is_alive() and all(frames.values())
-                for protocol, packets in frames.items():
-                    partial = inbox / f".{protocol}.partial"
-                    partial.write_bytes(pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + b"".join(packets))
-                    partial.rename(inbox / f"{protocol}.pcap")
+                if not managed:
+                    # Let the independent recorder drain and publish its receipts.
+                    worker.join(.2)
+                    stop.set()
+                    worker.join(1)
+                    assert not worker.is_alive() and all(frames.values())
+                    for protocol, packets in frames.items():
+                        partial = inbox / f".{protocol}.partial"
+                        partial.write_bytes(pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 101) + b"".join(packets))
+                        partial.rename(inbox / f"{protocol}.pcap")
                 output, diagnostics = process.communicate(timeout=10)
                 if process.returncode:
                     raise AssertionError(f"Assessment exit code {process.returncode}: {diagnostics.decode()}")
@@ -145,7 +151,15 @@ def run(entry):
         rows = {(row["transport"], row["port"]): row for row in coverage["services"]}
         assert {key: row["classification"] for key, row in rows.items()} == expected
         assert not result["observations"] and coverage["managed_inventory"]["local_listeners"] == "monitor_scope"
-        assert coverage["managed_inventory"]["monitor"] == "receipts_available"
+        operational = result["identification"]["operational"]
+        if managed:
+            assert coverage["managed_inventory"]["managed_capture"] == "observed"
+            assert not (root / "monitoring").exists() and not (root / "evidence").exists()
+            receipt, = operational["sources"]
+            assert receipt["adapter"] == "managed_passive_interface"
+            assert not list(root.rglob("*.pcap"))
+        else:
+            assert coverage["managed_inventory"]["monitor"] == "receipts_available"
         assert all(any(state["state"] == "syn_ack_observed" for state in rows["tcp", port]["states"])
                    for port in (*http_ports, mp, *unknown_tcp_ports))
         assert all(any(state["state"] == "datagram_reply_pattern" for state in rows["udp", port]["states"])
@@ -158,13 +172,25 @@ def run(entry):
         review = next(row for row in result["assessment_state"]["reviews"] if row["check"] == "firmware_advisories")
         assert review["status"] == "needs_evidence"
         assert silent.getsockname()[1] not in {port for transport, port in rows if transport == "tcp"}
+        if managed:
+            diagnostic = Path(__file__).resolve().parents[1] / "data/identification_fixtures/device.nodeset2.xml"
+            check_output([*base, "config", "source", TARGET, "--diagnostic", str(diagnostic)], cwd=root, timeout=10)
+            follow_up = json.loads(check_output([*base, TARGET, "--approve", "--format", "json"], cwd=root, timeout=10))
+            fields = follow_up["industrial"]["fields"]
+            assert fields["manufacturer"]["value"] == "Siemens"
+            assert fields["software_version"]["value"] == "5.1.0" and fields["firmware"]["value"] is None
+            assert not follow_up["observations"]
+            detail, = follow_up["identification"]["operational"]["sources"]
+            assert detail["adapter"] == "registered_engineering_export"
+            print("Registered OPC UA export acquired with scoped provenance and firmware left unknown.")
         print(json.dumps({"ground_truth_services": len(expected) + 1, "services_with_observed_traffic": len(expected),
                           "inventory_matches": len(rows),
                           "known_protocol_matches": sum(row["classification"] != "unidentified" for row in rows.values()),
                           "unknown_services_preserved": sum(row["classification"] == "unidentified" for row in rows.values()),
                           "silent_services_outside_capture_coverage": 1, "assessment_target_connections": 0,
-                          "captured_packets": sum(map(len, frames.values())), "monitor_files": len(frames)}, indent=2))
+                          "captured_packets": sum(row["scoped_packets"] for row in operational["captures"]),
+                          "acquisition": "managed" if managed else "external_receipts"}, indent=2))
 
 
 if __name__ == "__main__":
-    run(str(Path(sys.argv[1]).absolute()) if len(sys.argv) > 1 else "otsafe")
+    run(str(Path(sys.argv[1]).absolute()) if len(sys.argv) > 1 else "otsafe", managed="--managed" in sys.argv[2:])

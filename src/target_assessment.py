@@ -18,6 +18,7 @@ from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
 from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
+from .monitor_acquisition import capture_passively, valid_interface
 from .operational_advisories import correlate_cve_records
 from .operational_evidence import load_operational
 from .evidence_intake import IntakeError, read_selected
@@ -86,6 +87,9 @@ def assess_target(
         or type(request.reuse_reviewed_evidence) is not bool
         or type(request.managed_inventory) is not bool
         or type(request.public_advisories) is not bool
+        or (request.monitor_interface is not None and (not request.managed_inventory or not valid_interface(request.monitor_interface)))
+        or (request.diagnostic_source is not None and (not request.managed_inventory
+            or not isinstance(request.diagnostic_source, Path) or not request.diagnostic_source.is_absolute()))
         or (request.managed_inventory and (request.live or request.ports or request.fixture is not None))
         or type(request.capture_synthetic) is not bool
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
@@ -157,6 +161,11 @@ def assess_target(
             return finish(RunStatus.DENIED, decision.code)
         if (request.managed_inventory or request.public_advisories) and request.approved is not True:
             return finish(RunStatus.DENIED, DecisionCode.APPROVAL_REQUIRED)
+        if (request.monitor_interface or request.diagnostic_source) and (
+            scope.asset_ids != {asset.asset_id} or len(scope.networks) != 1
+            or next(iter(scope.networks)).prefixlen != asset.address.max_prefixlen
+        ):
+            return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
 
     authorized = True
     offline_files_only = not request.live and request.fixture is None and (request.inventory or request.capture is not None or request.evidence_bundle is not None or request.evidence_files)
@@ -188,7 +197,25 @@ def assess_target(
                                         cancelled=cancelled)
         elif request.managed_inventory and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
                                                 or request.identity_evidence or request.siemens_evidence):
-            operational, managed = inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled) if evidence_workspace else (None, {"inbox": "unavailable"})
+            receipt = None
+            if request.monitor_interface and not cancelled():
+                receipt = capture_passively(asset.address, request.monitor_interface, cancelled=cancelled,
+                                            ready=lambda: emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="monitor_ready")))
+            operational, managed = (inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled,
+                                                  acquired=receipt.data if receipt else b"", diagnostic=request.diagnostic_source)
+                                    if evidence_workspace else (None, {"inbox": "unavailable"}))
+            if receipt:
+                decoded = operational and any(row.get("adapter") == "managed_passive_interface"
+                                              for row in operational.data["sources"])
+                managed["managed_capture"] = "capture_not_decoded" if receipt.data and not decoded else receipt.status
+                if receipt.dropped:
+                    managed["capture_dropped_packets"] = receipt.dropped
+            elif not request.monitor_interface:
+                managed["managed_capture"] = "no_approved_interface"
+            if request.diagnostic_source:
+                found = operational and any(row.get("adapter") == "registered_engineering_export"
+                                            for row in operational.data["sources"])
+                managed["registered_diagnostic"] = "processed" if found else "unavailable"
         if operational and request.engineering_reference:
             operational.data["equipment_validation"] = compare_engineering_reference(
                 request.engineering_reference, asset.address, operational
@@ -248,7 +275,8 @@ def assess_target(
         if request.managed_inventory:
             if cancelled():
                 listeners, local_status = None, "cancelled"
-            elif managed and "monitor" in managed:
+            elif managed and ("monitor" in managed or managed.get("managed_capture") in
+                              {"observed", "packet_limit_reached", "capture_not_decoded"}):
                 listeners, local_status = None, "monitor_scope"
             else:
                 listeners, local_status = loopback_listeners(asset.address)

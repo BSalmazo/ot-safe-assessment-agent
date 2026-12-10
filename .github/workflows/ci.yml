@@ -21,6 +21,8 @@ jobs:
           python3 -m venv /tmp/otsafe-monitor-lab
           /tmp/otsafe-monitor-lab/bin/pip install .
           /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tcpdump
+          /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe --managed
   test:
     strategy:
       fail-fast: false

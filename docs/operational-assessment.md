@@ -1,12 +1,23 @@
 # Operational assessment
 
-Run `otsafe`, choose **Operational assessment**, enter the exact authorized IP and review the scope. Full is the first-run default. The ordinary workflow reads existing authorized evidence and reports any missing coverage. The optional active TCP port enables a single connection attempt. An approved scope displays the operation and destination before work starts.
+Run `otsafe`, choose **Operational assessment**, enter the exact authorized IP and review the scope. Full is the first-run default. The ordinary workflow acquires evidence from a visible, approved passive source when available. The optional active TCP port enables a separate single connection attempt. The scope displays the operation and destination before work starts.
 
 ### Automatically available sources
 
+The managed Linux collector starts and stops the optional system `tcpdump` with an exact-host TCP/UDP filter. It reads up to 1,024 packet headers and bounded prefixes for three seconds, using existing capture privileges. Packet bytes stay in memory and reports retain derived observations. An exact loopback IP can use `lo` without configuration. For a remote target, bind a dedicated local interface with authorized visibility of the target traffic, such as a switch mirror or TAP. The collector leaves promiscuous mode under the network administrator's control and reports missing permissions, missing packets and packet loss where available.
+
+```bash
+otsafe config source "$authorized_ip" --interface "$approved_interface" --diagnostic /path/to/device.nodeset2.xml
+otsafe "$authorized_ip" --review
+```
+
+The interface and local diagnostic path can be registered independently. The operator then needs only the target IP and scope approval. A registered OPC UA DI NodeSet2 engineering export is bound by the operator to that IP. The parser reads supported device and software fields and discards serial numbers. It never uses the export to open a live vendor session. Keep the export current through the approved engineering or asset-management system. Use `otsafe config source "$authorized_ip" --remove` to revoke the binding. Back up the adjacent `config.json.sources.json` alongside the existing operator configuration. The separate file keeps older installers and rollback versions compatible.
+
+An IP alone does not provide passive visibility of a remote switched network. If the assessment host cannot see the target traffic, use an approved mirror/TAP, the external monitor receipts below, or authorized engineering exports. A silent service remains outside traffic coverage even on a valid observation interface.
+
 The evidence inbox is `evidence/<canonical-IP>/` beside the operator configuration file. Place approved exports for that IP there as local regular files. Supported inputs include Nmap XML, TShark, Zeek and Suricata exports, supported packet captures, engineering records and published CVE Record Format 5 documents. Full and Interactive can also reuse eligible saved evidence when the inbox supplies none. See the [inventory format guide](inventory-evidence.md).
 
-For an approved external monitor, configure an exact-IP receipt directory at `monitoring/<canonical-IP>/` beside that same config file. Have the recorder write a temporary hidden file and atomically rename each completed export into that directory. The authorized passive run allows three seconds for receipts and processes both directories together. The aggregate limits are 32 files, 32 MiB and 1,024 imported inventory rows. Coverage identifies rejected inputs and the absence of monitor receipts. The workbench does not start the monitor or generate target traffic.
+For an approved external monitor, configure an exact-IP receipt directory at `monitoring/<canonical-IP>/` beside that same config file. Have the recorder write a temporary hidden file and atomically rename each completed export into that directory. The authorized passive run allows three seconds for external receipts and processes both directories together. The aggregate limits are 32 files, 32 MiB and 1,024 imported inventory rows. Coverage identifies rejected inputs and the absence of monitor receipts. The passive workflow generates no target traffic.
 
 Without a configured monitor, Linux can inventory TCP listeners and unconnected UDP sockets explicitly bound to the exact loopback IP in the assessment process's namespace. Reports distinguish local bindings, observed TCP responses, UDP reply patterns, imported decoder observations and recorded protocol exchanges. Silent services are outside passive traffic coverage. When no eligible source covers a remote IP, the report records a partial assessment with the missing prerequisite.
 

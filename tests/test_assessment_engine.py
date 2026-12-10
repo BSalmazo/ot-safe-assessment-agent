@@ -1,6 +1,8 @@
 """Verify passive intake authorization and identifier-only public research."""
 from datetime import UTC, datetime
+from dataclasses import replace
 import json
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +11,8 @@ from src.research_connectors import ResearchEngine
 from src.target_assessment import assess_target
 from src.target_models import Mode
 from src.assessment_plan import propose
+from src.monitor_acquisition import CaptureReceipt
+from src.operator_config import AcquisitionSource
 
 
 def test_passive_approval_and_remote_coverage(tmp_path, monkeypatch, capsys):
@@ -100,3 +104,46 @@ def test_managed_inventory_keeps_valid_receipts_across_both_sources(tmp_path, mo
     assert state["managed_inventory"]["rejected_files"] == 2
     assert {row["port"] for row in state["services"]} == set(range(20000, 20140))
     assert all(row["classification"] == "unidentified" for row in state["services"])
+
+
+def test_managed_monitor_scope_and_registered_opc_ua_diagnostic(tmp_path, monkeypatch, capsys):
+    target = "192.0.2.61"
+    diagnostic = Path(__file__).resolve().parents[1] / "data/identification_fixtures/device.nodeset2.xml"
+    cfg = str(tmp_path / "config.json")
+    assert main(["--config", cfg, "config", "source", target, "--interface", "mirror0",
+                 "--diagnostic", str(diagnostic)]) == 0
+    assert main(["--config", cfg, "config", "init"]) == 0
+    assert set(json.loads(Path(cfg).read_text())) == {"schema_version", "targets", "preferences"}
+    capsys.readouterr()
+    args = ["--config", cfg, target, "--format", "json"]
+    attempts = []
+
+    def observe(address, interface, **kwargs):
+        attempts.append((str(address), interface))
+        return CaptureReceipt("no_visible_packets")
+
+    monkeypatch.setattr("src.target_assessment.capture_passively", observe)
+    assert main(args + ["--review"]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["monitor_interface"] == "mirror0" and preview["tcp_ports"] == []
+    assert preview["diagnostic_source"] and not attempts
+    assert main(args) == 3 and not attempts
+    capsys.readouterr()
+
+    plan = propose(target, Mode.FULL, sources={target: AcquisitionSource("mirror0")})
+    approved = plan.authorize(True)
+    inline = approved.inline_policy
+    wide = replace(approved, inline_policy={**inline, "scope": {**inline["scope"], "allowed_subnets": ["192.0.2.0/24"]}})
+    assert not assess_target(wide, output_dir=tmp_path, evidence_workspace=tmp_path).authorized and not attempts
+
+    assert main(args + ["--approve"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    fields = result["industrial"]["fields"]
+    assert fields["manufacturer"]["value"] == "Siemens"
+    assert fields["software_version"]["value"] == "5.1.0"
+    assert fields["firmware"]["value"] is None
+    assert attempts == [(target, "mirror0")] and not result["observations"]
+    receipt, = result["identification"]["operational"]["sources"]
+    assert receipt["association"] == "operator_bound"
+    assert receipt["adapter"] == "registered_engineering_export"
+    assert "SYNTHETIC_IGNORED_SERIAL" not in repr(result)

@@ -7,7 +7,8 @@ from uuid import uuid4
 from .authorization import scope_from_policy, valid_ports
 from .assessment_review import MODE_DESCRIPTIONS
 from .managed_inventory import MONITOR_WINDOW
-from .operator_config import ConfigError, RegisteredTarget, validate_target
+from .monitor_acquisition import CAPTURE_SECONDS, PACKET_LIMIT
+from .operator_config import AcquisitionSource, ConfigError, RegisteredTarget, validate_target
 from .target_models import FollowUp, Mode, TargetRequest
 
 
@@ -25,7 +26,8 @@ class AssessmentPlan:
 
 def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool | None = False,
             checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None,
-            reuse_reviewed: bool = True, public_advisories: bool = False) -> AssessmentPlan:
+            reuse_reviewed: bool = True, public_advisories: bool = False,
+            sources: dict[str, AcquisitionSource] | None = None) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -50,9 +52,12 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
         scope_from_policy(request.inline_policy)
     except ConfigError as error:
         raise ConfigError("Scope is not eligible. Use a valid TCP port and explicitly opt in for a public IP.") from error
+    source = (sources or {}).get(address) if managed and reuse_reviewed else None
+    interface = source.interface if source and source.interface else "lo" if managed and reuse_reviewed and parsed.is_loopback else None
+    diagnostic = Path(source.diagnostic) if source and source.diagnostic else None
     reuse_reviewed = reuse_reviewed and mode is not Mode.QUICK and not offline
     request = replace(request, approved=False, reuse_reviewed_evidence=reuse_reviewed, managed_inventory=managed,
-                      public_advisories=public_advisories)
+                      public_advisories=public_advisories, monitor_interface=interface, diagnostic_source=diagnostic)
     summary = {
         "target": address,
         "mode": mode.value,
@@ -70,6 +75,12 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
         "reuse_reviewed_evidence": reuse_reviewed,
         "approval": "one run only",
     }
+    if interface:
+        summary["monitor_interface"] = interface
+        summary["operation"] = f"Passive capture on {interface} · {CAPTURE_SECONDS} seconds, up to {PACKET_LIMIT} packets, exact IP only."
+    if diagnostic:
+        summary["diagnostic_source"] = True
+        summary["operation"] += " Read the registered local diagnostic export."
     return AssessmentPlan(request, public, summary)
 
 

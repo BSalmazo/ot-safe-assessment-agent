@@ -69,6 +69,8 @@ class TargetRequest:
     reuse_reviewed_evidence: bool = False
     managed_inventory: bool = False
     public_advisories: bool = False
+    monitor_interface: str | None = None
+    diagnostic_source: Path | None = None
 
 
 @dataclass(frozen=True)

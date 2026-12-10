@@ -52,3 +52,7 @@ The installed acceptance harness independently starts HTTP and Modbus lab respon
 ## Network inventory milestone
 
 The IP-first passive scope accepts actual capture receipts published by a separately authorized recorder into the exact-IP monitor directory during the assessment. Static evidence and monitor receipts are processed together, and invalid individual inputs are reported without discarding valid neighbors. Recorded TCP SYN/ACK responses and UDP reply patterns add transport evidence. Paired HTTP start lines and the existing Modbus parser identify recorded protocols without relying on default ports. The installed acceptance harness starts from an empty session store and an empty receipt directory. It compares genuine loopback traffic with the services configured independently by the lab. One silent listener tests the boundary of passive observation.
+
+## Operational evidence acquisition milestone
+
+The authorized passive assessment can now manage the collector itself. On loopback, the installed lab starts from an empty workspace, generates traffic only after the collector reports readiness, and feeds the captured evidence directly into the existing analysis stages. Remote acquisition requires an exact-IP source binding to an interface with approved network visibility and existing capture permissions. Optional registered OPC UA DI and structured engineering exports flow into device intelligence without a manual import at each assessment. No live vendor-session adapter or active discovery was added.

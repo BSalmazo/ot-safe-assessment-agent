@@ -13,6 +13,8 @@ def event_text(event: RunEvent) -> str:
         return f"Authorized · {event.total} port(s) in scope" if event.total else "Authorized · local evidence only"
     if event.stage == "evidence_imported":
         return "Imported and correlated scoped evidence"
+    if event.stage == "monitor_ready":
+        return "Collecting passive observations on the approved interface"
     if event.stage == "observation":
         return f"Observed {event.completed}/{event.total} port(s)"
     if event.stage == "validating":
@@ -220,6 +222,12 @@ def assessment_summary(state: dict) -> list[str]:
                      f"loopback listener table {managed['local_listeners'].replace('_', ' ')}")
         if managed.get("monitor"):
             lines.append("Approved monitor · " + managed["monitor"].replace("_", " "))
+        if managed.get("managed_capture"):
+            lines.append("Managed passive capture · " + managed["managed_capture"].replace("_", " "))
+        if managed.get("capture_dropped_packets"):
+            lines.append(f"The kernel dropped {managed['capture_dropped_packets']} capture packet(s). Coverage is incomplete.")
+        if managed.get("registered_diagnostic"):
+            lines.append("Registered diagnostic export · " + managed["registered_diagnostic"])
         if managed.get("rejected_files"):
             lines.append(f"Evidence files rejected · {managed['rejected_files']}. Review the inventory source input.")
     research = coverage.get("public_research")

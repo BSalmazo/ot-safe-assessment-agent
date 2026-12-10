@@ -22,7 +22,7 @@ def _approved_directory(root, target):
     return directory if directory.is_dir() else None
 
 
-def inbox_evidence(workspace, target, *, cancelled):
+def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None):
     coverage = {}
     try:
         inbox = _approved_directory(workspace / "evidence", target)
@@ -36,10 +36,10 @@ def inbox_evidence(workspace, target, *, cancelled):
                 sleep(min(0.1, remaining))
         if cancelled():
             return None, {"inbox": "cancelled", **coverage}
-        if inbox is None and monitor is None:
+        if inbox is None and monitor is None and not acquired and diagnostic is None:
             return None, {"inbox": "absent"}
-        paths = []
-        size = 0
+        paths = [diagnostic] if diagnostic else []
+        size = len(acquired)
         rejected = 0
         for directory in (inbox, monitor):
             if directory is None:
@@ -54,19 +54,23 @@ def inbox_evidence(workspace, target, *, cancelled):
                 if not stat.S_ISREG(info.st_mode):
                     rejected += 1
                     continue
+                if path in paths:
+                    continue
                 paths.append(path)
                 size += info.st_size
-                if len(paths) > MAX_MANAGED_SELECTION or size > MAX_SELECTED_BYTES:
+                if len(paths) + bool(acquired) > MAX_MANAGED_SELECTION or size > MAX_SELECTED_BYTES:
                     return None, {"inbox": "limit_exceeded", **coverage}
             if directory == monitor:
                 coverage["monitor"] = "receipts_available" if len(paths) > previous else "no_receipts"
-        if not paths:
+        if not paths and not acquired:
             return None, {"inbox": "rejected" if rejected else "empty", **coverage}
-        result = read_selected(tuple(sorted(paths)), target, managed=True, cancelled=cancelled)
+        result = read_selected(tuple(sorted(paths)), target, managed=True, cancelled=cancelled,
+                               acquired=acquired, diagnostic=diagnostic)
         rejected += result.data["rejected_files"]
         if rejected:
             coverage["rejected_files"] = rejected
-        return result, {"inbox": "partial" if rejected else "processed", **coverage}
+        status = "partial" if rejected else "absent" if inbox is None and monitor is None else "processed"
+        return result, {"inbox": status, **coverage}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return None, {"inbox": "rejected", **coverage}
 
