@@ -104,7 +104,7 @@ def operational_lines(view: dict) -> list[str]:
     lines = ["Operational evidence · historical observations"]
     lines.extend(
         f"  {item['reference']} · {item['acquisition']} · {item['format']} · {item['origin']} · "
-        f"{item['freshness']} · {item['acquired_at']}"
+        f"{item['freshness']} · {item['acquired_at'] or 'date unavailable'}"
         + (" · target absent" if item.get("matched_target") is False else "")
         for item in sources
     )
@@ -117,6 +117,19 @@ def operational_lines(view: dict) -> list[str]:
         for row in operational["cve_records"]
     )
     return lines
+
+
+def equipment_lines(view):
+    operational = (view.get("identification") or {}).get("operational") or {}
+    comparison = operational.get("equipment_validation")
+    if not comparison:
+        return []
+    return ["Engineering reference comparison · physical interoperability unverified"] + [
+        f"  {row['field'].replace('_', ' ')} · {row['result'].replace('_', ' ')}"
+        f" · assessment {row['assessment_value'] or 'unknown'} · reference {row['reference_value'] or 'unknown'}"
+        for row in comparison["fields"]
+    ]
+
 
 def inventory_lines(view: dict) -> list[str]:
     inventory = (view.get("identification") or {}).get("inventory")

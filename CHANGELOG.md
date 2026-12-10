@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.10
+
+- Add direct evidence file selection, format recognition, duplicate detection and linked offline reports.
+- Process selected PCAPNG and larger captures offline with optional system TShark and disclose bounded sampling.
+- Compare operational evidence against a separate engineering reference without asserting physical compatibility.
+
 ## 2.0.0-rc.9
 
 - Introduce the primary Operational Assessment workflow with evidence acquisition receipts, stale and conflicting evidence, and provenance-aware device identity.

@@ -197,10 +197,34 @@ def _tshark(data, target):
                                  _timestamp(_one(layers, "frame.time_epoch")), target, flow=False, envelopes=envelopes)
 
 
+
+def _zeek_rows(data):
+    if not data.startswith(b"#separator "):
+        yield from _json_lines(data)
+        return
+    names = ()
+    path = None
+    for index, line in enumerate(data.decode("utf-8").splitlines()):
+        if index >= MAX_ROWS:
+            raise ValueError("Too many Zeek records.")
+        if index == 0 and line != r"#separator \x09":
+            raise ValueError("Expected Zeek tab-separated conn.log.")
+        if line.startswith("#path\t"):
+            path = line.split("\t", 1)[1]
+        elif line.startswith("#fields\t"):
+            names = tuple(line.split("\t")[1:])
+            if len(set(names)) != len(names):
+                raise ValueError("Duplicate Zeek field names.")
+        elif line and not line.startswith("#"):
+            fields = line.split("\t")
+            if path != "conn" or not names or len(fields) != len(names):
+                raise ValueError("Expected Zeek tab-separated conn.log.")
+            yield dict(zip(names, fields, strict=True))
+
 def _zeek(data, target):
-    for row in _json_lines(data):
+    for row in _zeek_rows(data):
         if not {"id.orig_h", "id.resp_h", "proto", "ts"} <= row.keys():
-            raise ValueError("Expected Zeek conn.log JSON.")
+            raise ValueError("Expected Zeek connection fields.")
         services = row.get("service")
         apps = tuple(dict.fromkeys(PROTOCOLS[name] for name in services.split(",") if name in PROTOCOLS)
                      ) if isinstance(services, str) else ()
@@ -250,13 +274,13 @@ def load_inventory(specs: tuple[str, ...], target) -> dict:
     return project_inventory(files(), target)
 
 
-def project_inventory(files, target):
+def project_inventory(files, target, *, allow_unmatched=False):
     sources = []
     endpoints = {}
     seen = {}
     for fmt, origin, data, provenance in files:
         digest = sha256(data).hexdigest()
-        key = fmt, digest
+        key = fmt, provenance.get("input_sha256", digest)
         if key in seen:
             if (origin, provenance) != seen[key]:
                 raise ValueError("Conflicting origin labels for the same inventory file.")
@@ -278,10 +302,10 @@ def project_inventory(files, target):
                 refs[source] = refs.get(source, 0) + 1
         except ET.ParseError as error:
             raise ValueError("Malformed Nmap XML.") from error
-        sources.append({"reference": source, "format": fmt, "origin": origin, "sha256": digest, "matched_target": matched,
+        sources.append({"reference": source, "format": fmt, "origin": origin, "sha256": key[1], "matched_target": matched,
                         "first_observed": min(times).isoformat() if times else None,
                         "last_observed": max(times).isoformat() if times else None, **provenance})
-    if not any(source["matched_target"] for source in sources):
+    if not allow_unmatched and not any(source["matched_target"] for source in sources):
         raise ValueError("Inventory evidence did not match the authorized target.")
     formats = {item["reference"]: item["format"] for item in sources}
     protocol_references = {}

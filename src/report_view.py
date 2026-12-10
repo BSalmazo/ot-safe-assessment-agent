@@ -78,10 +78,12 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
     operational = identification.get("operational") or {}
     if operational:
         items.append(Section("Operational acquisition receipts", (
-            "Origin and acquisition grouping are operator declarations. Digests bind the imported bytes.",
-        ), ("Reference", "Acquisition", "Format", "Origin", "Freshness", "Acquired at", "SHA-256"), tuple((
-            row["reference"], row["acquisition"], row["format"], row["origin"], row["freshness"],
-            row["acquired_at"], row["sha256"],
+            "Manifest origin and acquisition grouping are operator declarations. Direct imports share conservative traffic grouping.",
+            "Target association uses a recorded address when available. Diagnostics without an address use explicit operator association.",
+            "Digests bind the imported bytes.",
+        ), ("Reference", "Acquisition", "Format", "Origin", "Association", "Freshness", "Acquired at", "SHA-256"), tuple((
+            row["reference"], row["acquisition"], row["format"], row["origin"],
+            label(row.get("association"), "Manifest bound"), row["freshness"], label(row["acquired_at"]), row["sha256"],
         ) for row in operational["sources"])))
         for row in operational["captures"]:
             items.append(Section(f"Classic PCAP · {row['reference']}", (
@@ -286,7 +288,13 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
         operational_sections = (Section("Operational evidence", (
             "Historical exports and current TCP observations are shown separately.",
             "Simulated identity is excluded from operational device and advisory decisions.",
+            *(("Repeated files skipped: " + str(operational["duplicate_files_skipped"]),)
+              if operational.get("duplicate_files_skipped") else ()),
         ), ("Reference", "Format", "Origin", "Freshness", "Last observed or acquired"), scope_rows),)
+        prefixes = [f"{row['reference']} · first {row['capture_prefix_limit']} capture frames at most."
+                    for row in sources if row.get("capture_prefix_limit")]
+        if prefixes:
+            operational_sections += (Section("Bounded capture sampling", tuple(prefixes)),)
         if operational.get("envelopes"):
             operational_sections += (Section("Historical transport envelopes", (
                 "Envelope decoding establishes transport framing. Device identity and application protocol require separate evidence.",
@@ -299,6 +307,17 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             ), ("Protocol", "Recent operational acquisitions", "Receipts"), tuple((
                 row["application"], str(row["recent_operational_acquisitions"]), ", ".join(row["references"]),
             ) for row in operational["protocols"])),)
+    comparison = operational.get("equipment_validation")
+    if comparison:
+        counts = " · ".join(f"{label(name).capitalize()}: {count}" for name, count in comparison["counts"].items())
+        operational_sections += (Section("Engineering reference comparison", (
+            counts,
+            "The reference was supplied by the operator. Physical interoperability remains unverified.",
+            f"Reference SHA-256: {comparison['reference_sha256']}",
+        ), ("Field", "Engineering reference", "Assessment", "Result", "Evidence"), tuple((
+            label(row["field"]).capitalize(), label(row["reference_value"]), label(row["assessment_value"]),
+            label(row["result"]), ", ".join(row["evidence"]) or "None",
+        ) for row in comparison["fields"])),)
     recommended = []
     for row in _members(report.get("recommendations")):
         parts = [label(row.get("code")).capitalize(), str(row.get("rationale") or "")]

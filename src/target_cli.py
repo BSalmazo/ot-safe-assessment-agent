@@ -30,6 +30,11 @@ def add_target_arguments(parser: ArgumentParser, *, reusable: bool = False) -> N
     parser.add_argument("--siemens-evidence", type=Path, action="append", help="Target-bound normalized Siemens identity JSON; repeat to compare sources")
     parser.add_argument("--siemens-advisories", type=Path, help="Local structured Siemens advisory catalog")
     parser.add_argument("--advisory-catalog", type=Path, help="Optional offline advisory JSON catalog")
+    parser.add_argument("--evidence", type=Path, action="append", default=[], metavar="FILE",
+                        help="Recognize a selected local evidence file (repeatable)")
+    parser.add_argument("--evidence-simulated", action="store_true", help="Mark selected evidence files as simulated")
+    parser.add_argument("--engineering-reference", type=Path,
+                        help="Compare against a separate target-bound engineering CSV or diagnostic JSON")
     parser.add_argument("--evidence-bundle", type=Path, help="Local exact-target operational acquisition manifest")
     parser.add_argument("--inventory", metavar="FORMAT=PATH", action="append",
                         help="Import target-scoped Nmap XML, TShark fields, Zeek conn JSON or Suricata EVE (repeatable; prefix synthetic: for a lab recording)")
@@ -69,7 +74,8 @@ def run_target_command(args: Namespace) -> int:
         identity_evidence=args.identity_evidence,
         siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
         capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
-        industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle,
+        industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle, evidence_files=tuple(args.evidence),
+        evidence_simulated=args.evidence_simulated, engineering_reference=args.engineering_reference,
     ), output_dir=args.output_dir, events=args.events)
 
 

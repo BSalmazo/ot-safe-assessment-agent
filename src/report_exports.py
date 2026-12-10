@@ -50,6 +50,10 @@ def export_report(report: dict, format_name: str) -> tuple[str, bytes]:
         for source in operational.get("sources", ()):
             row("acquisition", source["reference"], source["sha256"], source["freshness"],
                 " · ".join((source["format"], source["origin"], source["acquisition"], source["acquired_at"])))
+        comparison = operational.get("equipment_validation") or {}
+        for item in comparison.get("fields", ()):
+            row("engineering_comparison", item["field"], item["assessment_value"], item["result"],
+                comparison["reference_sha256"])
         for candidate in operational.get("cve_records", ()):
             row("official_cve", candidate["identifier"], candidate["disposition"], "unverified",
                 candidate["official_reference"])

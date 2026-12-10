@@ -18,6 +18,8 @@ from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
 from .operational_advisories import correlate_cve_records
 from .operational_evidence import load_operational
+from .evidence_intake import IntakeError, read_selected
+from .equipment_validation import compare_engineering_reference
 from .industrial import Source as IndustrialSource, advisory_candidates as industrial_candidates
 from .industrial import import_evidence as import_industrial, summarize as summarize_industrial, from_diagnostics
 from .siemens_advisories import load_catalog as load_siemens_catalog
@@ -77,13 +79,19 @@ def assess_target(
         or not isinstance(request.industrial_evidence, tuple) or len(request.industrial_evidence) > 8
         or not isinstance(request.inventory, tuple) or len(request.inventory) > 8
         or any(not isinstance(source, str) or len(source) > 4096 for source in request.inventory)
-        or (request.industrial_catalog is not None and not (request.industrial_evidence or request.diagnostic_export or request.evidence_bundle))
-        or (request.evidence_bundle is not None and (request.inventory or request.industrial_evidence
+        or (request.industrial_catalog is not None and not (request.industrial_evidence or request.diagnostic_export or request.evidence_bundle or request.evidence_files))
+        or not isinstance(request.evidence_files, tuple) or len(request.evidence_files) > 12
+        or any(not isinstance(path, Path) for path in request.evidence_files)
+        or type(request.evidence_simulated) is not bool
+        or (request.evidence_simulated and not request.evidence_files)
+        or (request.evidence_bundle is not None and request.evidence_files)
+        or (request.engineering_reference is not None and not (request.evidence_files or request.evidence_bundle))
+        or ((request.evidence_bundle is not None or request.evidence_files) and (request.inventory or request.industrial_evidence
             or request.fixture is not None or request.capture is not None or request.diagnostic_export is not None
             or request.identity_evidence is not None or request.siemens_evidence))
         or (request.capture_synthetic and request.capture is None)
         or (request.live and (request.fixture is not None or request.capture is not None))
-        or (not request.live and not request.industrial_evidence and not request.inventory and all(source is None for source in (
+        or (not request.live and not request.industrial_evidence and not request.inventory and not request.evidence_files and all(source is None for source in (
             request.fixture, request.capture, request.diagnostic_export, request.evidence_bundle,
         )))
     ):
@@ -138,7 +146,7 @@ def assess_target(
             return finish(RunStatus.DENIED, decision.code)
 
     authorized = True
-    offline_files_only = not request.live and request.fixture is None and (bool(request.inventory) or request.capture is not None or request.evidence_bundle is not None)
+    offline_files_only = not request.live and request.fixture is None and (request.inventory or request.capture is not None or request.evidence_bundle is not None or request.evidence_files)
     observation_ports = () if offline_files_only else request.ports
     emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(observation_ports),
                   assessment_state=snapshot()))
@@ -158,7 +166,16 @@ def assess_target(
             raise ValueError("too many Siemens evidence sources")
         capture = analyze_capture(request.capture, asset.address, synthetic=request.capture_synthetic) if request.capture is not None else None
         diagnostics = load_diagnostic_export(request.diagnostic_export, asset) if request.diagnostic_export else ()
-        operational = load_operational(request.evidence_bundle, asset.address) if request.evidence_bundle else None
+        operational = None
+        if request.evidence_bundle:
+            operational = load_operational(request.evidence_bundle, asset.address)
+        elif request.evidence_files:
+            operational = read_selected(request.evidence_files, asset.address, simulated=request.evidence_simulated,
+                                        cancelled=cancelled)
+        if operational and request.engineering_reference:
+            operational.data["equipment_validation"] = compare_engineering_reference(
+                request.engineering_reference, asset.address, operational
+            )
         inventory = operational.inventory if operational else (
             load_inventory(request.inventory, asset.address) if request.inventory else None
         )
@@ -203,6 +220,8 @@ def assess_target(
         catalog = load_advisories(request.advisory_catalog) if (
             FollowUp.FIRMWARE_ADVISORIES in checks or (request.mode is Mode.INTERACTIVE and select_checks is not None)
         ) else ()
+    except IntakeError as error:
+        return finish(RunStatus.CANCELLED, "operator_cancelled") if cancelled() else finish(RunStatus.FAILED, str(error))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
@@ -242,7 +261,7 @@ def assess_target(
     observations = tuple(rows)
     if cancelled():
         status, reason = RunStatus.CANCELLED, "operator_cancelled"
-    elif status is RunStatus.SUCCEEDED and not remaining_ms():
+    elif status is RunStatus.SUCCEEDED and not offline_files_only and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
     elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
         PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED,
@@ -288,6 +307,15 @@ def assess_target(
             ("authorized offline evidence",), "defensive_recommendation",
             expected_impact="local review only; no target traffic",
         ),)
+    if request.live and asset.address.is_global and any(row.state is PortState.OPEN and row.origin is Origin.LIVE
+                                                        for row in observations):
+        recommendations += (Recommendation(
+            "review_public_access_boundary",
+            "A TCP handshake reached the scoped public port. Review whether the service should be reachable "
+            "from this vantage point and use an approved VPN, firewall or dedicated management network where appropriate.",
+            ("authorized network change control",), "defensive_recommendation",
+            expected_impact="local review and planning only",
+        ),)
     if operational:
         recommendations += (Recommendation(
             "review_operational_exposure",
@@ -296,6 +324,19 @@ def assess_target(
             ("current engineering inventory", "approved change control"), "defensive_recommendation",
             expected_impact="local review and planning only",
         ),)
+        identity = operational.identity
+        identity_checks = ("manufacturer", "product_family", "hardware_model", "firmware", "security_configuration")
+        missing = [field.replace("_", " ") for field in identity_checks
+                   if identity[field]["status"] in {"unknown", "conflicting"}
+                   or identity[field]["quality"] in {"stale", "undated"}]
+        if missing:
+            recommendations += (Recommendation(
+                "collect_engineering_identity",
+                "Obtain or refresh an authorized engineering export for " + ", ".join(missing)
+                + ". Compare it as a separate reference before deciding advisory applicability.",
+                ("official engineering diagnostics or approved inventory export",),
+                "defensive_recommendation", expected_impact="local review and planning only",
+            ),)
         if operational.data["cve_records"]:
             recommendations += (Recommendation(
                 "review_official_advisories",

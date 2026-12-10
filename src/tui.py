@@ -1,6 +1,7 @@
 """Textual adapter. It consumes requests, events and results from the shared engine."""
 from dataclasses import replace
 from datetime import UTC, datetime
+from ipaddress import ip_address
 import json
 from pathlib import Path
 import sqlite3
@@ -28,7 +29,7 @@ from .operator_config import ConfigError, RegisteredTarget, load_config, validat
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
+    equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -42,7 +43,7 @@ from .industrial_lab import list_adapters, run_lab, compare_recordings, save_rec
 from .external_lab import ADAPTERS as EXTERNAL_ADAPTERS
 from .report_exports import export_report
 from .report_view import Section, advisory_sections, evidence_sections, label, operation_summary, report_sections
-from .tui_components import ExportScreen, HelpScreen, Navigation, OfflineReview, ReportScroll, render_sections, section_body
+from .tui_components import EvidenceFilePicker, ExportScreen, HelpScreen, Navigation, OfflineReview, ReportScroll, render_sections, section_body
 
 
 NAVIGATION = (
@@ -89,6 +90,7 @@ class OperatorApp(App):
     ]
     CSS = """
     #inventory-sources { height: 6; }
+    #selected-evidence { height: 5; }
     Screen { background: #10191f; color: #e3edf2; }
     #app-header { background: #192a33; color: #b7eeea; height: 1; padding: 0 1; text-style: bold; }
     #workspace-context { height: 1; color: #bdcdd5; padding: 0 1; background: #14232b; }
@@ -138,6 +140,8 @@ class OperatorApp(App):
         self.running = False
         self.last_result = None
         self.reviewed = None
+        self.evidence_parent = None
+        self.evidence_directory = Path.cwd()
         self.session_id = None
         self.current_state = None
         self.current_target = ""
@@ -185,9 +189,18 @@ class OperatorApp(App):
                 with VerticalScroll(id="new-fields"):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
                     yield Input(placeholder="Target IP address", id="target-ip")
-                    yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
+                    yield Button("Add evidence file", id="choose-evidence")
+                    yield Label("Selected evidence files (one path per line)")
+                    yield TextArea(id="selected-evidence", soft_wrap=False)
+                    yield Static("", id="attachment-context", markup=False)
                     yield Checkbox("Analyze local evidence offline", id="industrial-offline")
+                    with Collapsible(title="Equipment validation"):
+                        yield Input(placeholder="Independent engineering CSV or diagnostic JSON", id="validation-reference")
+                        yield Button("Choose engineering reference", id="choose-reference")
+                        yield Static("Keep the reference separate from the assessed files. Comparisons are local.", classes="status")
                     with Collapsible(title="Advanced options and saved scopes"):
+                        yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
+                        yield Checkbox("Label selected evidence as simulated", id="selected-simulated")
                         yield Input(value="102", placeholder="TCP port", id="target-port")
                         yield Select([], prompt="Or select a saved authorized target", id="target")
                         yield Select([(mode.value.title(), mode.value) for mode in Mode], value="full", id="mode")
@@ -235,6 +248,7 @@ class OperatorApp(App):
                 with Horizontal(classes="actions"):
                     yield Button("Stop after current operation", id="cancel", disabled=True)
                     yield Button("Read report", id="progress-report")
+                    yield Button("Attach evidence", id="attach-evidence")
             with TabPane("Services", id="services"):
                 with VerticalScroll():
                     yield Static("Observed services", classes="section")
@@ -604,7 +618,12 @@ class OperatorApp(App):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         choice = event.button.id
         if choice == "menu-new":
+            self.clear_attachment()
             self.action_screen_tab("new")
+        elif choice in {"choose-evidence", "choose-reference"}:
+            self.choose_local_file(reference=choice == "choose-reference")
+        elif choice == "attach-evidence":
+            self.attach_evidence()
         elif choice == "open-device":
             self.action_screen_tab("siemens")
         elif choice == "resume-session":
@@ -1096,6 +1115,60 @@ class OperatorApp(App):
         except (ConfigError, ValueError) as error:
             message.update(str(error) if isinstance(error, ConfigError) else "Ports and budget must be integers.")
 
+    def choose_local_file(self, *, reference=False):
+        def selected(path):
+            if path is None:
+                return
+            self.evidence_directory = path.parent
+            if reference:
+                self.workbench.query_one("#validation-reference", Input).value = str(path)
+            else:
+                editor = self.workbench.query_one("#selected-evidence", TextArea)
+                existing = editor.text.splitlines()
+                if str(path) not in existing:
+                    editor.load_text("\n".join((*existing, str(path))))
+
+        self.push_screen(EvidenceFilePicker(self.evidence_directory), selected)
+
+    def clear_attachment(self):
+        self.evidence_parent = None
+        self.workbench.query_one("#attachment-context", Static).update("")
+
+    def attach_evidence(self):
+        status = self.workbench.query_one("#progress-state", Static)
+        if self.running or not self.session_id:
+            return
+        try:
+            record = self._store().get(self.session_id)
+            if not (record["result"] or {}).get("report_path"):
+                raise ConfigError("Open a completed assessment before attaching evidence.")
+            config = load_config(self.config_path, allow_missing=True)
+        except LOCAL_ERRORS:
+            status.update("Open a completed assessment before attaching evidence.")
+            return
+        saved = config.targets.get(record["alias"])
+        target = saved.ip if saved else self.current_target
+        try:
+            address = str(ip_address(target))
+        except ValueError:
+            address = ""
+        self.evidence_parent = (record["id"], record["alias"])
+        self.reviewed = None
+        self.workbench.query_one("#target-ip", Input).value = address
+        self.workbench.query_one("#industrial-offline", Checkbox).value = True
+        self.workbench.query_one("#selected-evidence", TextArea).load_text("")
+        for field in ("validation-reference", "evidence-bundle", "pcap", "industrial-evidence", "identity-evidence",
+                      "siemens-evidence", "siemens-advisories", "diagnostic-export", "industrial-catalog"):
+            self.workbench.query_one(f"#{field}", Input).value = ""
+        self.workbench.query_one("#inventory-sources", TextArea).load_text("")
+        self.workbench.query_one("#pcap-synthetic", Checkbox).value = False
+        self.workbench.query_one("#selected-simulated", Checkbox).value = False
+        self.workbench.query_one("#attachment-context", Static).update(
+            "Attaching evidence to the selected assessment. Use the original IP. The linked report is offline."
+        )
+        self.action_screen_tab("new")
+        self.sync_start_button()
+
     def _ip_fields(self):
         return (
             self.workbench.query_one("#target-ip", Input).value.strip(),
@@ -1109,40 +1182,59 @@ class OperatorApp(App):
                   if line.strip()),
             self.workbench.query_one("#pcap", Input).value.strip(),
             self.workbench.query_one("#evidence-bundle", Input).value.strip(),
+            tuple(line.strip() for line in self.workbench.query_one("#selected-evidence", TextArea).text.splitlines()
+                  if line.strip()),
+            self.workbench.query_one("#selected-simulated", Checkbox).value,
+            self.workbench.query_one("#validation-reference", Input).value.strip(),
+            self.evidence_parent,
         )
 
     def review_scope(self) -> None:
         status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
-            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture, bundle = fields = self._ip_fields()
+            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture, bundle, selected, simulated, reference, parent = fields = self._ip_fields()
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
             if mode is Mode.INTERACTIVE and not checks:
                 raise ConfigError("Select at least one offline follow-up.")
-            if offline and not (evidence or inventory or capture or bundle):
-                raise ConfigError("Choose an operational manifest, inventory source, industrial evidence file or local PCAP.")
-            plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline)
+            if offline and not (evidence or inventory or capture or bundle or selected):
+                raise ConfigError("Select local evidence before starting an offline assessment.")
+            if parent and (not offline or not selected):
+                raise ConfigError("Attach at least one selected file in offline mode.")
+            if selected and (bundle or evidence or inventory or capture):
+                raise ConfigError("Use selected files or advanced evidence inputs in a single run.")
+            if len(selected) > 12:
+                raise ConfigError("Select up to twelve evidence files.")
+            plan = propose(ip, mode, port=int(port), allow_public=None, checks=checks, offline=offline,
+                           name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
             self.sync_start_button()
             return
         self.reviewed = (fields, plan)
-        status.update(describe(plan))
+        detail = f"\n{len(selected)} selected file(s) authorized for local parsing." if selected else ""
+        if selected:
+            detail += " PCAPNG or large captures may use installed TShark. Large captures use a bounded prefix."
+        if reference:
+            detail += " The separate engineering reference is used only for comparison."
+        if parent:
+            detail += " The original assessment is retained and linked."
+        status.update(describe(plan) + detail)
         self.sync_start_button()
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap", "evidence-bundle"}:
+        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap", "evidence-bundle", "validation-reference"}:
             self.sync_start_button()
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
-        if event.text_area.id == "inventory-sources":
+        if event.text_area.id in {"inventory-sources", "selected-evidence"}:
             self.sync_start_button()
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        if event.checkbox.id in {"firmware", "review", "industrial-offline"}:
+        if event.checkbox.id in {"firmware", "review", "industrial-offline", "selected-simulated"}:
             self.sync_start_button()
 
     def sync_start_button(self):
@@ -1200,6 +1292,8 @@ class OperatorApp(App):
                 industrial_evidence=(Path(industrial).expanduser().resolve(),) if industrial else (),
                 inventory=fields[7],
                 evidence_bundle=Path(fields[9]).expanduser() if fields[9] else None,
+                evidence_files=tuple(Path(path) for path in fields[10]), evidence_simulated=fields[11],
+                engineering_reference=Path(fields[12]).expanduser() if fields[12] else None,
                 industrial_catalog=Path(industrial_catalog).expanduser().resolve() if industrial_catalog else None,
                 siemens_evidence=(Path(siemens).expanduser().resolve(),) if siemens else (),
                 siemens_advisories=Path(catalog).expanduser().resolve() if catalog else None,
@@ -1209,9 +1303,11 @@ class OperatorApp(App):
             message.update(str(error))
             return
         message.update("")
-        self.begin_assessment(request, config)
+        parent = self.evidence_parent[0] if self.evidence_parent else None
+        self.clear_attachment()
+        self.begin_assessment(request, config, parent=parent)
 
-    def begin_assessment(self, request, config, *, lab_record=None):
+    def begin_assessment(self, request, config, *, lab_record=None, parent=None):
         self.cancelled.clear()
         self.running = True
         self.last_result = None
@@ -1233,14 +1329,14 @@ class OperatorApp(App):
         self.workbench.query_one("#progress-state", Static).update("Validating exact scope before any observation.")
         for view_id in ("services-data", "findings-data", "siemens-data", "recommendations-data"):
             self.workbench.query_one(f"#{view_id}", Static).update("Assessment in progress.")
-        self.run_assessment(request, config.reports_dir, config.sessions_path, lab_record)
+        self.run_assessment(request, config.reports_dir, config.sessions_path, lab_record, parent)
 
     @work(thread=True, exit_on_error=False)
-    def run_assessment(self, request, output_dir, sessions_path, lab_record=None) -> None:
+    def run_assessment(self, request, output_dir, sessions_path, lab_record=None, parent=None) -> None:
         def execute(scoped_request):
             return execute_session(
                 assess_target, scoped_request, SessionStore(sessions_path),
-                output_dir=output_dir, cancelled=self.cancelled.is_set,
+                output_dir=output_dir, cancelled=self.cancelled.is_set, parent=parent,
                 emit=lambda event: self.call_from_thread(self.display_event, event),
             )
 
@@ -1355,7 +1451,7 @@ class OperatorApp(App):
             if conflicts:
                 findings.append("Conflicting sources: " + ", ".join(conflicts))
         self.workbench.query_one("#findings-data", Static).update("\n".join(findings))
-        self.workbench.query_one("#siemens-data", Static).update("\n".join(industrial_lines(view) + siemens_lines(view) + identification_lines(view)) or
+        self.workbench.query_one("#siemens-data", Static).update("\n".join(industrial_lines(view) + siemens_lines(view) + identification_lines(view) + equipment_lines(view)) or
                                                      "No device or firmware evidence. Remote identity remains unavailable.")
         self.workbench.query_one("#recommendations-data", Static).update(
             "\n\n".join(recommendation_lines(view)) or "No recommendations."

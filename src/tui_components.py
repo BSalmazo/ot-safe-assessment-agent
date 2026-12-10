@@ -8,7 +8,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Static, TabbedContent
+from textual.widgets import Button, DirectoryTree, Input, OptionList, Static, TabbedContent
 
 from .report_view import Section
 
@@ -171,3 +171,35 @@ class OfflineReview(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed):
         self.dismiss(event.button.id == "approve-offline")
+
+
+class EvidenceFilePicker(ModalScreen[Path | None]):
+    BINDINGS = [Binding("escape", "cancel", show=False)]
+    CSS = """
+    EvidenceFilePicker { align: center middle; background: $background 80%; }
+    EvidenceFilePicker > Vertical { width: 76; max-width: 95%; height: 75%; padding: 1 2; background: $panel; }
+    EvidenceFilePicker DirectoryTree { height: 1fr; }
+    """
+
+    def __init__(self, directory: Path):
+        super().__init__()
+        self.directory = directory
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("Select a local evidence file")
+            yield DirectoryTree(self.directory, id="evidence-file-tree")
+            yield Button("Cancel", id="file-picker-cancel")
+
+    def on_mount(self):
+        self.query_one(DirectoryTree).focus()
+
+    def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected):
+        self.dismiss(event.path)
+
+    def on_button_pressed(self, event: Button.Pressed):
+        if event.button.id == "file-picker-cancel":
+            self.action_cancel()
+
+    def action_cancel(self):
+        self.dismiss(None)

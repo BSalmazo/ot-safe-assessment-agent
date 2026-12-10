@@ -92,6 +92,20 @@ assert not operational["protocols"] and len(operational["simulated_protocols"]) 
 assert result["observations"] == [] and result["confirmed_findings"] == []
 print("Installed workbench verified an acquisition manifest and separated simulated evidence.")
 PYTHON
+    "$command" --format json 127.0.0.1 --offline --evidence "$fixtures/tshark.json" \
+        --evidence "$fixtures/tshark.json" --evidence-simulated > "$tmp/direct-evidence-result.json"
+    "$OTSAFE_PYTHON" - "$tmp/direct-evidence-result.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+result = json.loads(Path(sys.argv[1]).read_text())
+assert result["status"] == "succeeded" and result["observations"] == []
+operational = result["identification"]["operational"]
+assert operational["duplicate_files_skipped"] == 1
+assert len(operational["simulated_protocols"]) == 4 and len(operational["sources"]) == 1
+assert operational["sources"][0]["association"] == "address_matched"
+print("Installed workbench recognized selected files without a manifest.")
+PYTHON
 fi
 "$bundle/uninstall.sh"
 test ! -e "$command"

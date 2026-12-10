@@ -63,6 +63,9 @@ class TargetRequest:
     industrial_catalog: Path | None = None
     inventory: tuple[str, ...] = ()
     evidence_bundle: Path | None = None
+    evidence_files: tuple[Path, ...] = ()
+    evidence_simulated: bool = False
+    engineering_reference: Path | None = None
 
 
 @dataclass(frozen=True)

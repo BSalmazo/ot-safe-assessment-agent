@@ -142,10 +142,17 @@ def explain(state: dict, question: Question) -> str:
                 message += " Unknown: " + ", ".join(unknown) + "."
             if operational:
                 for quality, description in (("independently_corroborated", "Corroborated by separate recent acquisition channels"),
-                                             ("stale", "Stale and needs a fresh export")):
+                                             ("stale", "Stale and needs a fresh export"),
+                                             ("undated", "Missing a reliable observation time")):
                     names = [name.replace("_", " ") for name, info in fields.items() if info.get("quality") == quality]
                     if names:
                         message += f" {description}: {', '.join(names)}."
+            comparison = operational.get("equipment_validation")
+            if comparison:
+                counts = comparison["counts"]
+                message += (f" Engineering reference comparison: {counts['correct']} correct, "
+                            f"{counts['incorrect']} incorrect, {counts['missing']} missing, "
+                            f"{counts['conflicting']} conflicting and {counts['reference_missing']} without a reference value.")
             return message + " Physical-device identity requires independent verification."
         siemens = state.get("siemens")
         if siemens is not None:

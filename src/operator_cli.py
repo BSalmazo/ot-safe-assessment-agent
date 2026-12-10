@@ -29,6 +29,7 @@ def _parser() -> argparse.ArgumentParser:
     assess.add_argument("--tcp-port", type=int, default=102, help="Single port for a first-run IP assessment (default 102)")
     assess.add_argument("--allow-public", action="store_true", help="Opt in to the exact public IP for this run")
     assess.add_argument("--offline", action="store_true", help="Analyze target-bound industrial evidence without a connection")
+    assess.add_argument("--link-session", metavar="SESSION", help="Link an offline file assessment to a completed session")
     assess.add_argument("--review", action="store_true", help="Show the proposed scope without running it")
     assess.add_argument("--format", choices=("plain", "json"), dest="assessment_format")
     research = commands.add_parser("research", help="Look up a public CVE in the local cache or an official feed")
@@ -143,15 +144,20 @@ def _config_command(args, path: Path) -> int:
 
 
 def _assess(args, path: Path) -> int:
+    from .sessions import SessionStore
+
+    parent = None
+    if args.link_session and (not args.offline or not args.evidence):
+        raise ConfigError("Link an existing session using --offline and at least one --evidence file.")
     checks = tuple(args.check or ())
     if args.offline and (args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile or args.allow_public):
         raise ConfigError("Use the offline shortcut with local evidence and a literal IP.")
-    if args.offline and not (args.industrial_evidence or args.inventory or args.pcap or args.evidence_bundle):
-        raise ConfigError("Supply --evidence-bundle, --inventory, --industrial-evidence or --pcap for offline analysis.")
+    if args.offline and not (args.industrial_evidence or args.inventory or args.pcap or args.evidence_bundle or args.evidence):
+        raise ConfigError("Supply --evidence FILE or an advanced evidence input for offline analysis.")
     if args.policy or args.asset_id or args.port or args.fixture or args.live or args.profile:
         if args.review:
             raise ConfigError("Scope preview is available for the IP-first workflow.")
-        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export or args.industrial_evidence or args.inventory or args.evidence_bundle)):
+        if not (args.policy and args.asset_id and args.port and (args.fixture is not None or args.live or args.pcap or args.diagnostic_export or args.industrial_evidence or args.inventory or args.evidence_bundle or args.evidence)):
             raise ConfigError("Explicit assessment needs --policy, --asset-id, --port and one evidence source or --live.")
         request = TargetRequest(
             args.target, args.asset_id, args.policy, tuple(args.port), args.profile or Profile.OT_ASSESSMENT,
@@ -159,7 +165,8 @@ def _assess(args, path: Path) -> int:
             checks=checks, advisory_catalog=args.advisory_catalog, identity_evidence=args.identity_evidence,
             siemens_evidence=tuple(args.siemens_evidence or ()), siemens_advisories=args.siemens_advisories,
             capture=args.pcap, capture_synthetic=args.pcap_synthetic, diagnostic_export=args.diagnostic_export,
-            industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle,
+            industrial_evidence=tuple(args.industrial_evidence or ()), industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle, evidence_files=tuple(args.evidence),
+            evidence_simulated=args.evidence_simulated, engineering_reference=args.engineering_reference,
         )
         output_dir = args.output_dir or Path("data/reports")
         default_format = "plain"
@@ -167,6 +174,10 @@ def _assess(args, path: Path) -> int:
         from .assessment_plan import describe, propose
 
         config = load_config(path, allow_missing=True)
+        if args.link_session:
+            parent = SessionStore(config.sessions_path).get(args.link_session)
+            if not (parent["result"] or {}).get("report_path"):
+                raise ConfigError("Link evidence to a completed assessment with a report.")
         registered = args.target in config.targets or any(
             row.ip == args.target for row in config.targets.values()
         )
@@ -176,7 +187,8 @@ def _assess(args, path: Path) -> int:
             request = config.request(args.target, args.mode, checks)
         else:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
-                           allow_public=args.allow_public, checks=checks, offline=args.offline)
+                           allow_public=args.allow_public, checks=checks, offline=args.offline,
+                           name=parent["alias"] if parent else None)
             if args.review:
                 print(json.dumps(plan.summary) if (args.assessment_format or args.format) == "json" else describe(plan))
                 return 0
@@ -192,13 +204,13 @@ def _assess(args, path: Path) -> int:
                           siemens_advisories=args.siemens_advisories, capture=args.pcap, capture_synthetic=args.pcap_synthetic,
                           diagnostic_export=args.diagnostic_export,
                           industrial_evidence=tuple(args.industrial_evidence or ()),
-                          industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle)
+                          industrial_catalog=args.industrial_catalog, inventory=tuple(args.inventory or ()), evidence_bundle=args.evidence_bundle,
+                          evidence_files=tuple(args.evidence), evidence_simulated=args.evidence_simulated,
+                          engineering_reference=args.engineering_reference)
         output_dir = args.output_dir or config.reports_dir
         default_format = config.preferences.output_format
-    from .sessions import SessionStore
-
     store = SessionStore(config.sessions_path) if not args.policy else None
-    return run_request(request, output_dir=output_dir, events=args.events, store=store,
+    return run_request(request, output_dir=output_dir, events=args.events, store=store, parent=args.link_session,
                        output_format=args.assessment_format or args.format or default_format, modern=True)
 
 

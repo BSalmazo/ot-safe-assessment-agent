@@ -26,3 +26,7 @@ Release archives build from an exported Git commit. Runtime reports and generate
 ## RC.9 operational evidence
 
 Added acquisition-aware exact-target evidence intake and reports and copilot projections in the primary Operational Assessment flow. Validated on a sanitized public university HVAC capture, a separately published classic S7 status trace and published CVE 5.1 records. See [RC9 validation and comparison](docs/rc9-validation.md) and [operational input workflow](docs/operational-assessment.md). An independently verified operator diagnostic export is still needed to measure physical-device identity accuracy.
+
+## RC.10 equipment validation readiness
+
+Direct evidence selection removes manifest creation and checksum commands from ordinary assessments. The evidence workspace attaches local files to an existing target session, uses a fixed optional offline TShark conversion path, and compares against separate engineering references. See [measurements](docs/rc10-validation.md) and [the owned-device validation workflow](docs/physical-equipment-readiness.md). Physical-device interoperability remains unverified pending an authorized operator test.
