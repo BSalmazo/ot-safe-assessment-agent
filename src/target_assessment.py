@@ -19,6 +19,7 @@ from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
 from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
 from .monitor_acquisition import capture_passively, valid_interface
+from .service_analysis import analyze_services
 from .operational_advisories import correlate_cve_records
 from .operational_evidence import load_operational
 from .evidence_intake import IntakeError, read_selected
@@ -122,7 +123,11 @@ def assess_target(
         or (request.checks and request.mode is not Mode.INTERACTIVE)
     ):
         return finish(RunStatus.DENIED, "invalid_check_selection")
-    checks = tuple(FollowUp) if request.mode is Mode.FULL else tuple(dict.fromkeys(request.checks))
+    if request.mode in {Mode.PASSIVE, Mode.LAB} and (request.live or request.public_advisories):
+        return finish(RunStatus.DENIED, "method_is_passive")
+    if request.mode is Mode.LAB and not asset.address.is_loopback:
+        return finish(RunStatus.DENIED, "lab_requires_loopback")
+    checks = tuple(FollowUp) if request.mode in {Mode.FULL, Mode.LAB} else tuple(dict.fromkeys(request.checks))
 
     if (request.inline_policy is None) == (request.policy_path is None):
         return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
@@ -174,6 +179,7 @@ def assess_target(
                   assessment_state=snapshot()))
     origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
     fixture_states, device = {}, None
+    earlier_inventory = None
     try:
         if request.fixture is not None:
             origin, fixture_states, device = load_fixture(request.fixture, asset)
@@ -253,12 +259,16 @@ def assess_target(
                 **({"operational": operational.data} if operational else {}),
             }
         if (reviewed_evidence and request.reuse_reviewed_evidence and request.mode is not Mode.QUICK
-                and identification is None and industrial is None and device is None and not request.siemens_evidence
-                and request.fixture is None):
+                and device is None and not request.siemens_evidence and request.fixture is None):
             archived = reviewed_evidence(str(asset.address))
-            if archived is not None:
+            if archived is not None and identification is None and industrial is None:
                 identification, industrial = archived
                 inventory = identification.get("inventory")
+            elif archived and request.mode is Mode.FULL:
+                previous = archived[0]
+                services = analyze_services((), previous)
+                if services:
+                    earlier_inventory = {"session": previous["reused_from"]["session"], "services": services}
         if not request.live and request.fixture is None and not request.managed_inventory:
             sources = ({capture.origin} if capture is not None else set()) | {row.origin for row in diagnostics}
             if industrial is not None:
@@ -275,6 +285,8 @@ def assess_target(
         if request.managed_inventory:
             if cancelled():
                 listeners, local_status = None, "cancelled"
+            elif request.mode is Mode.LAB:
+                listeners, local_status = None, "excluded_in_lab"
             elif managed and ("monitor" in managed or managed.get("managed_capture") in
                               {"observed", "packet_limit_reached", "capture_not_decoded"}):
                 listeners, local_status = None, "monitor_scope"
@@ -488,6 +500,11 @@ def assess_target(
         identification=identification, industrial=industrial, siemens=siemens,
     )
     current["coverage"] = coverage(observations, identification, industrial, history=prior_evidence)
+    current["coverage"]["method"] = request.mode
+    if earlier_inventory:
+        current["coverage"]["earlier_inventory"] = earlier_inventory
+    if request.mode is Mode.LAB:
+        current["coverage"]["lab_limit"] = "Active service discovery is unavailable. Coverage is limited to observed traffic and approved evidence."
     if research:
         current["coverage"]["public_research"] = research
     current["reviews"] = offline_reviews

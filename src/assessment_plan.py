@@ -35,6 +35,10 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
     except ValueError as error:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.") from error
     parsed = ip_address(address)
+    if mode in {Mode.PASSIVE, Mode.LAB} and (port is not None or public_advisories):
+        raise ConfigError("This method uses passive evidence and local review. Select Quick or Full for active TCP or online research.")
+    if mode is Mode.LAB and not parsed.is_loopback:
+        raise ConfigError("Isolated Lab assessments require an exact loopback IP.")
     active = port is not None and not offline
     managed = port is None and not offline
     public = active and parsed.is_global and not parsed.is_multicast

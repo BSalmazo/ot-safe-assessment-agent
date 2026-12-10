@@ -1,4 +1,4 @@
-"""Verify the installed no-argument command opens the main menu in a real PTY."""
+"""Verify the installed no-argument command opens the assessment form in a real PTY."""
 import errno
 import fcntl
 import os
@@ -32,11 +32,9 @@ def check(command):
                     if error.errno != errno.EIO:
                         raise
                     break
-            if b"Assessment dashboard" in output and (
-                b"Operational assessment" in output or b"New assessment" in output
-            ):
+            if b"Target IP address" in output and b"Full Assessment" in output and b"Review scope" in output:
                 return
-        raise RuntimeError("The installed command did not render the operator main menu.")
+        raise RuntimeError("The installed command did not render the assessment form.")
     finally:
         if process.poll() is None:
             process.terminate()

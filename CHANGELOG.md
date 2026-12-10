@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.13
+
+- Offer Quick, Full, Passive and CTF / Isolated Lab assessment methods with shared scope checks.
+- Show a reconciled service inventory for captured, imported and active observations.
+- Keep earlier approved inventory available as historical evidence during Full review.
+
 ## 2.0.0-rc.12
 
 - Start with a passive IP-first scope, exact loopback listener inventory and an approved evidence inbox.

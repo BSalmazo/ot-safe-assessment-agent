@@ -32,7 +32,7 @@
   <section id="new" class="view" hidden><div class="heading"><div><h1>New assessment</h1><p>Enter an IP to review and authorize a one-time assessment.</p></div></div>
     <form id="ip-assessment" class="panel form">
       <label>Target IP <input id="target-ip" placeholder="IPv4 or IPv6 address" required></label>
-      <label>Mode <select id="ip-mode"><option value="quick">Quick · observations</option><option value="full" selected>Full · evidence review</option></select></label>
+      <label>Assessment method <select id="ip-mode"><option value="quick">Quick Assessment</option><option value="full" selected>Full Assessment</option><option value="passive">Passive Assessment</option><option value="lab">CTF / Isolated Lab</option></select></label>
       <details><summary>Scope options</summary>
         <label>Optional active TCP port <input id="target-port" type="number" min="1" max="65535"></label>
         <label class="inline"><input id="target-public" type="checkbox"> Opt in to this exact public IP</label>

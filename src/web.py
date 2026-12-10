@@ -39,7 +39,7 @@ class LocalServer(ThreadingHTTPServer):
 
     def plan(self, target, mode, port, public):
         if mode is Mode.INTERACTIVE or type(public) is not bool:
-            raise ConfigError("Choose Quick or Full and review the exact scope.")
+            raise ConfigError("Select an assessment method and review the exact scope.")
         config = load_config(self.config_path, allow_missing=True)
         plan = propose(target, mode, port=port, allow_public=public, sources=config.sources)
         identifier = secrets.token_urlsafe(24)

@@ -9,7 +9,12 @@ from .contracts import AssessmentRun, Profile
 class Mode(StrEnum):
     QUICK = "quick"
     FULL = "full"
+    PASSIVE = "passive"
+    LAB = "lab"
     INTERACTIVE = "interactive"
+
+
+ASSESSMENT_METHODS = (Mode.QUICK, Mode.FULL, Mode.PASSIVE, Mode.LAB)
 
 
 class Origin(StrEnum):

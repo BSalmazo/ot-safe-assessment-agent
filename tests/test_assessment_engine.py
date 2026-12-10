@@ -147,3 +147,35 @@ def test_managed_monitor_scope_and_registered_opc_ua_diagnostic(tmp_path, monkey
     assert receipt["association"] == "operator_bound"
     assert receipt["adapter"] == "registered_engineering_export"
     assert "SYNTHETIC_IGNORED_SERIAL" not in repr(result)
+
+
+@pytest.mark.parametrize("method", [Mode.PASSIVE, Mode.LAB])
+def test_passive_methods_do_not_grant_active_authority(tmp_path, method):
+    with pytest.raises(ValueError, match="passive"):
+        propose("127.0.0.1", method, port=102)
+    active = propose("127.0.0.1", Mode.QUICK, port=102).authorize(True)
+    result = assess_target(replace(active, mode=method), output_dir=tmp_path)
+    assert not result.authorized and result.run.reason == "method_is_passive"
+
+
+def test_full_distinguishes_new_and_earlier_approved_inventory(tmp_path, capsys):
+    target = "192.0.2.61"
+    args = ["--config", str(tmp_path / "config.json"), target, "--mode", "full", "--format", "json"]
+
+    def write_inventory(path, port):
+        path.write_text(f'<nmaprun><host><address addr="{target}" addrtype="ipv4"/><ports>'
+                        f'<port protocol="tcp" portid="{port}"><state state="open"/></port>'
+                        '</ports></host></nmaprun>')
+
+    prior = tmp_path / "prior.xml"
+    write_inventory(prior, 502)
+    assert main(args + ["--offline", "--evidence", str(prior)]) == 0
+    before = json.loads(capsys.readouterr().out)
+    directory = tmp_path / "evidence" / target
+    directory.mkdir(parents=True)
+    write_inventory(directory / "new.xml", 443)
+    assert main(args + ["--approve"]) == 0
+    coverage = json.loads(capsys.readouterr().out)["assessment_state"]["coverage"]
+    assert [row["port"] for row in coverage["services"]] == [443]
+    assert coverage["earlier_inventory"]["session"] == before["run_id"]
+    assert [row["port"] for row in coverage["earlier_inventory"]["services"]] == [502]

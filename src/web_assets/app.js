@@ -130,12 +130,18 @@ async function refreshSession(id) {
   display("session-ref", session.id);
   display("session-status", session.status + (result.origin ? " · " + result.origin : ""));
   const tcp = result.observations || snapshot.facts?.filter(item => item.field === "tcp_observation") || [];
-  const observations = tcp.map(item => [
+  const observations = snapshot.coverage?.services?.length ? snapshot.coverage.services.map(endpoint => [
+    endpoint.port + "/" + endpoint.transport,
+    [...new Set(endpoint.states.map(item => item.state.replaceAll("_", " "))),
+      endpoint.classification.replaceAll("_", " "),
+      ...endpoint.candidates.map(item => item.application + " (" + item.basis.replaceAll("_", " ") + ")"),
+    ].join(" · "),
+  ]) : tcp.map(item => [
     item.port ? item.port + "/tcp" : item.evidence_ref || "TCP",
     [item.state || item.value, item.confidence, item.origin || item.source].filter(Boolean).join(" · "),
   ]);
   const identification = result.identification || snapshot.identification;
-  for (const endpoint of identification?.inventory?.endpoints || []) {
+  for (const endpoint of snapshot.coverage?.services?.length ? [] : identification?.inventory?.endpoints || []) {
     observations.push([endpoint.port + "/" + endpoint.transport + " · imported",
       [endpoint.state, endpoint.application || "unidentified", endpoint.basis].join(" · ")]);
   }

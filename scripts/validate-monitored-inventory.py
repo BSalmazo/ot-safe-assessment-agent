@@ -47,7 +47,7 @@ def record_packets(listener, stop, frames):
         frames[packet[9]].append(pack("<IIII", seconds, fraction // 1000, len(packet), len(packet)) + packet)
 
 
-def run(entry, *, managed=False):
+def run(entry, *, managed=False, method="full"):
     with TemporaryDirectory() as working, ExitStack() as stack:
         root = Path(working)
         inbox = root / "monitoring" / TARGET
@@ -86,14 +86,15 @@ def run(entry, *, managed=False):
             stack.callback(stop.set)
 
         base = [entry, "--config", str(root / "config.json")]
-        scope = json.loads(check_output([*base, TARGET, "--review", "--format", "json"], cwd=root, timeout=10))
+        target = [TARGET, "--mode", method]
+        scope = json.loads(check_output([*base, *target, "--review", "--format", "json"], cwd=root, timeout=10))
         assert scope["tcp_ports"] == []
         assert not (root / "sessions.sqlite3").exists()
         if managed:
             assert scope["monitor_interface"] == "lo" and not list(root.iterdir())
         else:
             assert not list(inbox.iterdir())
-        with Popen([*base, TARGET, "--approve", "--events", "--format", "json"], cwd=root,
+        with Popen([*base, *target, "--approve", "--events", "--format", "json"], cwd=root,
                    stdout=PIPE, stderr=PIPE, bufsize=0) as process, DefaultSelector() as selector:
             try:
                 selector.register(process.stderr, EVENT_READ)
@@ -150,7 +151,8 @@ def run(entry, *, managed=False):
         coverage = result["assessment_state"]["coverage"]
         rows = {(row["transport"], row["port"]): row for row in coverage["services"]}
         assert {key: row["classification"] for key, row in rows.items()} == expected
-        assert not result["observations"] and coverage["managed_inventory"]["local_listeners"] == "monitor_scope"
+        local_status = "excluded_in_lab" if method == "lab" else "monitor_scope"
+        assert not result["observations"] and coverage["managed_inventory"]["local_listeners"] == local_status
         operational = result["identification"]["operational"]
         if managed:
             assert coverage["managed_inventory"]["managed_capture"] == "observed"
@@ -169,10 +171,11 @@ def run(entry, *, managed=False):
         fields = result["industrial"]["fields"]
         assert fields["manufacturer"]["value"] == identity[0] and fields["product_code"]["value"] == identity[1]
         assert fields["firmware"]["value"] is None
-        review = next(row for row in result["assessment_state"]["reviews"] if row["check"] == "firmware_advisories")
-        assert review["status"] == "needs_evidence"
+        if method in {"full", "lab"}:
+            review = next(row for row in result["assessment_state"]["reviews"] if row["check"] == "firmware_advisories")
+            assert review["status"] == "needs_evidence"
         assert silent.getsockname()[1] not in {port for transport, port in rows if transport == "tcp"}
-        if managed:
+        if managed and method != "lab":
             diagnostic = Path(__file__).resolve().parents[1] / "data/identification_fixtures/device.nodeset2.xml"
             check_output([*base, "config", "source", TARGET, "--diagnostic", str(diagnostic)], cwd=root, timeout=10)
             follow_up = json.loads(check_output([*base, TARGET, "--approve", "--format", "json"], cwd=root, timeout=10))
@@ -189,8 +192,10 @@ def run(entry, *, managed=False):
                           "unknown_services_preserved": sum(row["classification"] == "unidentified" for row in rows.values()),
                           "silent_services_outside_capture_coverage": 1, "assessment_target_connections": 0,
                           "captured_packets": sum(row["scoped_packets"] for row in operational["captures"]),
-                          "acquisition": "managed" if managed else "external_receipts"}, indent=2))
+                          "method": method, "acquisition": "managed" if managed else "external_receipts"}, indent=2))
 
 
 if __name__ == "__main__":
-    run(str(Path(sys.argv[1]).absolute()) if len(sys.argv) > 1 else "otsafe", managed="--managed" in sys.argv[2:])
+    flags = sys.argv[2:]
+    method = "lab" if "--lab" in flags else "passive" if "--passive" in flags else "full"
+    run(str(Path(sys.argv[1]).absolute()) if len(sys.argv) > 1 else "otsafe", managed="--managed" in flags, method=method)

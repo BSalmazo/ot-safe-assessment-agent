@@ -4,14 +4,18 @@ from .service_analysis import analyze_services
 from .target_models import FollowUp, Mode
 
 MODE_LABELS = {
-    Mode.QUICK: "Quick · observations",
-    Mode.FULL: "Full · evidence review",
+    Mode.QUICK: "Quick Assessment",
+    Mode.FULL: "Full Assessment",
+    Mode.PASSIVE: "Passive Assessment",
+    Mode.LAB: "CTF / Isolated Lab",
     Mode.INTERACTIVE: "Interactive · guided review",
 }
 MODE_DESCRIPTIONS = {
-    Mode.QUICK: "Summarize connectivity and imported evidence. No additional offline checks.",
+    Mode.QUICK: "Summarize available observations or one explicitly approved TCP connection.",
     Mode.FULL: "Review advisory applicability and protection using supplied or eligible saved evidence.",
     Mode.INTERACTIVE: "Explore findings with Copilot or attached evidence. Offline reviews are optional.",
+    Mode.PASSIVE: "Collect visible traffic and analyze approved local evidence without target connections.",
+    Mode.LAB: "Review isolated loopback traffic and local evidence. Automated active discovery is unavailable.",
 }
 MANAGEMENT_CANDIDATES = {"ssh", "telnet", "rdp", "ms-wbt-server", "snmp"}
 

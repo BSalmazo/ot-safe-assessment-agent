@@ -64,6 +64,23 @@ def service_lines(view: dict) -> list[str]:
     ]
 
 
+def reconciled_service_lines(view: dict, *, limit=None) -> list[str]:
+    services = ((view.get("assessment_state") or {}).get("coverage") or {}).get("services") or ()
+    if not services:
+        return []
+    lines = ["Service inventory"]
+    for row in services[:limit]:
+        candidates = row["candidates"]
+        application = (f"{candidates[0]['application']} ({candidates[0]['basis'].replace('_', ' ')})"
+                       if candidates else "application unknown")
+        states = ", ".join(dict.fromkeys(item["state"].replace("_", " ") for item in row["states"]))
+        lines.append(f"  {row['port']}/{row['transport']} · {states} · "
+                     f"{row['classification'].replace('_', ' ')} · {application}")
+    if limit is not None and len(services) > limit:
+        lines.append(f"  {len(services) - limit} more endpoint(s) in the saved report.")
+    return lines
+
+
 def finding_lines(view: dict) -> list[str]:
     device = view["device"]
     return (
@@ -211,6 +228,9 @@ def assessment_summary(state: dict) -> list[str]:
     saved_inventory = coverage.get("saved_inventory")
     if saved_inventory:
         lines.append(f"Reused inventory · session {saved_inventory['session']} · recorded {saved_inventory['recorded_at']}")
+    earlier = coverage.get("earlier_inventory")
+    if earlier:
+        lines.append(f"Earlier authorized inventory · {len(earlier['services'])} endpoint(s) · session {earlier['session']}")
     totals = coverage.get("inventory_totals") or {}
     if sum(totals.values()):
         lines.append("Operational inventory observations · " + " · ".join(
@@ -248,6 +268,8 @@ def assessment_summary(state: dict) -> list[str]:
     lines.extend((coverage["protocol_next_step"], coverage["identity_next_step"]))
     if coverage.get("advisory_next_step"):
         lines.append(coverage["advisory_next_step"])
+    if coverage.get("lab_limit"):
+        lines.append(coverage["lab_limit"])
     return lines
 
 

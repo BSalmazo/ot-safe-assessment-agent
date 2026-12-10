@@ -8,6 +8,7 @@ import sqlite3
 import tarfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Event
+from time import monotonic
 
 from rich.text import Text
 
@@ -31,14 +32,14 @@ from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
     assessment_summary, equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
-    finding_lines, identification_lines, recommendation_lines, result_view, service_lines, siemens_lines,
+    finding_lines, identification_lines, recommendation_lines, reconciled_service_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
 from .updates import (
     Installation, UpdateError, check_release, compatibility, default_channel, install_release, installed_version, rollback,
 )
 from .target_assessment import assess_target
-from .target_models import FollowUp, Mode
+from .target_models import ASSESSMENT_METHODS, FollowUp, Mode
 from .industrial import capability_matrix
 from .industrial_lab import list_adapters, run_lab, compare_recordings, save_record
 from .external_lab import ADAPTERS as EXTERNAL_ADAPTERS
@@ -140,10 +141,11 @@ class OperatorApp(App):
     .dashboard-metrics { color: #c9e2e8; }
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, start_in_assessment=False):
         super().__init__()
         self.workbench = None
         self.config_path = path
+        self.start_in_assessment = start_in_assessment
         self.cancelled = Event()
         self.running = False
         self.last_result = None
@@ -198,8 +200,7 @@ class OperatorApp(App):
                     yield Static("Enter the IP you are authorized to assess. Review the exact limits before starting.", classes="status")
                     with Horizontal(id="target-row"):
                         yield Input(placeholder="Target IP address", id="target-ip")
-                        yield Input(placeholder="Optional active TCP port", id="target-port")
-                    yield Select([(MODE_LABELS[mode], mode.value) for mode in Mode], value="full", id="mode")
+                    yield Select([(MODE_LABELS[mode], mode.value) for mode in ASSESSMENT_METHODS], value="full", id="mode")
                     yield Button("Add evidence file", id="choose-evidence")
                     yield Label("Selected evidence files (one path per line)")
                     yield TextArea(id="selected-evidence", soft_wrap=False)
@@ -210,6 +211,7 @@ class OperatorApp(App):
                         yield Button("Choose engineering reference", id="choose-reference")
                         yield Static("Keep the reference separate from the assessed files. Comparisons are local.", classes="status")
                     with Collapsible(title="Advanced options and saved scopes"):
+                        yield Input(placeholder="Optional active TCP port", id="target-port")
                         yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
                         yield Checkbox("Label selected evidence as simulated", id="selected-simulated")
                         yield Select([], prompt="Or select a saved authorized target", id="target")
@@ -404,7 +406,10 @@ class OperatorApp(App):
         self.apply_layout()
         nav = self.workbench.query_one("#navigation", Navigation)
         nav.highlighted = 1
-        self.action_focus_navigation()
+        if self.start_in_assessment:
+            self.action_screen_tab("new", remember=False)
+        else:
+            self.action_focus_navigation()
         self.update_footer()
 
     def on_resize(self, event):
@@ -537,7 +542,9 @@ class OperatorApp(App):
             selector.set_options([(f"{name} · {target.ip}", name) for name, target in config.targets.items()])
             if selection in config.targets:
                 selector.value = selection
-            self.workbench.query_one("#mode", Select).value = config.preferences.mode if config.targets else Mode.FULL.value
+            self.workbench.query_one("#mode", Select).value = (
+                config.preferences.mode if config.preferences.mode in ASSESSMENT_METHODS else Mode.FULL.value
+            )
         except ConfigError:
             selector.set_options([])
 
@@ -1325,9 +1332,11 @@ class OperatorApp(App):
         self.current_state = None
         self.active_report_status = None
         self.current_target = request.target
-        self.progress_kind = "TCP connection attempt" if request.live else "Offline evidence review"
+        self.progress_kind = ("TCP connection attempt" if request.live else
+                              "Passive capture and evidence review" if request.managed_inventory else "Offline evidence review")
         self.progress_origin = "TCP handshake only" if request.live else "Local evidence only"
         self.progress_attempts = 0
+        self.progress_started = monotonic()
         self.workbench.query_one("#decision-code", Select).set_options([])
         self.workbench.query_one("#decision-data", Static).update("")
         self.workbench.query_one("#chat-answer", Static).update("Waiting for evidence from the current assessment.")
@@ -1380,6 +1389,8 @@ class OperatorApp(App):
         state = self.current_state or {}
         evidence = sum(row.get("confidence") != "unknown" for row in state.get("facts", ()))
         observations = sum(row.get("field") == "tcp_observation" for row in state.get("facts", ()))
+        operational = (state.get("identification") or {}).get("operational") or {}
+        packets = sum(row["scoped_packets"] for row in operational.get("captures", ()))
         stage = {"validating": "Validating scope", "authorized": "Scope authorized",
                  "monitor_ready": "Collecting passive observations",
                  "observation": "Collecting observations"}.get(event.stage, "Processing")
@@ -1387,6 +1398,7 @@ class OperatorApp(App):
             f"Stage: {stage}\n"
             f"Operation: {self.progress_kind} · {self.progress_origin}\n"
             f"Ports processed: {self.progress_attempts} · Observations: {observations}\n"
+            f"Scoped capture packets: {packets} · Elapsed: {monotonic() - self.progress_started:.1f} s\n"
             f"Completed offline checks: {len(state.get('completed_checks', ()))} · Evidence records: {evidence}\n"
             "Device identity requires independent evidence."
         )
@@ -1448,7 +1460,10 @@ class OperatorApp(App):
 
     def render_result(self, view):
         view = view or {"observations": [], "device": None, "advisory_candidates": [], "recommendations": []}
-        self.workbench.query_one("#services-data", Static).update("\n".join(service_lines(view) + operational_lines(view) + inventory_lines(view) + recorded_transport_lines(view)) or "No observations.")
+        inventory = reconciled_service_lines(view) or service_lines(view) + inventory_lines(view)
+        self.workbench.query_one("#services-data", Static).update(
+            "\n".join(inventory + operational_lines(view) + recorded_transport_lines(view)) or "No observations."
+        )
         findings = ["Confirmed vulnerability findings: 0", *finding_lines(view)]
         if self.current_state is not None:
             findings.append(explain_assessment(self.current_state, Question.IDENTITY))

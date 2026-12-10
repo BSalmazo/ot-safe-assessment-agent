@@ -143,7 +143,7 @@ def _path_field(value: object) -> bool:
 
 def validate_preferences(prefs: Preferences) -> Preferences:
     if (
-        prefs.mode not in {item.value for item in Mode}
+        prefs.mode not in {"quick", "full", "interactive"}
         or prefs.output_format not in {"plain", "json"}
         or not _path_field(prefs.reports_dir)
         or (prefs.ai_model is not None and (not isinstance(prefs.ai_model, str) or not MODEL.fullmatch(prefs.ai_model)))

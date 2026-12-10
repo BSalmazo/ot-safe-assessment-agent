@@ -24,7 +24,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "data/inventory_fixtures"
 def test_mode_preview_never_changes_transport_scope():
     summaries = [propose("127.0.0.1", mode).summary for mode in Mode]
     assert len({summary["operation"] for summary in summaries}) == 1
-    assert len({summary["mode_scope"] for summary in summaries}) == 3
+    assert len({summary["mode_scope"] for summary in summaries}) == len(Mode)
 
 
 def test_full_review_uses_current_operational_settings_and_explains_missing_advisory(tmp_path):

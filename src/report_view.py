@@ -342,6 +342,15 @@ def report_sections(report: dict, *, target: str | None = None) -> tuple[Section
             _joined([f"{item['application']} ({label(item['basis'])})" for item in row["candidates"]]) or "Unknown",
             _joined([label(item["name"]) for item in row["modules"]]) or "Unselected",
         ) for row in services)),)
+    earlier = (state.get("coverage") or {}).get("earlier_inventory")
+    if earlier:
+        assessment_sections += (Section("Earlier authorized service inventory",
+                                        (f"Original session {earlier['session']}.",),
+                                        ("Endpoint", "Class", "Service evidence"), tuple(
+            (f"{row['port']}/{row['transport']}", label(row["classification"]),
+             _joined([f"{item['application']} ({label(item['basis'])})" for item in row["candidates"]]) or "Unknown")
+            for row in earlier["services"]
+        )),)
     if state.get("reviews"):
         assessment_sections += (Section("Offline reviews", (), ("Review", "Outcome", "Next step", "References"), tuple((
             label(row["check"]), label(row["status"]), row["detail"], ", ".join(row["references"]) or "None",

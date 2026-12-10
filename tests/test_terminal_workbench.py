@@ -86,6 +86,7 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             assert pages.current == "new" and app.focused == target
             await pilot.press(*"10.2.3.40", "left", "delete")
             assert target.value == "10.2.3.4"
+            app.query_one("#mode", Select).value = "passive"
             await pilot.press("tab")
             assert app.focused != target
             await pilot.press("shift+tab", "end")
@@ -106,6 +107,7 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             await pilot.press("enter")
             assert pages.current == "progress"
             await await_result(app, pilot)
+            assert app.last_result.assessment_state["coverage"]["method"] == "passive"
             assert not captured
             service, = app.last_result.assessment_state["coverage"]["services"]
             assert service["port"] == 502 and service["classification"] == "unidentified"

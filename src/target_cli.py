@@ -8,7 +8,7 @@ import sys
 from .contracts import Profile, RunStatus
 from .presentation import (
     assessment_summary, event_text, finding_lines, identification_lines, industrial_lines, inventory_lines,
-    operational_lines, recommendation_lines, result_view, service_lines, siemens_lines,
+    operational_lines, recommendation_lines, reconciled_service_lines, result_view, service_lines, siemens_lines,
 )
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -118,8 +118,14 @@ def run_request(request: TargetRequest, *, output_dir: Path, events: bool,
         if run.reason:
             print(f"Stop reason: {run.reason}")
         summary = assessment_summary(view["assessment_state"] or {}) if modern else []
-        for line in (summary + service_lines(view) + operational_lines(view) + inventory_lines(view) + identification_lines(view) + industrial_lines(view)
-                     + finding_lines(view) + siemens_lines(view) + recommendation_lines(view)):
+        if modern and request.mode is Mode.QUICK:
+            lines = summary + (reconciled_service_lines(view, limit=8) or service_lines(view))
+        else:
+            inventory = reconciled_service_lines(view)
+            lines = (summary + (inventory or service_lines(view)) + operational_lines(view)
+                     + ([] if inventory else inventory_lines(view)) + identification_lines(view)
+                     + industrial_lines(view) + finding_lines(view) + siemens_lines(view))
+        for line in lines + recommendation_lines(view):
             print(line)
         if modern:
             print("Confirmed vulnerability findings: 0")

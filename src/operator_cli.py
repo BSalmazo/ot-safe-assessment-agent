@@ -103,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
     source.add_argument("--authorize-live", action="store_true", help="Persist approval for only this IP and port set")
     add.add_argument("--allow-public", action="store_true", help="Separate opt-in for this exact public IP")
     preferences = actions.add_parser("preferences")
-    preferences.add_argument("--mode", choices=[m.value for m in Mode])
+    preferences.add_argument("--mode", choices=("quick", "full", "interactive"))
     preferences.add_argument("--output-format", choices=("plain", "json"))
     preferences.add_argument("--reports-dir")
     preferences.add_argument("--ai-model", help="Model preference only; does not enable provider calls")
@@ -214,7 +214,9 @@ def _assess(args, path: Path) -> int:
             has_source = str(ip_address(args.target)) in config.sources
         except ValueError:
             has_source = False
-        if registered and not (args.review or args.offline or (has_source and args.tcp_port is None)):
+        if registered and args.mode not in {Mode.PASSIVE, Mode.LAB} and not (
+            args.review or args.offline or (has_source and args.tcp_port is None)
+        ):
             if args.allow_public or args.tcp_port is not None or args.advisories_online:
                 raise ConfigError("Saved scopes cannot be expanded. Use the existing authorized scope.")
             request = config.request(args.target, args.mode, checks)

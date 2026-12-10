@@ -56,3 +56,21 @@ The IP-first passive scope accepts actual capture receipts published by a separa
 ## Operational evidence acquisition milestone
 
 The authorized passive assessment can now manage the collector itself. On loopback, the installed lab starts from an empty workspace, generates traffic only after the collector reports readiness, and feeds the captured evidence directly into the existing analysis stages. Remote acquisition requires an exact-IP source binding to an interface with approved network visibility and existing capture permissions. Optional registered OPC UA DI and structured engineering exports flow into device intelligence without a manual import at each assessment. No live vendor-session adapter or active discovery was added.
+
+## RC.13 integrated product delivery
+
+The ordinary scope offers four methods. Quick prioritizes a compact inventory and coverage summary. Full preserves current evidence plus separately identified earlier authorized inventory. Passive prevents target connections and online research. CTF / Isolated Lab is independently limited to loopback, uses passive acquisition and excludes local listener metadata. The acceptance workload generates real traffic after approval. Its silent service and an empty remote scope demonstrate missing visibility.
+
+### Technology boundaries
+
+| Technology | Role and packaging |
+|---|---|
+| Nmap | Existing XML inventory importer. No executable integration or redistribution. |
+| Wireshark and TShark | Existing optional distro decoder for approved offline capture conversion. No capture execution via TShark. |
+| tcpdump | Optional system collector with exact-target scope and bounded acquisition. The wheelhouse does not contain tcpdump. |
+| Zeek and Suricata | Existing monitoring export importers. Their services and binaries remain operator-managed. |
+| PyModbus, python-snap7 and asyncua | Existing optional isolated simulator validation. The default installation and ordinary target workflow do not depend on these packages. |
+| CVE Services and NVD | Published product and version research. CVE identifiers are eligible for approved public lookup. |
+| CISA ICS, KEV, FIRST EPSS, ProductCERT and CSAF | Existing public reference and approved advisory imports. These sources do not confirm a vulnerability on the assessed target. |
+
+System tools and optional libraries retain their upstream licensing. RC13 ships the existing core and terminal wheelhouse. Its native Debian job tests the installed application, update and rollback.
