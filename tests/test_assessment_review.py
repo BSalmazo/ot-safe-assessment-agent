@@ -23,7 +23,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "data/inventory_fixtures"
 
 def test_mode_preview_never_changes_transport_scope():
     summaries = [propose("127.0.0.1", mode).summary for mode in Mode]
-    assert len({summary["operation"] for summary in summaries}) == 1
+    assert len({summary["operation"] for summary in summaries if summary["mode"] != "lab"}) == 1
     assert len({summary["mode_scope"] for summary in summaries}) == len(Mode)
 
 

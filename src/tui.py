@@ -1332,7 +1332,7 @@ class OperatorApp(App):
         self.current_state = None
         self.active_report_status = None
         self.current_target = request.target
-        self.progress_kind = ("TCP connection attempt" if request.live else
+        self.progress_kind = ("Isolated Lab TCP discovery" if request.lab_discovery else "TCP connection attempt" if request.live else
                               "Passive capture and evidence review" if request.managed_inventory else "Offline evidence review")
         self.progress_origin = "TCP handshake only" if request.live else "Local evidence only"
         self.progress_attempts = 0

@@ -231,7 +231,8 @@ def operation_summary(report: dict) -> str:
     if report.get("industrial") and not attempts and origin != "live":
         return "Local industrial evidence was processed. No target traffic was sent."
     if origin == "live":
-        return f"Active TCP connectivity. {attempts} connection attempt(s) recorded. No application payload was sent."
+        operation = "Isolated Lab TCP discovery" if (report.get("scope") or {}).get("lab_discovery") else "Active TCP connectivity"
+        return f"{operation}. {attempts} connection attempt(s) recorded. No application payload was sent."
     if origin == "simulated" or capability == "mocked":
         return f"{attempts} simulated observation(s) recorded. No target traffic was sent."
     if origin == "imported":

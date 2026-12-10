@@ -256,8 +256,11 @@ def assessment_summary(state: dict) -> list[str]:
                      research["availability"].replace("_", " "))
     if coverage.get("services"):
         services = coverage["services"]
+        kinds = ["industrial", "non_industrial", "unidentified", "mixed"]
+        if any(row["classification"] == "not_established" for row in services):
+            kinds.append("not_established")
         counts = {kind: sum(row["classification"] == kind for row in services)
-                  for kind in ("industrial", "non_industrial", "unidentified", "mixed")}
+                  for kind in kinds}
         lines.append(f"{len(services)} distinct scoped endpoint(s) · " + " · ".join(
             f"{count} {kind.replace('_', ' ')}" for kind, count in counts.items()))
         modules = sorted({item["name"].replace("_", " ") for row in services for item in row["modules"]})
@@ -269,6 +272,10 @@ def assessment_summary(state: dict) -> list[str]:
     if coverage.get("advisory_next_step"):
         lines.append(coverage["advisory_next_step"])
     if coverage.get("lab_limit"):
+        lab = coverage.get("lab_discovery")
+        if lab:
+            lines.append(f"Lab TCP coverage · {lab['attempted']}/{lab['scoped']} attempted · "
+                         f"{lab['open']} open · {lab['refused']} refused · {lab['inconclusive']} inconclusive")
         lines.append(coverage["lab_limit"])
     return lines
 

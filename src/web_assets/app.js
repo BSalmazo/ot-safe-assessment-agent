@@ -222,9 +222,9 @@ $("ip-assessment").addEventListener("submit", (event) => {
     planId = plan.id;
     const scope = plan.scope;
     display("scope-details", [
-      scope.target + (scope.tcp_ports.length ? " · TCP/" + scope.tcp_ports[0] : " · Passive") + " · " + scope.mode,
+      scope.target + (scope.tcp_ports.length ? " · TCP " + scope.tcp_ports.join(", ") : " · Passive") + " · " + scope.mode,
       scope.operation, scope.mode_scope, scope.follow_up,
-      scope.tcp_ports.length ? "Limits: 2 seconds per connection, 3 seconds total." : "",
+      scope.tcp_ports.length ? "Limits: " + scope.connection_timeout_ms + " ms per port, " + scope.run_budget_ms + " ms total." : "",
       scope.reuse_reviewed_evidence ? "Saved evidence for this IP may be reused." : "",
       "Approval applies to this run only." + (scope.public_opt_in ? " Public IP opt-in enabled." : ""),
     ].filter(Boolean).join("\n"));

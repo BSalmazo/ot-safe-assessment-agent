@@ -74,3 +74,9 @@ The ordinary scope offers four methods. Quick prioritizes a compact inventory an
 | CISA ICS, KEV, FIRST EPSS, ProductCERT and CSAF | Existing public reference and approved advisory imports. These sources do not confirm a vulnerability on the assessed target. |
 
 System tools and optional libraries retain their upstream licensing. RC13 ships the existing core and terminal wheelhouse. Its native Debian job tests the installed application, update and rollback.
+
+## Isolated Lab discovery
+
+RC13 generated a passive Lab plan and denied active Lab requests. The existing TCP connector already supported scoped TCP handshakes. The development branch uses it for a fixed, exact-IP port list in a Linux namespace with only a loopback interface. The planner displays the full list and budgets before approval. The engine checks namespace isolation, authorizes every port and stops if isolation changes. The workflow retains every attempted state and labels recognized conventional ports as hypotheses.
+
+Nmap can perform TCP connect discovery and command-line scope controls, and OT Safe already imports its XML. This fixed profile uses the built-in connector to enforce approval, cancellation and deadlines at each connection and avoid invoking a generalized probe engine. The installed acceptance harness compares results with independently configured listeners in a disconnected namespace. No application bytes are sent.

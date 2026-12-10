@@ -17,6 +17,7 @@ from .assessment_review import coverage, reviews
 from .capture_analysis import analyze_capture
 from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
+from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_HINTS, LAB_PORTS, exact_lab_scope, isolated_namespace
 from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
 from .monitor_acquisition import capture_passively, valid_interface
 from .service_analysis import analyze_services
@@ -87,6 +88,7 @@ def assess_target(
         or type(request.live) is not bool
         or type(request.reuse_reviewed_evidence) is not bool
         or type(request.managed_inventory) is not bool
+        or type(request.lab_discovery) is not bool
         or type(request.public_advisories) is not bool
         or (request.monitor_interface is not None and (not request.managed_inventory or not valid_interface(request.monitor_interface)))
         or (request.diagnostic_source is not None and (not request.managed_inventory
@@ -123,7 +125,18 @@ def assess_target(
         or (request.checks and request.mode is not Mode.INTERACTIVE)
     ):
         return finish(RunStatus.DENIED, "invalid_check_selection")
-    if request.mode in {Mode.PASSIVE, Mode.LAB} and (request.live or request.public_advisories):
+    if request.lab_discovery and (
+        request.mode is not Mode.LAB or not request.live or request.ports != LAB_PORTS
+        or request.reuse_reviewed_evidence or request.public_advisories or request.evidence_files or request.inventory
+        or request.industrial_evidence or request.siemens_evidence
+        or any(source is not None for source in (request.evidence_bundle, request.diagnostic_export,
+                                                request.identity_evidence, request.siemens_advisories,
+                                                request.advisory_catalog))
+    ):
+        return finish(RunStatus.DENIED, "invalid_lab_discovery_scope")
+    if request.mode in {Mode.PASSIVE, Mode.LAB} and (
+        request.public_advisories or (request.live and not request.lab_discovery)
+    ):
         return finish(RunStatus.DENIED, "method_is_passive")
     if request.mode is Mode.LAB and not asset.address.is_loopback:
         return finish(RunStatus.DENIED, "lab_requires_loopback")
@@ -145,8 +158,12 @@ def assess_target(
         return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
     if request.profile is not scope.profile:
         return finish(RunStatus.DENIED, "profile_mismatch")
+    if request.lab_discovery and not exact_lab_scope(scope, asset):
+        return finish(RunStatus.DENIED, "invalid_lab_discovery_scope")
 
-    deadline = monotonic() + min(scope.timeout_ms, 30_000) / 1000
+    budget = min(scope.timeout_ms, LAB_BUDGET_MS if request.lab_discovery else 30_000)
+    connection_timeout = LAB_CONNECTION_MS if request.lab_discovery else 2000
+    deadline = monotonic() + budget / 1000
 
     def remaining_ms() -> int:
         return max(0, int((deadline - monotonic()) * 1000))
@@ -157,9 +174,11 @@ def assess_target(
         for port in request.ports:
             remaining = remaining_ms()
             decision = authorize_tcp(scope, asset, port, approved=request.approved,
-                                     timeout_ms=min(remaining, 2000), remaining_ms=remaining)
+                                     timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining)
             if not decision.allowed:
                 return finish(RunStatus.DENIED, decision.code)
+        if request.lab_discovery and not isolated_namespace():
+            return finish(RunStatus.DENIED, "lab_requires_loopback_only_namespace")
     else:
         decision = authorize(scope, Operation.INVENTORY, asset)
         if not decision.allowed:
@@ -330,9 +349,15 @@ def assess_target(
             status, reason = RunStatus.PARTIAL, "budget_exhausted"
             break
         if request.live:
+            if request.lab_discovery and not isolated_namespace():
+                if not rows:
+                    return finish(RunStatus.DENIED, "lab_requires_loopback_only_namespace")
+                status, reason = RunStatus.PARTIAL, "lab_namespace_changed"
+                break
             try:
                 state = observe_tcp(scope, asset, port, approved=request.approved,
-                                    timeout_ms=min(remaining, 2000), remaining_ms=remaining, connector=connector)
+                                    timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining,
+                                    connector=connector)
             except AuthorizationError as error:
                 if not rows:
                     return finish(RunStatus.DENIED, error.decision.code)
@@ -340,7 +365,10 @@ def assess_target(
                 break
         else:
             state = fixture_states.get(port, PortState.NOT_OBSERVED)
-        rows.append(normalize(port, state, origin))
+        observed = normalize(port, state, origin)
+        if request.lab_discovery and state is PortState.OPEN:
+            observed = replace(observed, protocol_hint=LAB_HINTS.get(port))
+        rows.append(observed)
         state_view = with_evidence(snapshot(tuple(rows), device), identification=identification,
                                    industrial=industrial, siemens=interim_siemens)
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation",
@@ -503,8 +531,17 @@ def assess_target(
     current["coverage"]["method"] = request.mode
     if earlier_inventory:
         current["coverage"]["earlier_inventory"] = earlier_inventory
-    if request.mode is Mode.LAB:
-        current["coverage"]["lab_limit"] = "Active service discovery is unavailable. Coverage is limited to observed traffic and approved evidence."
+    if request.lab_discovery:
+        opened = sum(row.state is PortState.OPEN for row in observations)
+        refused = sum(row.state is PortState.REFUSED for row in observations)
+        current["coverage"]["lab_discovery"] = {
+            "attempted": len(observations), "scoped": len(observation_ports), "open": opened, "refused": refused,
+            "inconclusive": len(observations) - opened - refused,
+        }
+        current["coverage"]["lab_limit"] = (
+            "Lab discovery covers only the approved TCP port list. Service names are port hypotheses. "
+            "Application protocol, UDP and ports outside the list were not tested."
+        )
     if research:
         current["coverage"]["public_research"] = research
     current["reviews"] = offline_reviews
@@ -520,7 +557,7 @@ def assess_target(
             "started_at": started_at,
             "updated_at": datetime.now(UTC).isoformat(),
             "scope": {"requested_ports": list(observation_ports), "profile": request.profile,
-                      "observation_budget_ms": min(scope.timeout_ms, 30_000)},
+                      "observation_budget_ms": budget, "lab_discovery": request.lab_discovery},
             "profile": request.profile,
             "mode": request.mode,
             "origin": origin,

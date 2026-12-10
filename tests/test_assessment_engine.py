@@ -179,3 +179,21 @@ def test_full_distinguishes_new_and_earlier_approved_inventory(tmp_path, capsys)
     assert [row["port"] for row in coverage["services"]] == [443]
     assert coverage["earlier_inventory"]["session"] == before["run_id"]
     assert [row["port"] for row in coverage["earlier_inventory"]["services"]] == [502]
+
+
+def test_lab_discovery_requires_exact_scope_approval_and_loopback_only(tmp_path, monkeypatch):
+    plan = propose("127.0.0.1", Mode.LAB)
+    assert len(plan.summary["tcp_ports"]) > 1
+    with pytest.raises(ValueError, match="loopback"):
+        propose("192.0.2.61", Mode.LAB)
+    monkeypatch.setattr("src.target_assessment.observe_tcp",
+                        lambda *args, **kwargs: pytest.fail("A denied request initiated TCP"))
+    assert not assess_target(plan.request, output_dir=tmp_path).authorized
+    approved = plan.authorize(True)
+    monkeypatch.setattr("src.target_assessment.isolated_namespace", lambda: False)
+    denied = assess_target(approved, output_dir=tmp_path)
+    assert denied.run.reason == "lab_requires_loopback_only_namespace"
+    monkeypatch.setattr("src.target_assessment.isolated_namespace", lambda: True)
+    inline = approved.inline_policy
+    wide = replace(approved, inline_policy={**inline, "scope": {**inline["scope"], "allowed_subnets": ["127.0.0.0/8"]}})
+    assert not assess_target(wide, output_dir=tmp_path).authorized

@@ -15,7 +15,7 @@ MODE_DESCRIPTIONS = {
     Mode.FULL: "Review advisory applicability and protection using supplied or eligible saved evidence.",
     Mode.INTERACTIVE: "Explore findings with Copilot or attached evidence. Offline reviews are optional.",
     Mode.PASSIVE: "Collect visible traffic and analyze approved local evidence without target connections.",
-    Mode.LAB: "Review isolated loopback traffic and local evidence. Automated active discovery is unavailable.",
+    Mode.LAB: "Check a fixed set of TCP ports in an isolated loopback-only network namespace.",
 }
 MANAGEMENT_CANDIDATES = {"ssh", "telnet", "rdp", "ms-wbt-server", "snmp"}
 
