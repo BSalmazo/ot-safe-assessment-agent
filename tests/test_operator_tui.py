@@ -74,7 +74,9 @@ def test_navigation_assessment_and_report(tmp_path):
             assert "simulated" in str(app.query_one("#progress-state", Static).render())
             assert "protocol hypothesis" in str(app.query_one("#services-data", Static).render())
             assert "LAB-0001" in str(app.query_one("#findings-data", Static).render())
-            assert "review_configuration" in str(app.query_one("#recommendations-data", Static).render())
+            recommendations = rendered(app, "#recommendations-data")
+            assert "Exposure and access" in recommendations
+            assert "Review protection configuration" in recommendations
             await pilot.press("ctrl+r")
             assert tabs.current == "reports"
             app.query_one("#report-select", Select).value = str(app.last_result.run.report_path)
