@@ -25,6 +25,19 @@ def _module(name: str, distribution: str) -> dict:
     return {"status": "installed" if found else "missing", "version": installed_version}
 
 
+def lab_discovery_status():
+    if not nmap_available():
+        return "missing_dependency"
+    return "available" if isolated_namespace() else "isolation_required"
+
+
+LAB_GUIDANCE = {
+    "available": "System Nmap is ready in this isolated lab.",
+    "missing_dependency": "System Nmap is missing. Use the offline bundle's scripts/lab-workbench.sh to start a supported lab.",
+    "isolation_required": "Use the offline bundle's scripts/lab-workbench.sh to start a supported isolated lab.",
+}
+
+
 def dependency_status() -> dict:
     system = platform.system()
     architecture = platform.machine().lower()
@@ -60,8 +73,7 @@ def dependency_status() -> dict:
             "target_fixture_assessment": {"status": core},
             "target_tcp_connect": {"status": core, "requires_explicit_approval": True},
             "managed_nmap": {
-                "status": core if core != "available" else "missing_dependency" if not nmap_available()
-                else "available" if isolated_namespace() else "isolation_required",
+                "status": core if core != "available" else lab_discovery_status(),
                 "requires_explicit_approval": True,
             },
             "offline_inventory": {"status": core},
@@ -112,6 +124,9 @@ def describe_dependencies(status):
                     if item["status"] == "installed" and item["workbench_support"] == "unsupported")
     if legacy:
         lines.extend(("", "Installed but unsupported by the workbench", "  " + ", ".join(legacy)))
+    lab = LAB_GUIDANCE.get(features["managed_nmap"]["status"])
+    if lab:
+        lines.extend(("", lab))
     lines.extend(("", "Operational restrictions",
                   "  Live target checks use only explicitly authorized TCP connections.",
                   "  Active industrial identification and application requests are unavailable.",

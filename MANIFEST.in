@@ -6,6 +6,7 @@ recursive-include config *.yaml
 recursive-include data *.json *.xml *.pcap
 recursive-include tests *.py
 recursive-include scripts release-bundle.sh test-install.sh test-managed-update.py test-terminal-start.py validate-ip-first.py validate-monitored-inventory.py validate-rc13-workflow.py publish-rc.sh review-artifacts.py
+include scripts/lab-workbench.sh scripts/lab-workbench.Dockerfile scripts/validate-lab-discovery.py
 
 prune data/reports
 prune data/targets

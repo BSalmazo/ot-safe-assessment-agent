@@ -463,7 +463,15 @@ def assess_target(
             ("authorized offline evidence",), "defensive_recommendation",
             expected_impact="local review only; no target traffic",
         ),)
-    if inventory is not None:
+    if request.lab_discovery and inventory is not None:
+        recommendations += (Recommendation(
+            "review_lab_service_exposure",
+            "Compare reached ports with the approved lab service list. Use passive traffic evidence to establish "
+            "the applications behind the port hypotheses and investigate unidentified services.",
+            ("authorized lab service list or approved traffic evidence",), "defensive_recommendation",
+            expected_impact="local review and planning only",
+        ),)
+    elif inventory is not None:
         recommendations += (Recommendation(
             "review_imported_inventory",
             "Review the original capture or inventory records before relying on application labels and endpoint roles.",
@@ -594,7 +602,8 @@ def assess_target(
             "confirmed_findings": [],
             "capabilities": {
                 "tcp_connect": ("mocked" if connector is not None else "authorized") if request.live else "not_requested",
-                "protocol_detection": ("imported_decoder_labels" if inventory is not None else
+                "protocol_detection": ("port_hints_only" if request.lab_discovery else
+                                       "imported_decoder_labels" if inventory is not None else
                                        "bounded_capture_structures" if operational and operational.data["captures"] else
                                        "port_hints_only"),
                 "active_ot_identification": "unavailable",

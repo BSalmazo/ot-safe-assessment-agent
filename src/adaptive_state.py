@@ -166,6 +166,11 @@ def explain(state: dict, question: Question) -> str:
             " Independent device identity validation is unavailable."
         )
     if question is Question.PROTOCOL:
+        coverage = state.get("coverage") or {}
+        if coverage.get("lab_discovery"):
+            return ("Managed Nmap established TCP reachability within the approved Lab scope. "
+                    "Service names are port hypotheses. Attach an approved capture or protocol-monitor export "
+                    "to establish application evidence.")
         if operational:
             labels = [f"{row['application']} ({row['recent_operational_acquisitions']} recent operational acquisitions; "
                       f"{', '.join(row['references'])})" for row in operational["protocols"][:8]]

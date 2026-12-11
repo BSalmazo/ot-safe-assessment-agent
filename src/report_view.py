@@ -96,11 +96,14 @@ def evidence_sections(report: dict) -> tuple[Section, ...]:
     inventory = identification.get("inventory") or {}
     if inventory:
         items.append(Section("Inventory source provenance", (),
-                             ("Reference", "Format", "Origin", "SHA-256", "In scope", "First evidence", "Last evidence"),
-                             tuple((row["reference"], row["format"], label(row.get("origin", "imported")), row["sha256"], label(row["matched_target"]),
+                             ("Reference", "Format", "Origin", "Acquisition", "SHA-256", "In scope", "First evidence", "Last evidence"),
+                             tuple((row["reference"], row["format"], label(row.get("origin", "imported")),
+                                    f"Managed Nmap {row['tool_version']}" if row.get("adapter") == "managed_nmap"
+                                    and row.get("tool_version") else label(row.get("adapter")),
+                                    row["sha256"], label(row["matched_target"]),
                                     label(row["first_observed"]), label(row["last_observed"]))
                                    for row in inventory["sources"])))
-        items.extend(Section(f"Evidence {index} · Imported endpoint", (
+        items.extend(Section(f"Evidence {index} · Inventory endpoint", (
             f"{row['port']}/{row['transport']} · {label(row['side'])} · {label(row['state'])}",
             f"Application: {label(row['application'])} · Basis: {label(row['basis'])}",
             "Source: " + ", ".join(f"{key} ({count} matching rows)" for key, count in row["references"].items()),

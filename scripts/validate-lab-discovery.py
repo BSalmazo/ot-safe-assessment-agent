@@ -1,13 +1,13 @@
 """Verify installed lab discovery against separately configured loopback services."""
-from contextlib import ExitStack
+import argparse
+from contextlib import contextmanager, ExitStack
 from http.server import HTTPServer
 from ipaddress import ip_address
 import json
 from pathlib import Path
 import socket
 from socketserver import BaseRequestHandler, TCPServer
-from subprocess import check_output
-import sys
+from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 
@@ -62,20 +62,29 @@ def audit_wire(listener, stop, seen_ports, payload_ports):
             payload_ports.add(port)
 
 
-def main(entry):
-    assert [name for _, name in socket.if_nameindex()] == ["lo"]
-    expected_open = {502: "industrial", 8080: "non_industrial", 18081: "unidentified"}
-    expected_refused = {102, 1883, 4840, 8443, 44818}
-    with TemporaryDirectory() as working, ExitStack() as cleanup:
-        root = Path(working)
+@contextmanager
+def laboratory():
+    if [name for _, name in socket.if_nameindex()] != ["lo"]:
+        raise SystemExit("Start the lab using lab-workbench.sh to keep its services disconnected.")
+    with ExitStack() as cleanup:
         http = cleanup.enter_context(HTTP((TARGET, 8080), _Handler))
         modbus = cleanup.enter_context(TCP((TARGET, 502), _ModbusIdentityLab))
         opaque = cleanup.enter_context(TCP((TARGET, 18081), Opaque))
         outside = cleanup.enter_context(TCP((TARGET, 18082), Opaque))
-        for server in (http, modbus, opaque, outside):
+        servers = (http, modbus, opaque, outside)
+        for server in servers:
             server.received = []
             Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True).start()
             cleanup.callback(server.shutdown)
+        yield servers
+
+
+def validate(entry):
+    expected_open = {502: "industrial", 8080: "non_industrial", 18081: "unidentified"}
+    expected_refused = {102, 1883, 4840, 8443, 44818}
+    with TemporaryDirectory() as working, laboratory() as servers, ExitStack() as cleanup:
+        root = Path(working)
+        http, modbus, opaque, outside = servers
         listener = cleanup.enter_context(socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)))
         listener.bind(("lo", 0x0800))
         listener.settimeout(.1)
@@ -89,7 +98,7 @@ def main(entry):
         args = [TARGET, "--mode", "lab", "--format", "json"]
         scope = json.loads(check_output([*base, *args, "--review"], cwd=root, timeout=10))
         assert set(scope["tcp_ports"]) == expected_open.keys() | expected_refused
-        assert "Managed Nmap" in scope["operation"]
+        assert "Managed Nmap" in scope["operation"] and scope["lab_readiness"] == "available"
         assert not list(root.iterdir())
         assert not any(server.received for server in (http, modbus, opaque, outside))
 
@@ -103,7 +112,13 @@ def main(entry):
         assert services[502]["candidates"][0]["application"] == "modbus_tcp"
         assert services[8080]["candidates"][0]["application"] == "http-proxy"
         assert {item["basis"] for row in services.values() for item in row["candidates"]} == {"port_hint"}
-        assert not result.get("device")
+        assert not result.get("device") and not result["confirmed_findings"]
+        assert result["capabilities"]["protocol_detection"] == "port_hints_only"
+        state = result["assessment_state"]
+        assert not state["coverage"]["historical_protocols"]
+        assert "unidentified endpoints" in state["coverage"]["inventory_next_step"]
+        assert "engineering export" in state["coverage"]["identity_next_step"]
+        assert "official CVE records" in state["coverage"]["advisory_next_step"]
         source, = result["identification"]["inventory"]["sources"]
         assert source["adapter"] == "managed_nmap" and source["origin"] == "live"
         assert source["tool_version"] and len(source["sha256"]) == 64
@@ -116,16 +131,37 @@ def main(entry):
         assert not auditor.is_alive() and not payload_ports
         assert seen_ports == expected_open.keys() | expected_refused
         assert not outside.received and 18082 not in observed
+        copilot = check_output([*base, "chat", result["run_id"], "--topic", "protocol"], cwd=root, timeout=10, text=True)
+        assert "Managed Nmap" in copilot and "port hypotheses" in copilot
         report = check_output([*base, "reports", "--show", Path(result["report_path"]).name, "--export", "html"],
                               cwd=root, timeout=10, text=True)
         assert "Reconciled service inventory" in report and "port hint" in report and "18081/tcp" in report
+        assert source["sha256"] in report and "Managed Nmap" in report
         print(json.dumps({"approved_tcp_ports": len(scope["tcp_ports"]), "expected_open": len(expected_open),
                           "observed_open": len(opened),
                           "expected_refused": len(expected_refused), "observed_refused": len(refused),
                           "matched_category_candidates": len(expected_open), "connections_with_payload": 0,
                           "out_of_scope_listener_contacted": False, "html_report": "verified",
-                          "managed_tool": source["adapter"], "tool_version": source["tool_version"]}, indent=2))
+                          "managed_tool": source["adapter"], "tool_version": source["tool_version"], "source_sha256": source["sha256"],
+                          "open_ports": sorted(opened), "refused_ports": sorted(refused),
+                          "unidentified_services": [18081]}, indent=2))
+
+
+def interactive(entry):
+    with laboratory():
+        print(f"Lab target IP: {TARGET}", flush=True)
+        print("Open Operational assessment and choose Isolated Lab. Review the scope before approving.",
+              flush=True)
+        print("Use Assessment workspace to review the inventory and export an HTML report.", flush=True)
+        return run([entry], check=False).returncode
 
 
 if __name__ == "__main__":
-    main(str(Path(sys.argv[1]).absolute()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("entry", type=Path)
+    parser.add_argument("--interactive", action="store_true")
+    args = parser.parse_args()
+    entry = str(args.entry.absolute())
+    if args.interactive:
+        raise SystemExit(interactive(entry))
+    validate(entry)

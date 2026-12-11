@@ -1,16 +1,14 @@
-# OT Safe Assessment Agent v2.0.0-rc.13
+# OT Safe Assessment Agent v2.0.0-rc.14
 
-Run `otsafe`, enter an authorized IP, choose an assessment method and review the scope. The results show observed state, service candidates, evidence quality and practical next steps. Reports and deterministic Copilot work without an AI account.
+RC14 brings managed discovery to the installed workbench. Start the bundled disconnected lab, enter its target IP, select **Isolated Lab**, review the fixed scope and approve the run. No analyst account or API key is required.
 
 | Method | Scope and evidence |
 |---|---|
 | Quick Assessment | A short inventory and coverage summary. Advanced scope can authorize one exact TCP connection with zero application bytes. |
-| Full Assessment | Available approved evidence, earlier inventory kept in historical context, device identity, protection review and advisory applicability. |
+| Full Assessment | Available approved evidence, historical inventory, device identity, protection review and advisory applicability. |
 | Passive Assessment | Managed capture and local evidence analysis without target connections. |
-| CTF / Isolated Lab | Exact-loopback passive acquisition and offline reviews. Listener metadata is excluded. |
+| Isolated Lab | Managed Nmap TCP connectivity on a fixed list of eight approved ports in a disconnected loopback environment. |
 
-The installed lab starts from an empty workspace and has an independent workload generate traffic after approval. It validates seven communicating endpoints across industrial, general-purpose and unidentified services. A silent listener remains outside capture coverage. Automatic active multi-service discovery, exploit testing and live vendor diagnostic sessions are unavailable. Remote coverage requires an approved observation interface or authorized evidence. A permitted single TCP observation covers that exact port.
+The included lab has three reachable services in scope and one listening port outside scope. The workbench keeps the unknown service and reports TCP reachability separately from port-based application hypotheses. Copilot and the HTML report explain the evidence needed to establish an application, product or firmware version. The inventory includes Nmap provenance and a SHA-256 digest of the tool output.
 
-The release validation includes a published CVE record compared with synthetic documented product identities on both sides of the firmware boundary. Applicability remains separate from a confirmed finding.
-
-See **INSTALL.md** for offline and online installation. Managed installations can run `otsafe update --channel prerelease` and `otsafe rollback`.
+The advisory workflow uses established product and firmware evidence to compare published CVE records. Automatic online retrieval requires explicit approval and an eligible public CVE identifier. NVD and CVE Services are available for public identifier research. CISA ICS and vendor sources are supported as offline references. See **INSTALL.md** for offline and online installation, the lab launcher and rollback. See **VALIDATION.md** for installed acceptance results.

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .authorization import scope_from_policy, valid_ports
 from .assessment_review import MODE_DESCRIPTIONS
+from .diagnostics import LAB_GUIDANCE, lab_discovery_status
 from .managed_inventory import MONITOR_WINDOW
 from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_PORTS
 from .monitor_acquisition import CAPTURE_SECONDS, PACKET_LIMIT
@@ -90,7 +91,9 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
         "approval": "one run only",
     }
     if lab_discovery:
-        summary["operation"] = "Managed Nmap TCP connect discovery in a loopback-only namespace. No application payload."
+        summary["operation"] = "Managed Nmap TCP connect discovery in a disconnected lab. No application payload."
+        summary["lab_readiness"] = lab_discovery_status()
+        summary["lab_guidance"] = LAB_GUIDANCE[summary["lab_readiness"]]
     if interface:
         summary["monitor_interface"] = interface
         summary["operation"] = f"Passive capture on {interface} · {CAPTURE_SECONDS} seconds, up to {PACKET_LIMIT} packets, exact IP only."
@@ -109,7 +112,7 @@ def describe(plan: AssessmentPlan) -> str:
     if plan.request.lab_discovery:
         ports = ", ".join(map(str, scope["tcp_ports"]))
         return (f"{scope['target']} · Isolated Lab\n{scope['operation']}\n"
-                f"TCP ports: {ports}\n"
+                f"TCP ports: {ports}\n{scope['lab_guidance']}\n"
                 f"Limits: {scope['connection_timeout_ms']} ms per port, {scope['run_budget_ms']} ms total. "
                 "Approval applies only to this run.")
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"

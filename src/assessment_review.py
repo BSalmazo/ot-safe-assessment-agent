@@ -7,7 +7,7 @@ MODE_LABELS = {
     Mode.QUICK: "Quick Assessment",
     Mode.FULL: "Full Assessment",
     Mode.PASSIVE: "Passive Assessment",
-    Mode.LAB: "CTF / Isolated Lab",
+    Mode.LAB: "Isolated Lab",
     Mode.INTERACTIVE: "Interactive · guided review",
 }
 MODE_DESCRIPTIONS = {
@@ -15,7 +15,7 @@ MODE_DESCRIPTIONS = {
     Mode.FULL: "Review advisory applicability and protection using supplied or eligible saved evidence.",
     Mode.INTERACTIVE: "Explore findings with Copilot or attached evidence. Offline reviews are optional.",
     Mode.PASSIVE: "Collect visible traffic and analyze approved local evidence without target connections.",
-    Mode.LAB: "Check a fixed set of TCP ports in an isolated loopback-only network namespace.",
+    Mode.LAB: "Discover a fixed set of TCP ports with system Nmap in the disconnected lab.",
 }
 MANAGEMENT_CANDIDATES = {"ssh", "telnet", "rdp", "ms-wbt-server", "snmp"}
 

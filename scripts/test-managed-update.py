@@ -26,6 +26,14 @@ def check(baseline: Path, bundle: Path, *, public=False):
             installation = updates.Installation.current()
             entry = str(installation.entry)
             prior = installation.active()
+            def active_version():
+                return subprocess.check_output(
+                    [installation.active().with_name("python"), "-c",
+                     "from importlib.metadata import version; print(version('ot-safe-assessment-agent'))"],
+                    text=True,
+                ).strip()
+
+            assert active_version() == "2.0.0rc13"
             fixture = baseline / "examples/data/target_fixtures/s7-1200.json"
             subprocess.run([entry, "config", "add", "sample-s7-1200", "192.0.2.10", "--fixture", str(fixture),
                             "--port", "102"], check=True, stdout=subprocess.DEVNULL)
@@ -40,7 +48,7 @@ def check(baseline: Path, bundle: Path, *, public=False):
             else:
                 checksum = sha256(bundle.read_bytes()).hexdigest()
                 manifest = f"{checksum}  {bundle.name}\n".encode()
-                release = updates.Release("v2.0.0-rc.13", "Controlled release feed", bundle.stat().st_size,
+                release = updates.Release("v2.0.0-rc.14", "Controlled release feed", bundle.stat().st_size,
                                           f"sha256:{checksum}", f"sha256:{sha256(manifest).hexdigest()}")
                 with patch.object(updates, "_get", return_value=manifest), patch.object(
                     updates, "_open", side_effect=lambda url: bundle.open("rb")
@@ -48,6 +56,7 @@ def check(baseline: Path, bundle: Path, *, public=False):
                     updates.install_release(release, installation)
 
             assert installation.active() != prior and installation.has_previous()
+            assert active_version() == "2.0.0rc14"
             assert json.loads(subprocess.check_output([entry, "sessions", "list"])) == before
             assert all(path.read_bytes() == data for path, data in payload.items())
             subprocess.run([entry, "rollback", "--yes"], check=True)
