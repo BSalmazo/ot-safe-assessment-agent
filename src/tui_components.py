@@ -46,7 +46,7 @@ class Navigation(OptionList):
             super().action_cursor_down()
 
     def action_open_workspace(self):
-        self.app.action_focus_workspace()
+        self.app.focus_selected_page()
 
 
 class ReportScroll(VerticalScroll):
@@ -89,7 +89,8 @@ class HelpScreen(ModalScreen[None]):
                     "↑/↓ move in lists. Enter opens the selection. ←/→ switch tabs.\n"
                     "Tab and Shift+Tab move focus. Page Up/Down scroll a focused view.\n"
                     "Home/End jump to boundaries. Esc goes back or closes a dialog.\n"
-                    "F2 focuses navigation. Ctrl+N opens New Assessment.\n"
+                    "Esc focuses the sidebar. Right enters the selected workspace.\n"
+                    "Ctrl+N opens Assessment. "
                     "Ctrl+R opens Reports. Ctrl+Q quits safely.",
                     markup=False,
                 )

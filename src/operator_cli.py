@@ -89,6 +89,7 @@ def _parser() -> argparse.ArgumentParser:
         if action in {"install", "repair"}:
             operation.add_argument("packages", nargs="*" if action == "repair" else "+")
         operation.add_argument("--system", action="store_true", help="Include system changes using Debian APT")
+        operation.add_argument("--terminal-admin", action="store_true", help="Let sudo authenticate in this terminal")
         operation.add_argument("--yes", action="store_true", help="Explicitly approve package downloads and installation")
     commands.add_parser("tui", help="Open the terminal workbench")
     web = commands.add_parser("web", help="Run the local Web workbench")
@@ -352,7 +353,8 @@ def _confirm_update(args, prompt):
 
 
 def _dependency_command(args):
-    from .dependencies import DependencyError, describe, inspect, install, package_log, select
+    from .dependencies import (AdministratorAuthenticationRequired, DependencyError, describe, inspect, install,
+                               package_log, select, terminal_install_command)
     from .updates import UpdateError
     import subprocess
 
@@ -373,7 +375,12 @@ def _dependency_command(args):
             print("Dependency changes declined. No downloads or installations started.", file=sys.stderr)
             return 3
         with package_log(print) as emit:
-            install(names, approved=True, system=args.system, repair=action == "repair", emit=emit)
+            install(names, approved=True, system=args.system, repair=action == "repair",
+                    terminal_admin=args.terminal_admin, emit=emit)
+    except AdministratorAuthenticationRequired as error:
+        print(f"Dependencies: {error} In a terminal, run:\n{terminal_install_command(names, repair=action == 'repair')}",
+              file=sys.stderr)
+        return 1
     except (DependencyError, UpdateError, OSError, subprocess.SubprocessError) as error:
         print(f"Dependencies: {error}", file=sys.stderr)
         return 1

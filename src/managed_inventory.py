@@ -43,7 +43,7 @@ def inbox_readiness(workspace, target):
         return False, False
 
 
-def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None):
+def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None, activity=None):
     coverage = {}
     try:
         inbox = _approved_directory(workspace / "evidence", target)
@@ -86,7 +86,7 @@ def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=Non
         if not paths and not acquired:
             return None, {"inbox": "rejected" if rejected else "empty", **coverage}
         result = read_selected(tuple(sorted(paths)), target, managed=True, cancelled=cancelled,
-                               acquired=acquired, diagnostic=diagnostic)
+                               acquired=acquired, diagnostic=diagnostic, activity=activity)
         rejected += result.data["rejected_files"]
         if rejected:
             coverage["rejected_files"] = rejected

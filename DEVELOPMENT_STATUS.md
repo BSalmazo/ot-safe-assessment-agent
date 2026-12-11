@@ -95,3 +95,7 @@ The offline distribution ships a disconnected lab that installs its workbench fr
 ## RC.15 operator remediation
 
 Full Assessment now previews evidence acquisition, distinguishes a run without observations from coverage, and exposes the bounded exact-port option on the main form. Release validation uses an isolated lab and TEST-NET without public assessment traffic. The Dependencies page and CLI share a reviewed package catalog. Python selections are stored as checked wheels and replayed offline during managed transitions. APT is an explicit Debian 13 administrator operation. Installed keyboard validation exercises both physical terminal escape sequences and Textual key events across window sizes.
+
+## RC.16 operator experience
+
+Assessment actions start on the compact IP-first form. The sidebar groups seven workspaces, with focused keyboard navigation and optional technical detail. The assessment engine records activity receipts alongside existing evidence and coverage. Results show the observed inventory and expose a separate report for provenance and exports. Debian administration can hand off to the OS sudo prompt in a separate terminal. The native release checks exercise the installed terminal at 80x24, 100x30 and 120x40 and preserve device and authorization boundaries.

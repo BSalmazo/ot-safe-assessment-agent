@@ -34,14 +34,20 @@ def rendered(app, selector, width=100):
 
 
 async def navigate(app, pilot, destination):
-    from src.tui import NAVIGATION
+    from src.tui import NAVIGATION, PAGE_GROUP, SUBSECTIONS
+
     nav = app.query_one("#navigation")
-    index = [page for _, page in NAVIGATION].index(destination)
+    group = PAGE_GROUP[destination]
+    index = [page for _, page in NAVIGATION].index(group)
     await pilot.press("f2", "home")
     if index:
         await pilot.press(*(["down"] * index))
-    assert nav.get_option_at_index(nav.highlighted).id == destination
+    assert nav.get_option_at_index(nav.highlighted).id == group
     await pilot.press("enter")
+    if len(SUBSECTIONS[group]) > 1:
+        await pilot.click(f"#go-{destination}")
+    else:
+        await pilot.press("right")
     assert app.query_one("#pages").current == destination
 
 
@@ -58,7 +64,7 @@ def test_navigation_assessment_and_report(tmp_path):
         app = OperatorApp(configured(tmp_path))
         async with app.run_test(size=(120, 35)) as pilot:
             tabs = app.query_one("#pages")
-            assert tabs.current == "dashboard"
+            assert tabs.current == "new"
             await pilot.press("ctrl+g")
             assert tabs.current == "config"
             await pilot.press("f6")
@@ -71,12 +77,12 @@ def test_navigation_assessment_and_report(tmp_path):
             await pilot.click("#start")
             await wait_for(pilot, lambda: app.last_result is not None)
             assert app.last_result.run.status is RunStatus.SUCCEEDED
-            assert "simulated" in str(app.query_one("#progress-state", Static).render())
-            assert "protocol hypothesis" in str(app.query_one("#services-data", Static).render())
-            assert "LAB-0001" in str(app.query_one("#findings-data", Static).render())
+            assert "Simulated" in rendered(app, "#progress-state")
+            assert "port hypothesis" in rendered(app, "#services-data")
+            assert "LAB-0001" in rendered(app, "#findings-data")
             recommendations = rendered(app, "#recommendations-data")
-            assert "Exposure and access" in recommendations
-            assert "Review protection configuration" in recommendations
+            assert "Recommended actions" in recommendations
+            assert "Verify protocols" in recommendations
             await pilot.press("ctrl+r")
             assert tabs.current == "reports"
             app.query_one("#report-select", Select).value = str(app.last_result.run.report_path)
@@ -165,11 +171,11 @@ def test_siemens_view_renders_provenance_and_candidates(tmp_path):
             app.action_screen_tab("siemens")
             await pilot.pause()
             assert app.query_one("#pages").current == "siemens"
-            identity_text = str(app.query_one("#siemens-data", Static).render())
-            assert "LAB1200-A" in identity_text
-            assert "simulated · normalized_diagnostic_export" in identity_text
-            assert "LAB-S7-0001: candidate" in identity_text
-            assert "Unavailable: live PLC/simulator identity" in identity_text
+            assert "Lab 1200" in rendered(app, "#siemens-data")
+            await pilot.press("ctrl+r")
+            await pilot.click("#current-report")
+            details = rendered(app, "#report-data")
+            assert "normalized diagnostic export" in details and "LAB-S7-0001" in details
 
     asyncio.run(scenario())
 
@@ -190,11 +196,12 @@ def test_siemens_view_renders_offline_capture_and_diagnostics(tmp_path):
             await wait_for(pilot, lambda: app.last_result is not None)
             app.action_screen_tab("siemens")
             await pilot.pause()
-            identity_text = str(app.query_one("#siemens-data", Static).render())
-            assert "Offline PCAP (simulated): 3/4 target packets" in identity_text
-            assert "tpkt_cotp_connection_confirm (observed)" in identity_text
-            assert "OPC UA DI observations · simulated" in identity_text
-            assert "Independently validated service identity: unavailable" in identity_text
+            await pilot.press("ctrl+r")
+            await pilot.click("#current-report")
+            assert app.report_data["identification"]["capture"]["scoped_packets"] == 3
+            assert app.report_data["identification"]["diagnostic_export"]["status"] == "simulated"
+            from src.report_view import evidence_sections
+            assert any(section.title == "Offline packet capture" for section in evidence_sections(app.report_data))
 
     asyncio.run(scenario())
 
@@ -239,7 +246,7 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
                     app.save_screenshot(filename=name + ".svg", path=capture)
 
             screenshot("terminal-main-menu")
-            await pilot.click("#menu-new")
+            await pilot.press("ctrl+n")
             app.query_one("#target-ip", Input).value = target
             app.query_one("#target-port", Input).value = "102"
             await pilot.pause()

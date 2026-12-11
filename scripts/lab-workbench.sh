@@ -33,6 +33,13 @@ if [[ ${1:-} == --validate ]]; then
         test "$(python --version)" = "Python 3.13.5"
         python /opt/lab/validate-lab-discovery.py /opt/otsafe/bin/otsafe
     '
+    if [[ -n ${OTSAFE_SCREENSHOT_DIR:-} ]]; then
+        mkdir -p -- "$OTSAFE_SCREENSHOT_DIR"
+        output=$(cd -- "$OTSAFE_SCREENSHOT_DIR" && pwd -P)
+        docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --sysctl net.ipv4.ip_unprivileged_port_start=0 --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$output,target=/output" "$image" --screenshots /output
+    fi
 else
     output=$(mktemp -d -- "$PWD/otsafe-lab-output.XXXXXX")
     printf 'Lab reports will be saved under %s/otsafe/reports\n' "$output"

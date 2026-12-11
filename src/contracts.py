@@ -110,3 +110,4 @@ class RunEvent:
     completed: int | None = None
     total: int | None = None
     assessment_state: dict | None = None
+    operation: dict | None = None

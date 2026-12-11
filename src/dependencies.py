@@ -26,6 +26,10 @@ class DependencyError(ValueError):
     pass
 
 
+class AdministratorAuthenticationRequired(DependencyError):
+    pass
+
+
 @dataclass(frozen=True)
 class Package:
     level: str
@@ -163,11 +167,11 @@ def _environment():
                   "DEBIAN_FRONTEND": "noninteractive"}
 
 
-def _run(arguments, emit):
+def _run(arguments, emit, *, retain_terminal=False):
     """Stream bounded plain-text output, with no inherited stdin or shell."""
     with subprocess.Popen([str(arg) for arg in arguments], stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd="/", env=_environment(),
-                          start_new_session=True) as child, DefaultSelector() as selector:
+                          start_new_session=not retain_terminal) as child, DefaultSelector() as selector:
         selector.register(child.stdout, EVENT_READ)
         deadline = monotonic() + 600
         pending = ""
@@ -192,11 +196,11 @@ def _run(arguments, emit):
                 raise DependencyError("Package operation failed. Review the installation log.")
         finally:
             if child.poll() is None:
-                os.killpg(child.pid, signal.SIGTERM)
+                child.terminate() if retain_terminal else os.killpg(child.pid, signal.SIGTERM)
                 try:
                     child.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
+                    child.kill() if retain_terminal else os.killpg(child.pid, signal.SIGKILL)
 
 
 def _cache(data):
@@ -320,7 +324,28 @@ def package_log(echo):
             echo(f"Installation log: {log}")
 
 
-def install(names, *, approved=False, system=False, repair=False, emit=print):
+def _authenticate_admin(*, terminal_admin):
+    sudo = ["/usr/bin/sudo"]
+    if terminal_admin:
+        if not (sys.stdin.isatty() and sys.stderr.isatty()):
+            raise AdministratorAuthenticationRequired("Run this command in an interactive terminal.")
+        # sudo owns the terminal prompt. Its input and output bypass the package log.
+        validation = subprocess.run([*sudo, "-v"], timeout=180, env=_environment(), cwd="/")
+    else:
+        validation = subprocess.run([*sudo, "-n", "-v"], timeout=10, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    env=_environment(), cwd="/", start_new_session=True)
+    if validation.returncode:
+        raise AdministratorAuthenticationRequired("Administrator authentication is required.")
+
+
+def terminal_install_command(names, *, repair=False):
+    selected = select("selected", names, allow_system=True)
+    action = "repair" if repair else "install"
+    return f"otsafe dependencies {action} --system --terminal-admin " + " ".join(selected)
+
+
+def install(names, *, approved=False, system=False, repair=False, terminal_admin=False, emit=print):
     """Apply one reviewed selection. Merely checking or planning never installs."""
     if approved is not True:
         raise DependencyError("Explicit approval is required before downloading or installing packages.")
@@ -332,7 +357,9 @@ def install(names, *, approved=False, system=False, repair=False, emit=print):
         if not supported_debian():
             raise DependencyError("System package management requires Debian 13 on AArch64 or x86_64.")
         if sudo and not Path(sudo[0]).is_file():
-            raise DependencyError("Approved system action requires an administrator shell or configured sudo access.")
+            raise DependencyError("System packages require sudo or a Debian administrator.")
+        if sudo:
+            _authenticate_admin(terminal_admin=terminal_admin)
     if python_names:
         installation = Installation.current()
         with installation.lock():
@@ -345,11 +372,11 @@ def install(names, *, approved=False, system=False, repair=False, emit=print):
         with _apt_sources() as options:
             base = [*sudo, "/usr/bin/apt-get", *options]
             emit("Refreshing official Debian package indexes.")
-            _run([*base, "update"], emit)
+            _run([*base, "update"], emit, retain_terminal=terminal_admin)
             emit("Installing selected Debian system packages.")
             _run([*base, "-y", "--no-install-recommends", "-o", "Dpkg::Use-Pty=0",
                   "-o", "Dpkg::Options::=--force-confold",
-                  *(["--reinstall"] if repair else []), "install", *apt_names], emit)
+                  *(["--reinstall"] if repair else []), "install", *apt_names], emit, retain_terminal=terminal_admin)
     emit("Dependency operation completed. Capability checks can be refreshed.")
 
 

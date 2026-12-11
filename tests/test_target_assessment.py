@@ -53,7 +53,7 @@ def test_fixture_cli_logs_progress_and_writes_normalized_report(tmp_path):
     report_path = Path(process.stdout.rsplit("Report: ", 1)[1].strip())
     report = json.loads(report_path.read_text())
     events = [json.loads(line) for line in process.stderr.splitlines()]
-    assert [event["stage"] for event in events] == ["validating", "authorized", "observation", "observation", "finished"]
+    assert [event["stage"] for event in events if event["stage"] != "activity"] == ["validating", "authorized", "observation", "observation", "finished"]
     assert {event["run_id"] for event in events} == {report["run_id"]}
     assert report["connectivity"] == "not_live_tested"
     assert report["observations"][0]["protocol_hint_confidence"] == "hypothesis"
@@ -271,7 +271,9 @@ def test_adaptive_state_preserves_unknown_and_imported_identity(tmp_path):
     assert any(row["field"] == "protocol_hint" and row["confidence"] == "suspected" for row in facts)
     assert "manufacturer" in result.assessment_state["missing_information"]
     assert "configuration_review" in result.assessment_state["blocked_checks"]
-    assert events[-2].assessment_state["facts"] == facts
+    assert [item for item in events if item.stage != "activity"][-2].assessment_state["facts"] == facts
+    assert any(item.operation and item.operation["tool"] == "Supplied connector"
+               and item.operation["status"] == "completed" for item in events)
     saved_state = json.loads(result.run.report_path.read_text())["assessment_state"]
     assert saved_state == json.loads(json.dumps(result.assessment_state))
     assert saved_state["completed_checks"] == ["firmware_advisories"]

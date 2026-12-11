@@ -79,9 +79,12 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             nav = app.query_one("#navigation", Navigation)
             pages = app.query_one("#pages")
             assert app.focused == nav
-            assert nav.get_option_at_index(nav.highlighted).id == "new"
-            assert "Assessment dashboard" in capture(app, tmp_path, "dashboard", size)
-            await pilot.press("home", "down", "down", "up", "enter")
+            assert nav.get_option_at_index(nav.highlighted).id == "assessment"
+            assert nav.option_count == 7
+            assert "Advanced options" in capture(app, tmp_path, "assessment", size)
+            await pilot.press("down", "down", "up", "enter")
+            assert pages.current == "progress" and app.focused == nav
+            await pilot.press("up", "enter", "right")
             target = app.query_one("#target-ip", Input)
             assert pages.current == "new" and app.focused == target
             await pilot.press(*"10.2.3.40", "left", "delete")
@@ -113,14 +116,15 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             assert not captured
             service, = app.last_result.assessment_state["coverage"]["services"]
             assert service["port"] == 502 and service["classification"] == "unidentified"
-            assert "Execution: Succeeded" in capture(app, tmp_path, "assessment-workspace", size)
-            assert "identity" in str(app.query_one("#progress-state", Static).render()).lower()
+            visible = capture(app, tmp_path, "assessment-workspace", size)
+            assert "Completed" in visible and "Device identity" in visible
+            assert any(row["status"] == "skipped" for row in app.last_result.assessment_state["operations"])
 
             await pilot.press("ctrl+r")
             assert pages.current == "reports" and app.focused.id == "report-scroll"
             await pilot.click("#current-report")
             visible = capture(app, tmp_path, "readable-report", size)
-            assert "Executive summary" in visible and "single_target" not in visible
+            assert "Execution timeline" in visible and "single_target" not in visible
             scroll = app.query_one("#report-scroll", ReportScroll)
             await pilot.press("tab")
             scroll.focus()
@@ -146,8 +150,8 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             await pilot.pause()
             assert pages.current == "reports" and nav.display
             await pilot.press("escape")
-            assert pages.current == "progress"
-            await pilot.press("f2", "home", *(["down"] * 8), "enter")
+            assert pages.current == "reports" and app.focused == nav
+            await pilot.press("down", "enter", "right")
             assert pages.current == "copilot" and app.focused.id == "chat-input"
             await pilot.press(*"identity", "enter")
             await pilot.press(*"next steps", "enter")
@@ -244,7 +248,7 @@ def test_public_scope_renders_full_controls_on_ordinary_terminal(tmp_path):
             app.query_one("#target-port", Input).value = "102"
             await pilot.press("enter")
             screen = capture(app, tmp_path, "public-scope-preview", (80, 24))
-            assert "Authorize public IP" in screen and "Decline" in screen and "public opt-in" in screen
+            assert "Authorize public IP" in screen and "Decline" in screen and "TCP/102" in screen
             await pilot.press("enter")
             assert not app.running
             assert not load_config(app.config_path, allow_missing=True).sessions_path.exists()

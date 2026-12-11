@@ -1,7 +1,7 @@
 name: RC distribution
 on:
   push:
-    tags: [v2.0.0-rc.15]
+    tags: [v2.0.0-rc.16]
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +12,7 @@ on:
         required: true
 permissions:
   contents: read
-concurrency: otsafe-rc15-publication
+concurrency: otsafe-rc16-publication
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -29,9 +29,9 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.15 ]]
+          [[ "$REQUESTED" =~ ^[a-f0-9]{40}$ && "$VERSION" == v2.0.0-rc.16 ]]
           test "$(git rev-parse HEAD)" = "$REQUESTED"
-          grep -Fx 'version = "2.0.0rc15"' pyproject.toml
+          grep -Fx 'version = "2.0.0rc16"' pyproject.toml
           echo "rev=$REQUESTED" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +44,7 @@ jobs:
           python scripts/review-artifacts.py dist "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
-          name: rc15-reviewed
+          name: rc16-reviewed
           path: dist/
           if-no-files-found: error
   matrix:
@@ -65,27 +65,27 @@ jobs:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@v4
         with:
-          name: rc15-reviewed
+          name: rc16-reviewed
           path: dist
       - run: |
           python -m pip install -c release-constraints.txt -r requirements-dev.txt '.[tui]'
           python -m pytest -q
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.15-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.15-linux-offline --tui
+          tar -xzf dist/otsafe-2.0.0-rc.16-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.16-linux-offline --tui
   debian:
     needs: build
     runs-on: ubuntu-24.04-arm
     container: debian:13.8
     steps:
-      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates curl tshark tcpdump
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates curl tshark tcpdump sudo
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.build.outputs.rev }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc15-reviewed
+          name: rc16-reviewed
           path: dist
       - run: |
           set -eux
@@ -95,13 +95,13 @@ jobs:
           test "$(cat /etc/debian_version)" = 13.8
           test "$(python3 --version)" = "Python 3.13.5"
           (cd dist && sha256sum -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.15-linux-offline.tar.gz
-          bash scripts/test-install.sh otsafe-2.0.0-rc.15-linux-offline --tui
-          previous=otsafe-2.0.0-rc.14-linux-offline.tar.gz
-          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.14/$previous"
-          printf '%s  %s\n' f493c9a4af2c2a308413cae3c80ddb5f5a340acf93c6db3d7937e95b05e0573c "$previous" | sha256sum --strict -c -
+          tar -xzf dist/otsafe-2.0.0-rc.16-linux-offline.tar.gz
+          bash scripts/test-install.sh otsafe-2.0.0-rc.16-linux-offline --tui
+          previous=otsafe-2.0.0-rc.15-linux-offline.tar.gz
+          curl -q --no-netrc --retry 4 -fsSLo "$previous" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v2.0.0-rc.15/$previous"
+          printf '%s  %s\n' 634e8918fe44e33f8cbb9c70dc36f54493a44444a4e6c293748a2b4401c8fba8 "$previous" | sha256sum --strict -c -
           tar -xzf "$previous"
-          OTSAFE_VALIDATE_IP_FIRST=1 OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.15-linux-offline --tui
+          OTSAFE_VALIDATE_IP_FIRST=1 OTSAFE_UPGRADE_BASELINE="$PWD/${previous%.tar.gz}" bash scripts/test-install.sh otsafe-2.0.0-rc.16-linux-offline --tui
           python3 -m venv /tmp/otsafe-debian-online
           /tmp/otsafe-debian-online/bin/pip install -c release-constraints.txt -r requirements-dev.txt '.[tui,simulators]'
           curl -q --no-netrc --fail --silent --show-error --retry 4 https://cveawg.mitre.org/api/cve/CVE-2022-38465 -o /tmp/official-cve.json
@@ -111,22 +111,28 @@ jobs:
           (cd /tmp && /tmp/otsafe-debian-online/bin/python -m pytest --import-mode=importlib -q "$repository/tests/test_terminal_workbench.py")
           OTSAFE_REQUIRE_EXTERNAL=1 OTSAFE_REQUIRE_TSHARK=1 /tmp/otsafe-debian-online/bin/python -m pytest -q
           /tmp/otsafe-debian-online/bin/python scripts/test-managed-update.py "$PWD/${previous%.tar.gz}" \
-            "$PWD/dist/otsafe-2.0.0-rc.15-linux-offline.tar.gz" --dependencies
+            "$PWD/dist/otsafe-2.0.0-rc.16-linux-offline.tar.gz" --dependencies
+          python3 scripts/test-terminal-admin.py "$PWD/otsafe-2.0.0-rc.16-linux-offline"
   managed-discovery:
     needs: build
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: rc15-reviewed
+          name: rc16-reviewed
           path: dist
       - name: Validate the shipped discovery lab on native Debian AArch64
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
           (cd dist && sha256sum --strict -c SHA256SUMS)
-          tar -xzf dist/otsafe-2.0.0-rc.15-linux-offline.tar.gz
-          bash otsafe-2.0.0-rc.15-linux-offline/scripts/lab-workbench.sh --validate
+          tar -xzf dist/otsafe-2.0.0-rc.16-linux-offline.tar.gz
+          OTSAFE_SCREENSHOT_DIR="$PWD/terminal-captures" bash otsafe-2.0.0-rc.16-linux-offline/scripts/lab-workbench.sh --validate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc16-native-terminal-captures
+          path: terminal-captures/
+          if-no-files-found: error
   lab:
     needs: build
     strategy:
@@ -169,17 +175,17 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: rc15-reviewed
+          name: rc16-reviewed
           path: dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REV: ${{ needs.build.outputs.rev }}
         run: |
           set -euo pipefail
-          printf '# RC.15 validation\n\nCommit: %s\n\nNative Debian 13.8 AArch64 and Python 3.13.5 passed installed keyboard, empty-evidence handling, exact TCP scope, approved Debian and Python dependency installation, offline dependency replay after upgrade and rollback, and managed Nmap discovery in the disconnected lab. The full compatibility matrix and release checks passed.\n\nhttps://github.com/%s/actions/runs/%s\n' "$REV" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > dist/VALIDATION.md
+          printf '# RC.16 validation\n\nCommit: %s\n\nNative Debian 13.8 AArch64 and Python 3.13.5 passed installed keyboard controls, approved dependency installation, dependency replay, exact TCP scope, and empty-evidence handling. The installed isolated lab exercised scope approval, real Nmap execution, eight reported TCP outcomes, a service table, and HTML export. Terminal captures at 80x24, 100x30 and 120x40 are available in the linked workflow. The full compatibility matrix passed.\n\nhttps://github.com/%s/actions/runs/%s\n' "$REV" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > dist/VALIDATION.md
           (cd dist && sha256sum VALIDATION.md >> SHA256SUMS)
           python3 scripts/review-artifacts.py dist "$REV"
-          bash scripts/publish-rc.sh v2.0.0-rc.15 "$REV" dist
+          bash scripts/publish-rc.sh v2.0.0-rc.16 "$REV" dist
   public-upgrade:
     needs: [build, publish]
     runs-on: ubuntu-24.04-arm
@@ -190,7 +196,7 @@ jobs:
         with:
           ref: ${{ needs.build.outputs.rev }}
           persist-credentials: false
-      - name: Verify anonymous assets and RC14 upgrade and rollback on native Debian
+      - name: Verify anonymous assets and RC15 upgrade and rollback on native Debian
         run: |
           set -eu
           test "$(uname -m)" = aarch64
@@ -198,15 +204,15 @@ jobs:
           test "$(python3 --version)" = "Python 3.13.5"
           directory=$(mktemp -d)
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download"
-          previous=otsafe-2.0.0-rc.14-linux-offline.tar.gz
-          bundle=otsafe-2.0.0-rc.15-linux-offline.tar.gz
+          previous=otsafe-2.0.0-rc.15-linux-offline.tar.gz
+          bundle=otsafe-2.0.0-rc.16-linux-offline.tar.gz
           (
             cd "$directory"
-            curl -q --no-netrc --retry 4 -fsSLo "$previous" "$base/v2.0.0-rc.14/$previous"
-            printf '%s  %s\n' f493c9a4af2c2a308413cae3c80ddb5f5a340acf93c6db3d7937e95b05e0573c "$previous" | sha256sum --strict -c -
+            curl -q --no-netrc --retry 4 -fsSLo "$previous" "$base/v2.0.0-rc.15/$previous"
+            printf '%s  %s\n' 634e8918fe44e33f8cbb9c70dc36f54493a44444a4e6c293748a2b4401c8fba8 "$previous" | sha256sum --strict -c -
             tar -xzf "$previous"
-            for name in "$bundle" ot_safe_assessment_agent-2.0.0rc15-py3-none-any.whl ot_safe_assessment_agent-2.0.0rc15.tar.gz INSTALL.md RELEASE_NOTES.md VALIDATION.md SHA256SUMS; do
-              curl -q --no-netrc --retry 4 -fsSLo "$name" "$base/v2.0.0-rc.15/$name"
+            for name in "$bundle" ot_safe_assessment_agent-2.0.0rc16-py3-none-any.whl ot_safe_assessment_agent-2.0.0rc16.tar.gz INSTALL.md RELEASE_NOTES.md VALIDATION.md SHA256SUMS; do
+              curl -q --no-netrc --retry 4 -fsSLo "$name" "$base/v2.0.0-rc.16/$name"
             done
             sha256sum --strict -c SHA256SUMS
           )

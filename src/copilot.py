@@ -65,6 +65,13 @@ class Copilot:
         context = _projection(state, topic)
         context["previous_topics"] = [item.value for item in previous[-5:]]
         fallback = explain(state, topic)
+        if topic is Question.NEXT_STEPS:
+            operations = [row for row in state.get("operations", ()) if row.get("id") in {"nmap", "capture"}
+                          and row.get("status") in {"completed", "unavailable", "failed"}]
+            if operations:
+                fallback = " ".join(
+                    f"{row['tool']} {row['status']}. {row['result'].rstrip('.')}. " for row in operations
+                ) + fallback
         relevant = _INDUSTRIAL_TOPICS[topic]
         industrial_ids = [index for index, field, _ in industrial_observations(state) if field in relevant]
         legacy_ids = [row["id"] for row in context["facts"] if row["confidence"] != "unknown"]

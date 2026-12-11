@@ -43,12 +43,15 @@ def check(command, *, size=(120, 35), navigation=False):
         if not all(token in output for token in (b"Target IP address", b"Full Assessment")):
             raise RuntimeError("The installed command did not render the assessment form.")
         if navigation:
-            # F2, Up and Enter move from Operational assessment to Dashboard.
-            os.write(master, b"\x1bOQ\x1b[A\r")
-            rendered(master, b"Assessment dashboard")
-            # F2, Down and Enter return to the form. F1 opens a modal.
-            os.write(master, b"\x1bOQ\x1b[B\r")
+            # Escape returns to the sidebar. Enter selects while arrows remain in the menu.
+            os.write(master, b"\x1b")
+            rendered(master, b"Assessment")
+            os.write(master, b"\x1b[B\r")
+            rendered(master, b"Start an assessment to see results.")
+            os.write(master, b"\x1b[A\r")
             rendered(master, b"Target IP address")
+            os.write(master, b"\x1b[C")
+            rendered(master, b"arget IP address")
             os.write(master, b"\x1bOP")
             rendered(master, b"Keyboard help")
             # Escape restores the target field. Enter reviews the typed IP.
@@ -65,7 +68,7 @@ def check(command, *, size=(120, 35), navigation=False):
 
 if __name__ == "__main__":
     if "--navigation" in sys.argv[2:]:
-        for size in ((80, 24), (120, 40)):
+        for size in ((80, 24), (100, 30), (120, 40)):
             check(sys.argv[1], size=size, navigation=True)
             print(f"Installed keyboard navigation passed at {size[0]}×{size[1]}.")
     else:

@@ -9,6 +9,10 @@ UNAVAILABLE = ("active OT identification", "active application protocol checks",
 
 
 def event_text(event: RunEvent) -> str:
+    if event.operation:
+        item = event.operation
+        return f"{item['tool']} · {item['description']} · {item['status']}" + (
+            f" · {item['result']}" if item["result"] else "")
     if event.stage == "authorized":
         return f"Authorized · {event.total} port(s) in scope" if event.total else "Authorized · local evidence only"
     if event.stage == "evidence_imported":

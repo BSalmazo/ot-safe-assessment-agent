@@ -1,11 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.15
+# OT Safe Assessment Agent v2.0.0-rc.16
 
-Full Assessment now previews the approved acquisition sources and the chance of returning no observations. The optional exact TCP port is on the main assessment form. Its one-time approval authorizes one connection, with no application payload. An empty evidence review is reported as no target coverage.
+The workbench now opens on a compact IP-first form. Seven main sections group the existing assessment, reporting and administration tools. Press Escape to return to the menu, Up or Down to move, Enter to select, and Right to enter the workspace.
 
-The terminal **Dependencies** page and `otsafe dependencies` provide checks, selection, installation, repair and update review. Explicit approval is required for downloads or system changes. Debian APT uses the official repositories. Reviewed Python wheels are installed in the managed environment and cached for offline replay on upgrade or rollback. Docker and OpenAI remain optional.
+Results open with a short coverage and evidence overview. Services lists the observed inventory. The execution timeline records approved operations, transport results and skipped or unavailable checks. Device evidence, advisory applicability and confirmed findings retain separate meanings. Open Details for the full report, provenance and exports.
 
-Keyboard fixes preserve text cursor movement, let Escape close a dropdown before leaving its page, and keep navigation focus when a page transition finishes. Narrow terminals keep the primary approval actions visible. Run status shows observed coverage without an assessment completion percentage.
+Debian package changes can hand off to a terminal using `otsafe dependencies install --system --terminal-admin PACKAGE`. System sudo owns the authentication prompt. The application remains a regular user process. Return to Dependencies and select **Check dependencies** afterward.
 
-Managed Nmap remains restricted to the approved eight-port profile in the disconnected lab. Remote evidence review requires approved files, monitoring visibility or an independently approved exact-port check. Application, device and advisory conclusions still require appropriate evidence.
-
-See **INSTALL.md** for dependency commands, the lab launcher and updates. See **VALIDATION.md** for the native release checks.
+Nmap remains limited to the approved eight-port profile in the disconnected lab. Remote evidence review depends on approved files, monitoring visibility or the independently approved single TCP connection. See **INSTALL.md** for update and lab instructions.

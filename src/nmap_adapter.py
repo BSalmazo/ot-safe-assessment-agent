@@ -31,7 +31,7 @@ def nmap_available():
     return NMAP.is_file() and access(NMAP, X_OK) and (NMAP_DATA / "nmap-services").is_file()
 
 
-def discover(scope, asset, *, approved, remaining_ms, cancelled):
+def discover(scope, asset, *, approved, remaining_ms, cancelled, started=lambda: None):
     """Execute one immutable profile after checking every authorized endpoint."""
     if not exact_lab_scope(scope, asset) or not isolated_namespace():
         raise NmapError(RunStatus.DENIED, "invalid_nmap_lab_scope")
@@ -57,6 +57,7 @@ def discover(scope, asset, *, approved, remaining_ms, cancelled):
             command, stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, cwd=directory,
             env={"HOME": directory, "LC_ALL": "C"},
         ) as child:
+            started()
             data = _collect(child, deadline, cancelled)
     except OSError as error:
         raise NmapError(RunStatus.FAILED, "nmap_start_failed") from error

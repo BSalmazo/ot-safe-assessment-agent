@@ -34,7 +34,7 @@ def check(baseline: Path, bundle: Path, *, public=False, dependencies=False):
                     text=True,
                 ).strip()
 
-            assert active_version() == "2.0.0rc14"
+            assert active_version() == "2.0.0rc15"
             fixture = baseline / "examples/data/target_fixtures/s7-1200.json"
             subprocess.run([entry, "config", "add", "sample-s7-1200", "192.0.2.10", "--fixture", str(fixture),
                             "--port", "102"], check=True, stdout=subprocess.DEVNULL)
@@ -48,7 +48,7 @@ def check(baseline: Path, bundle: Path, *, public=False, dependencies=False):
                 candidate = bundle.parent.parent / bundle.name.removesuffix(".tar.gz")
                 subprocess.run([str(candidate / "install.sh"), "--offline", "--tui"], check=True,
                                stdout=subprocess.DEVNULL)
-                assert active_version() == "2.0.0rc15"
+                assert active_version() == "2.0.0rc16"
 
                 def check_dependencies():
                     return {row["name"]: row for row in json.loads(
@@ -74,7 +74,7 @@ def check(baseline: Path, bundle: Path, *, public=False, dependencies=False):
             else:
                 checksum = sha256(bundle.read_bytes()).hexdigest()
                 manifest = f"{checksum}  {bundle.name}\n".encode()
-                release = updates.Release("v2.0.0-rc.15", "Controlled release feed", bundle.stat().st_size,
+                release = updates.Release("v2.0.0-rc.16", "Controlled release feed", bundle.stat().st_size,
                                           f"sha256:{checksum}", f"sha256:{sha256(manifest).hexdigest()}")
                 with patch.object(updates, "_get", return_value=manifest), patch.object(
                     updates, "_open", side_effect=lambda url: bundle.open("rb")
@@ -82,7 +82,7 @@ def check(baseline: Path, bundle: Path, *, public=False, dependencies=False):
                     updates.install_release(release, installation)
 
             assert installation.active() != prior and installation.has_previous()
-            assert active_version() == "2.0.0rc15"
+            assert active_version() == "2.0.0rc16"
             if dependencies:
                 assert active_version("pymodbus") == "3.16.3"
             assert json.loads(subprocess.check_output([entry, "sessions", "list"])) == before

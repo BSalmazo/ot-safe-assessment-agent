@@ -88,8 +88,9 @@ def test_external_lab_requires_review_and_persists_named_assessment(tmp_path):
     async def scenario():
         app = OperatorApp(tmp_path / "config.json")
         async with app.run_test(size=(100, 30)) as pilot:
-            index = [page for _, page in NAVIGATION].index("lab")
+            index = [page for _, page in NAVIGATION].index("tools")
             await pilot.press("home", *("down" for _ in range(index)), "enter")
+            await pilot.click("#go-lab")
             app.query_one("#lab-adapter").value = "pymodbus"
             await pilot.click("#lab-run")
             assert app.focused.id == "decline-offline"

@@ -149,12 +149,71 @@ def validate(entry):
                           "unidentified_services": [18081]}, indent=2))
 
 
+def screenshots(output):
+    """Drive the installed terminal by keyboard in the disconnected fixture."""
+    import asyncio
+
+    from textual.widgets import Input, TabbedContent
+    from src.tui import OperatorApp
+
+    async def capture(config, size):
+        app = OperatorApp(config, start_in_assessment=True)
+        prefix = f"{size[0]}x{size[1]}"
+
+        def save(view):
+            app.save_screenshot(f"{prefix}-{view}.svg", path=str(output))
+
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            assert app.focused.id == "target-ip"
+            save("assessment")
+            await pilot.press(*TARGET, "tab", "enter", "end", "enter", "shift+tab", "enter")
+            assert app.reviewed and app.reviewed[1].request.lab_discovery
+            save("scope")
+            await pilot.press("shift+tab", "enter")
+            for _ in range(120):
+                if app.last_result:
+                    break
+                await pilot.pause(.05)
+            result = app.last_result
+            assert result and result.run.status == "succeeded"
+            state = result.assessment_state
+            assert len(state["coverage"]["services"]) == 8
+            nmap = next(row for row in state["operations"] if row["tool"] == "Nmap")
+            assert nmap["status"] == "completed" and nmap["observations"] == 8
+            save("overview")
+            await pilot.press("escape")
+            assert app.focused.id == "navigation"
+            await pilot.press("down", "enter", "up", "enter")
+            assert app.focused.id == "navigation" and app.query_one("#pages").current == "progress"
+            assert await pilot.click("#go-services")
+            save("services")
+            assert await pilot.click("#go-reports")
+            assert app.report_data and app.report_data["run_id"] == result.run.run_id
+            save("technical-details")
+            app.query_one("#report-tabs", TabbedContent).active = "report-advanced"
+            await pilot.pause()
+            assert await pilot.click("#export-html")
+            destination = output / f"{prefix}-assessment.html"
+            app.screen.query_one("#export-path", Input).value = str(destination)
+            await pilot.press("enter")
+            assert "Inventory source provenance" in destination.read_text()
+            await pilot.press("escape", "down", "down", "down", "enter")
+            assert app.focused.id == "navigation" and app.query_one("#pages").current == "dependencies"
+            print(f"Installed Nmap assessment, navigation, screenshots and export passed at {prefix}.")
+
+    output.mkdir(parents=True, exist_ok=True)
+    for size in ((80, 24), (100, 30), (120, 40)):
+        with TemporaryDirectory() as working, laboratory():
+            asyncio.run(capture(Path(working) / "config.json", size))
+
+
 def interactive(entry):
     with laboratory():
         print(f"Lab target IP: {TARGET}", flush=True)
-        print("Open Operational assessment and choose Isolated Lab. Review the scope before approving.",
+        print("Open Assessment and choose Isolated Lab. Review the scope before approving.",
               flush=True)
-        print("Use Assessment workspace to review the inventory and export an HTML report.", flush=True)
+        print("Open Results to review the inventory. Details provides report export.", flush=True)
         return run([entry], check=False).returncode
 
 
@@ -162,8 +221,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entry", type=Path)
     parser.add_argument("--interactive", action="store_true")
+    parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
     entry = str(args.entry.absolute())
     if args.interactive:
         raise SystemExit(interactive(entry))
-    validate(entry)
+    if args.screenshots:
+        screenshots(args.screenshots)
+    else:
+        validate(entry)

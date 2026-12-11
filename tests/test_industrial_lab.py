@@ -154,8 +154,9 @@ def test_keyboard_lab_navigation_and_loopback_worker(tmp_path):
     async def scenario():
         app = OperatorApp(tmp_path / "config.json")
         async with app.run_test(size=(80, 24)) as pilot:
-            index = [page for _, page in NAVIGATION].index("lab")
+            index = [page for _, page in NAVIGATION].index("tools")
             await pilot.press("home", *("down" for _ in range(index)), "enter")
+            await pilot.click("#go-lab")
             assert app.query_one("#pages").current == "lab"
             await pilot.click("#lab-run")
             for _ in range(50):

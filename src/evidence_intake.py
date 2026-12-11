@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 from .capture_analysis import MAGIC, MAX_CAPTURE_BYTES
-from .capture_import import PREFIX_PACKETS, offline_capture_fields
+from .capture_import import TSHARK, PREFIX_PACKETS, offline_capture_fields
 from .diagnostic_export import MAX_XML_BYTES
 from .inventory_import import MAX_BYTES
 from .local_evidence import read_regular_file
@@ -70,7 +70,7 @@ def identify(raw):
 
 
 def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled=lambda: False, managed=False,
-                  acquired=b"", diagnostic=None):
+                  acquired=b"", diagnostic=None, activity=None):
     if not 1 <= len(paths) + bool(acquired) <= (MAX_MANAGED_SELECTION if managed else MAX_SELECTION):
         raise IntakeError("Select between one and twelve evidence files.")
     items, cves = [], []
@@ -113,7 +113,20 @@ def read_selected(paths: tuple[Path, ...], target, *, simulated=False, cancelled
                 row["adapter"] = "registered_engineering_export"
             large_capture = fmt in {"pcap", "pcapng"} and len(raw) > MAX_CAPTURE_BYTES
             if (fmt == "pcapng" or large_capture) and digest not in seen:
-                raw = offline_capture_fields(raw, target, prefix=large_capture, cancelled=cancelled)
+                operation = f"tshark-{index}"
+                description = f"Decode capture {index} offline"
+                if activity and TSHARK.is_file():
+                    activity.record(operation, "TShark", description, "running")
+                try:
+                    raw = offline_capture_fields(raw, target, prefix=large_capture, cancelled=cancelled)
+                except (ValueError, OSError):
+                    if activity:
+                        activity.record(operation, "TShark", description, "failed" if TSHARK.is_file() else "unavailable",
+                                        "Offline conversion failed." if TSHARK.is_file() else "System TShark is missing.")
+                    raise
+                if activity:
+                    activity.record(operation, "TShark", description, "completed", "Scoped packet rows decoded.",
+                                    len(json.loads(raw)))
                 row["converted_format"] = "tshark"
                 if large_capture:
                     row["capture_prefix_limit"] = PREFIX_PACKETS

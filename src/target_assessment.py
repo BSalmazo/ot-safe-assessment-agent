@@ -36,6 +36,7 @@ from .research_connectors import CVE, ResearchEngine
 from .target_evidence import load_fixture, normalize, recommend
 from .target_models import Recommendation, DeviceEvidence, FollowUp, Mode, Origin, PortState, ServiceObservation, TargetRequest, TargetResult
 from .tcp_observer import Connector, observe_tcp
+from .operation_timeline import ActivityLog
 
 
 def _load_policy(path: Path) -> object:
@@ -70,9 +71,14 @@ def assess_target(
     identification = None
     industrial = None
     checks = ()
+    activity = ActivityLog(run.run_id, emit)
+    activity.record("scope", "OT Safe", "Validate scope and authorization", "running")
 
     def finish(status: RunStatus, reason: str | None = None) -> TargetResult:
+        activity.close_open(reason or status.value)
         current = snapshot(tuple(rows), device, blocked=checks, stop_reason=reason)
+        current["coverage"] = {"method": request.mode} if isinstance(request.mode, Mode) else {}
+        current.update(activity.state())
         emit(RunEvent(run.run_id, status, reason, "finished", assessment_state=current))
         return TargetResult(replace(run, status=status, reason=reason), observations=tuple(rows),
                             device=device, authorized=authorized, assessment_state=current)
@@ -179,6 +185,8 @@ def assess_target(
             if not decision.allowed:
                 return finish(RunStatus.DENIED, decision.code)
         if request.lab_discovery and not isolated_namespace():
+            activity.record("nmap", "Nmap", "Approved lab TCP discovery", "unavailable",
+                            "Requires the disconnected lab.")
             return finish(RunStatus.DENIED, "lab_requires_loopback_only_namespace")
     else:
         decision = authorize(scope, Operation.INVENTORY, asset)
@@ -193,6 +201,12 @@ def assess_target(
             return finish(RunStatus.DENIED, DecisionCode.INVALID_SCOPE)
 
     authorized = True
+    activity.record("scope", "OT Safe", "Validate scope and authorization", "completed", "Scope approved.")
+    if not request.live:
+        activity.record("connections", "TCP", "Active connectivity", "skipped",
+                        "This scope does not authorize target connections.")
+    if not request.lab_discovery:
+        activity.record("nmap", "Nmap", "Lab TCP discovery", "skipped", "Isolated Lab was not selected.")
     offline_files_only = not request.live and request.fixture is None and (request.inventory or request.capture is not None or request.evidence_bundle is not None or request.evidence_files)
     observation_ports = () if offline_files_only else request.ports
     emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(observation_ports),
@@ -200,6 +214,7 @@ def assess_target(
     origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
     fixture_states, device = {}, None
     earlier_inventory = None
+    activity.record("evidence", "OT Safe", "Review approved local evidence", "running")
     try:
         if request.fixture is not None:
             origin, fixture_states, device = load_fixture(request.fixture, asset)
@@ -220,16 +235,37 @@ def assess_target(
             operational = load_operational(request.evidence_bundle, asset.address)
         elif request.evidence_files:
             operational = read_selected(request.evidence_files, asset.address, simulated=request.evidence_simulated,
-                                        cancelled=cancelled)
+                                        cancelled=cancelled, activity=activity)
         elif request.managed_inventory and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
                                                 or request.identity_evidence or request.siemens_evidence):
             receipt = None
             if request.monitor_interface and not cancelled():
+                def monitor_ready():
+                    activity.record("capture", "tcpdump", "Capture visible target traffic", "running")
+                    emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="monitor_ready"))
+
                 receipt = capture_passively(asset.address, request.monitor_interface, cancelled=cancelled,
-                                            ready=lambda: emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="monitor_ready")))
+                                            ready=monitor_ready)
             operational, managed = (inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled,
-                                                  acquired=receipt.data if receipt else b"", diagnostic=request.diagnostic_source)
+                                                  acquired=receipt.data if receipt else b"", diagnostic=request.diagnostic_source,
+                                                  activity=activity)
                                     if evidence_workspace else (None, {"inbox": "unavailable"}))
+            if receipt:
+                capture_status = {
+                    "collector_unavailable": "unavailable", "permission_denied": "unavailable",
+                    "invalid_interface": "unavailable", "observed": "completed", "no_visible_packets": "completed",
+                    "packet_limit_reached": "completed", "cancelled": "skipped",
+                }.get(receipt.status, "failed")
+                capture_data = operational.data if operational else {}
+                references = {row["reference"] for row in capture_data.get("sources", ())
+                              if row.get("adapter") == "managed_passive_interface"}
+                captured = sum(item["scoped_packets"] for item in capture_data.get("captures", ())
+                               if item["reference"] in references)
+                activity.record("capture", "tcpdump", "Capture visible target traffic", capture_status,
+                                receipt.status.replace("_", " "), captured)
+            elif not request.monitor_interface or cancelled():
+                activity.record("capture", "tcpdump", "Capture visible target traffic", "skipped",
+                                "Stopped before capture." if cancelled() else "No approved monitoring interface.")
             if receipt:
                 decoded = operational and any(row.get("adapter") == "managed_passive_interface"
                                               for row in operational.data["sources"])
@@ -332,6 +368,13 @@ def assess_target(
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return finish(RunStatus.FAILED, "invalid_evidence_input")
 
+    sourced = (identification or {}).get("operational") or {}
+    evidence_count = max(len(sourced.get("sources", ())), len((inventory or {}).get("sources", ())))
+    if request.fixture or request.capture or diagnostics or request.identity_evidence or request.industrial_evidence or request.siemens_evidence:
+        evidence_count = max(evidence_count, 1)
+    activity.record("evidence", "OT Safe", "Review approved local evidence",
+                    "completed" if evidence_count else "skipped",
+                    "Scoped sources available." if evidence_count else "No eligible local evidence sources.", evidence_count)
     interim_siemens = summarize_siemens(siemens_identity, (), evaluate_advisories=False) if siemens_identity else None
     if identification is not None or industrial is not None:
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="evidence_imported",
@@ -345,8 +388,12 @@ def assess_target(
         emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="nmap_running"))
         try:
             inventory, states = discover(scope, asset, approved=request.approved,
-                                         remaining_ms=remaining_ms(), cancelled=cancelled)
+                                         remaining_ms=remaining_ms(), cancelled=cancelled,
+                                         started=lambda: activity.record("nmap", "Nmap", "Approved lab TCP discovery", "running"))
         except NmapError as error:
+            outcome = {RunStatus.CANCELLED: "skipped", RunStatus.DENIED: "skipped",
+                       RunStatus.UNAVAILABLE: "unavailable"}.get(error.status, "failed")
+            activity.record("nmap", "Nmap", "Approved lab TCP discovery", outcome, str(error).replace("_", " "))
             if error.status in {RunStatus.CANCELLED, RunStatus.DENIED, RunStatus.UNAVAILABLE}:
                 return finish(error.status, str(error))
             status, reason = error.status, str(error)
@@ -356,6 +403,8 @@ def assess_target(
             candidates = {row["port"]: row["application"] for row in inventory["endpoints"] if row["state"] == "open"}
             rows.extend(ServiceObservation(port, states[port], Origin.LIVE, candidates.get(port))
                         for port in observation_ports if port in states)
+            activity.record("nmap", "Nmap", "Approved lab TCP discovery", "completed",
+                            f"{len(rows)} of {len(observation_ports)} approved ports reported.", len(rows))
             if len(rows) != len(observation_ports):
                 status, reason = RunStatus.PARTIAL, "nmap_ports_not_reported"
             emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=len(rows),
@@ -370,15 +419,21 @@ def assess_target(
             status, reason = RunStatus.PARTIAL, "budget_exhausted"
             break
         if request.live:
+            tool = "TCP socket" if connector is None else "Supplied connector"
+            operation = f"Connect to TCP/{port}"
+            activity.record(f"tcp-{port}", tool, operation, "running")
             try:
                 state = observe_tcp(scope, asset, port, approved=request.approved,
                                     timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining,
                                     connector=connector)
             except AuthorizationError as error:
+                activity.record(f"tcp-{port}", tool, operation, "skipped", str(error.decision.code).replace("_", " "))
                 if not rows:
                     return finish(RunStatus.DENIED, error.decision.code)
                 status, reason = RunStatus.PARTIAL, error.decision.code
                 break
+            activity.record(f"tcp-{port}", tool, operation, "failed" if state is PortState.ERROR else "completed",
+                            state.value.replace("_", " "), 1)
         else:
             state = fixture_states.get(port, PortState.NOT_OBSERVED)
         rows.append(normalize(port, state, origin))
@@ -433,6 +488,7 @@ def assess_target(
                            if row["disposition"] == "potentially_applicable" and CVE.fullmatch(row["identifier"])})
         if eligible and not cancelled():
             identifier = eligible[0]
+            activity.record("advisories", "OT Safe", "Review the official advisory record", "running")
             try:
                 availability, document = ResearchEngine(evidence_workspace / "research-cache").cve_document(
                     identifier, online=request.public_advisories)
@@ -452,6 +508,10 @@ def assess_target(
             research = {"availability": "no_product_matched_identifier"}
     offline_reviews = reviews(checks if available else (), completed, official_records, industrial, siemens,
                               catalog_supplied=request.industrial_catalog is not None)
+    for row in offline_reviews:
+        activity.record(str(row["check"]), "OT Safe", str(row["check"]).replace("_", " ").capitalize(),
+                        "completed" if row["status"] == "reviewed" else "skipped", row["detail"],
+                        len(row["references"]))
     if available:
         completed = tuple(row["check"] for row in offline_reviews if row["status"] == "reviewed")
         blocked = tuple(check for check in checks if check not in completed)
@@ -567,6 +627,13 @@ def assess_target(
     if research:
         current["coverage"]["public_research"] = research
     current["reviews"] = offline_reviews
+    if research:
+        availability = research["availability"]
+        outcome = ("completed" if research.get("compared") else "unavailable" if availability == "unavailable" else "skipped")
+        tool = "CVE Services" if availability == "online" else "OT Safe"
+        activity.record("advisories", tool, "Public advisory correlation", outcome,
+                        availability.replace("_", " "), int(bool(research.get("compared"))))
+    current.update(activity.state())
     path = output_dir / f"target_assessment_{run.run_id}.json"
     try:
         atomic_write_json(path, {
