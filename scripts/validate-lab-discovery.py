@@ -112,8 +112,10 @@ def validate(entry):
         assert services[502]["candidates"][0]["application"] == "modbus_tcp"
         assert services[8080]["candidates"][0]["application"] == "http-proxy"
         assert {item["basis"] for row in services.values() for item in row["candidates"]} == {"port_hint"}
-        assert not result.get("device") and not result["confirmed_findings"]
-        assert result["capabilities"]["protocol_detection"] == "port_hints_only"
+        report_path = Path(result["report_path"])
+        persisted = json.loads(report_path.read_text())
+        assert not persisted.get("device") and not persisted["confirmed_findings"]
+        assert persisted["capabilities"]["protocol_detection"] == "port_hints_only"
         state = result["assessment_state"]
         assert not state["coverage"]["historical_protocols"]
         assert "unidentified endpoints" in state["coverage"]["inventory_next_step"]
@@ -133,7 +135,7 @@ def validate(entry):
         assert not outside.received and 18082 not in observed
         copilot = check_output([*base, "chat", result["run_id"], "--topic", "protocol"], cwd=root, timeout=10, text=True)
         assert "Managed Nmap" in copilot and "port hypotheses" in copilot
-        report = check_output([*base, "reports", "--show", Path(result["report_path"]).name, "--export", "html"],
+        report = check_output([*base, "reports", "--show", report_path.name, "--export", "html"],
                               cwd=root, timeout=10, text=True)
         assert "Reconciled service inventory" in report and "port hint" in report and "18081/tcp" in report
         assert source["sha256"] in report and "Managed Nmap" in report
