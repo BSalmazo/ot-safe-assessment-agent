@@ -43,7 +43,6 @@ def result_overview(view, target):
     state = view.get("assessment_state") or {}
     rows, scope, opened, industrial, verified = extent(view)
     outcome = view.get("status", "running")
-    reason = view.get("reason") or view.get("stop_reason")
     method = scope.get("method") or view.get("mode")
     name = MODE_LABELS.get(method, label(method, "Unknown method"))
     identity = (view.get("industrial") or {}).get("fields") or {}
@@ -73,6 +72,8 @@ def result_overview(view, target):
         coverage = f"{lab['attempted']}/{lab['scoped']} approved TCP ports reported"
     elif rows:
         coverage = f"{len(rows)} scoped endpoints observed"
+    elif outcome == "unavailable":
+        coverage = "Coverage unavailable"
     elif identity_status != "Unknown" or scope.get("historical_protocols"):
         coverage = "Documentary evidence only"
     elif outcome == "running":
@@ -84,18 +85,26 @@ def result_overview(view, target):
     execution = {"succeeded": "Completed", "partial": "Partial", "unavailable": "Unavailable",
                  "failed": "Failed", "cancelled": "Cancelled", "denied": "Denied"}.get(outcome, label(outcome).capitalize())
     displayed_ports = ", ".join(opened[:5]) + (f" +{len(opened) - 5}" if len(opened) > 5 else "")
-    reason_line = REASONS.get(reason, label(reason).capitalize()) if reason else None
-    return Section("Assessment result", tuple(filter(None, (
+    checked = lab["attempted"] if lab else len(scope.get("current_tcp", ()))
+    assessed_advisories = bool((scope.get("public_research") or {}).get("compared")
+                               or operational.get("cve_records") or state.get("completed_checks"))
+    findings = len(view.get("confirmed_findings") or ())
+    ports = displayed_ports or ("None observed" if checked else "N/A")
+    candidates = ", ".join(label(item) for item in industrial[:3]) or ("None observed" if rows else "N/A")
+    protocols = (", ".join(label(item) for item in verified[:3]) or "Not verified") if rows else "N/A"
+    identity_label = identity_status if identity_status != "Unknown" or rows else "Not assessed"
+    advisory_label = str(len(advisories)) if advisories or assessed_advisories else "Not assessed"
+    finding_label = str(findings) if findings or assessed_advisories else "Not assessed"
+    reason = view.get("reason") or view.get("stop_reason")
+    explanation = (REASONS.get(reason, label(reason).capitalize()),) if reason and outcome in {"failed", "unavailable", "denied"} else ()
+    return Section("Assessment result", (
         f"{target or 'Saved assessment'}  ·  {name}",
-        f"{execution}  ·  {duration}  ·  {coverage}",
-        reason_line,
-    ))), ("Observation", "Result"), (
-        ("Open ports", displayed_ports or "None observed"),
-        ("Industrial candidates", ", ".join(label(item) for item in industrial[:4]) or "None identified"),
-        ("Verified protocols", ", ".join(label(item) for item in verified[:4]) or "None verified"),
-        ("Device identity", identity_status),
-        ("Advisory candidates", str(len(advisories))),
-        ("Confirmed findings", f"{len(view.get('confirmed_findings') or ())} in assessed scope"),
+        f"{execution} · {duration} · {coverage}",
+        f"Ports checked {checked or 'N/A'}  ·  Open {ports}",
+        f"Industrial {candidates}  ·  Protocols {protocols}",
+        f"Device identity {identity_label}",
+        f"Advisory candidates {advisory_label}  ·  Confirmed findings {finding_label}",
+        *explanation,
     ))
 
 
@@ -111,11 +120,34 @@ def service_inventory(view):
     ))
 
 
+STATUS_LABELS = {
+    "completed": "OK", "running": "RUNNING", "skipped": "SKIPPED",
+    "failed": "FAILED", "unavailable": "UNAVAILABLE",
+}
+
+
+def activity_preview(operations, width):
+    """Render one line per recent operation, without hiding the detailed receipt."""
+    lines = []
+    for row in operations[-5:]:
+        status = STATUS_LABELS.get(row["status"], row["status"].upper())
+        elapsed = row.get("elapsed_ms")
+        duration = f"{elapsed / 1000:.2f}s" if elapsed is not None else "—"
+        count = row.get("observations")
+        metrics = f"{duration} / {count if count is not None else '—'}"
+        name = f"{row['tool']} · {row['description']}"
+        remaining = max(8, width - len(metrics) - 15)
+        if len(name) > remaining:
+            name = name[:remaining - 1] + "…"
+        lines.append(f"{status:<11} {name:<{remaining}} {metrics}")
+    return Section("Recent activity", tuple(lines))
+
+
 def activity_section(operations, *, recent=False):
     selected = operations[-4:] if recent else operations
     return Section("Recent activity" if recent else "Execution timeline", (),
                    ("Tool / operation", "Status", "Time / count", "Result"), tuple(
-        (f"{row['tool']} · {row['description']}", label(row["status"]).capitalize(),
+        (f"{row['tool']} · {row['description']}", STATUS_LABELS.get(row["status"], row["status"].upper()),
          f"{row['elapsed_ms'] / 1000:.2f}s / {row['observations']}" if row.get("elapsed_ms") is not None
          else "—" if row.get("observations") is None else f"— / {row['observations']}",
          row.get("result") or "—")

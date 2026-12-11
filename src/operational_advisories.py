@@ -14,6 +14,44 @@ def _key(value):
     return " ".join(value.casefold().split()) if isinstance(value, str) else ""
 
 
+# Exact public product names mapped to a reviewed CVE Services record.
+# Source: https://www.cve.org/CVERecord?id=CVE-2022-38465
+_PUBLIC_PRODUCTS = {
+    ("siemens", "simatic s7-1200 cpu family (incl. siplus variants)"): "CVE-2022-38465",
+    ("siemens", "simatic s7-1200"): "CVE-2022-38465",
+}
+
+
+def public_product_advisory(identity):
+    """Select one public record from recent target-bound documentary identity."""
+    maker = identity.get(Field.MANUFACTURER) or {}
+    fields = [identity.get(field) or {} for field in (Field.PRODUCT_FAMILY, Field.HARDWARE)]
+
+    def established(item):
+        return item.get("value") and item.get("status") != "conflicting" and any(
+            row.get("freshness") == "recent" and row.get("origin") == "imported"
+            and row.get("association", "address_matched") == "address_matched"
+            and row.get("channel") in {"device_diagnostic", "asset_inventory"}
+            for row in item.get("observations", ())
+        )
+
+    if not established(maker) or any(row.get("status") == "conflicting" for row in fields):
+        return None
+    ids = {_PUBLIC_PRODUCTS.get((_key(maker["value"]), _key(row.get("value"))))
+           for row in fields if established(row)}
+    ids.discard(None)
+    if len(ids) == 1:
+        return ids.pop()
+    return None
+
+
+def _product_key(vendor, value):
+    name = _key(value)
+    if _key(vendor) == "siemens" and name == "simatic s7-1200":
+        return "simatic s7-1200 cpu family (incl. siplus variants)"
+    return name
+
+
 def _version_status(entry, version):
     if (not isinstance(entry, dict) or entry.get("status") not in _STATUSES
             or not isinstance(entry.get("version"), str) or entry.get("changes")):
@@ -64,6 +102,7 @@ def correlate_cve_records(inputs, identity):
     vendor = identity[Field.MANUFACTURER]["value"]
     model = identity[Field.HARDWARE]["value"]
     family = identity[Field.PRODUCT_FAMILY]["value"]
+    product_keys = {_product_key(vendor, model), _product_key(vendor, family)}
     firmware = identity[Field.FIRMWARE]
     for raw in inputs:
         data = json.loads(raw)
@@ -79,12 +118,12 @@ def correlate_cve_records(inputs, identity):
             raise ValueError("Too many CVE product entries.")
         products = [item for item in affected if _key(item.get("vendor")) == _key(vendor)
                     and _key(item.get("vendor")) not in {"", "n/a", "unknown"}
-                    and _key(item.get("product")) in {_key(model), _key(family)} and _key(item.get("product"))]
+                    and _product_key(vendor, item.get("product")) in product_keys and _key(item.get("product"))]
         target_identity = [Field.MANUFACTURER]
-        if model and any(_key(item["product"]) == _key(model) for item in products):
-            target_identity.append(Field.HARDWARE)
-        if family and any(_key(item["product"]) == _key(family) for item in products):
-            target_identity.append(Field.PRODUCT_FAMILY)
+        for field, value in ((Field.HARDWARE, model), (Field.PRODUCT_FAMILY, family)):
+            if value and any(_product_key(vendor, item["product"]) == _product_key(vendor, value)
+                             for item in products):
+                target_identity.append(field)
         if not products:
             disposition = "insufficient_evidence" if not vendor or not (model or family) else "unmatched_product"
         elif not firmware["value"] or not any(row["freshness"] == "recent" for row in firmware["observations"]):

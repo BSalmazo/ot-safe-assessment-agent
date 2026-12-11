@@ -22,17 +22,17 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from .assessment_plan import describe, propose
+from .assessment_plan import describe, local_file_available, propose
 from .adaptive_state import Question
 from .copilot import Copilot
 from .diagnostics import dependency_status, describe_dependencies
 from . import dependencies
 from .assessment_review import MODE_LABELS
 from .operator_config import ConfigError, RegisteredTarget, load_config, validate_target
-from .sessions import SessionStore, execute_session, session_state
+from .sessions import SessionStore, execute_session, preview_saved_evidence, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import result_view
-from .operator_result import activity_section, recommended_actions, result_overview, service_inventory
+from .operator_result import activity_preview, activity_section, recommended_actions, result_overview, service_inventory
 from .research_connectors import ResearchEngine, ResearchSource
 from .updates import (
     Installation, UpdateError, check_release, compatibility, default_channel, install_release, installed_version, rollback,
@@ -227,6 +227,7 @@ class OperatorApp(App):
                     yield Select([(MODE_LABELS[mode], mode.value) for mode in ASSESSMENT_METHODS], value="full", id="mode")
                     with Collapsible(title="Advanced options", id="assessment-options"):
                         yield Input(placeholder="Optional exact TCP port", id="target-port")
+                        yield Checkbox("Allow one official advisory lookup for recognized product evidence", id="public-advisories")
                         yield Button("Add evidence file", id="choose-evidence")
                         yield Label("Selected evidence files (one path per line)")
                         yield TextArea(id="selected-evidence", soft_wrap=False)
@@ -1179,7 +1180,7 @@ class OperatorApp(App):
         name = record.get("device_name", f"lab-{record['adapter']}")
         alias = ("lab-" + "-".join(piece.casefold() for piece in name.replace("(", "").replace(")", "").split())
                  if "device_name" in record else name)
-        plan = propose(target, Mode.FULL, offline=True, name=alias)
+        plan = propose(target, Mode.FULL, offline=True, selected_evidence=True, name=alias)
         catalog = self.workbench.query_one("#lab-catalog", Input).value.strip()
 
         def start(approved):
@@ -1318,6 +1319,7 @@ class OperatorApp(App):
         self.workbench.query_one("#assessment-options", Collapsible).collapsed = False
         self.workbench.query_one("#target-ip", Input).value = address
         self.workbench.query_one("#industrial-offline", Checkbox).value = True
+        self.workbench.query_one("#public-advisories", Checkbox).value = False
         self.workbench.query_one("#selected-evidence", TextArea).load_text("")
         for field in ("validation-reference", "evidence-bundle", "pcap", "industrial-evidence", "identity-evidence",
                       "siemens-evidence", "siemens-advisories", "diagnostic-export", "industrial-catalog"):
@@ -1349,17 +1351,20 @@ class OperatorApp(App):
             self.workbench.query_one("#selected-simulated", Checkbox).value,
             self.workbench.query_one("#validation-reference", Input).value.strip(),
             self.evidence_parent,
+            self.workbench.query_one("#public-advisories", Checkbox).value,
+            tuple(self.workbench.query_one(f"#{field}", Input).value.strip()
+                  for field in ("diagnostic-export", "identity-evidence", "siemens-evidence")),
         )
 
     def review_scope(self) -> None:
         status = self.workbench.query_one("#new-state", Static)
         self.reviewed = None
         try:
-            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture, bundle, selected, simulated, reference, parent = fields = self._ip_fields()
+            ip, port, mode, firmware, configuration, offline, evidence, inventory, capture, bundle, selected, simulated, reference, parent, online, diagnostic_paths = fields = self._ip_fields()
             checks = tuple(check for checked, check in (
                 (firmware, FollowUp.FIRMWARE_ADVISORIES), (configuration, FollowUp.CONFIGURATION_REVIEW),
             ) if mode is Mode.INTERACTIVE and checked)
-            if offline and not (evidence or inventory or capture or bundle or selected):
+            if offline and not (evidence or inventory or capture or bundle or selected or any(diagnostic_paths)):
                 raise ConfigError("Select local evidence before starting an offline assessment.")
             if parent and (not offline or not selected):
                 raise ConfigError("Attach at least one selected file in offline mode.")
@@ -1369,9 +1374,13 @@ class OperatorApp(App):
                 raise ConfigError("Select up to twelve evidence files.")
             config = load_config(self.config_path, allow_missing=True)
             plan = propose(ip, mode, port=int(port) if port else None, allow_public=None, checks=checks, offline=offline,
+                           public_advisories=online,
                            reuse_reviewed=not (selected or bundle or evidence or inventory or capture),
                            sources=config.sources, workspace=config.path.parent,
-                           selected_evidence=bool(selected or bundle or evidence or inventory or capture),
+                           reviewed_evidence=preview_saved_evidence(config.sessions_path),
+                           selected_evidence=(bool(inventory) or any(local_file_available(value) for value in (
+                               *selected, bundle, evidence, capture, *diagnostic_paths,
+                           ) if value)),
                            name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:
             message = str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port."
@@ -1395,7 +1404,8 @@ class OperatorApp(App):
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap", "evidence-bundle", "validation-reference"}:
+        if event.input.id in {"target-ip", "target-port", "industrial-evidence", "pcap", "evidence-bundle", "validation-reference",
+                              "diagnostic-export", "identity-evidence", "siemens-evidence"}:
             self.sync_start_button()
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
@@ -1403,7 +1413,7 @@ class OperatorApp(App):
             self.sync_start_button()
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        if event.checkbox.id in {"firmware", "review", "industrial-offline", "selected-simulated"}:
+        if event.checkbox.id in {"firmware", "review", "industrial-offline", "selected-simulated", "public-advisories"}:
             self.sync_start_button()
 
     def sync_start_button(self):
@@ -1416,7 +1426,10 @@ class OperatorApp(App):
         overview.display = self.reviewed is not None
         if self.reviewed:
             scope = self.reviewed[1].summary
-            if scope.get("lab_readiness"):
+            if not scope["ready"]:
+                message = ("Isolated Lab unavailable. Review the Lab requirements." if scope.get("lab_readiness")
+                           else "Assessment unavailable · no eligible acquisition.")
+            elif scope.get("lab_readiness"):
                 message = ("Isolated Lab · fixed eight-port TCP scope" if scope["lab_readiness"] == "available"
                            else "Isolated Lab unavailable here. Review the Lab requirements.")
             elif scope.get("tcp_ports"):
@@ -1429,7 +1442,9 @@ class OperatorApp(App):
         start.label = ("Authorize public IP" if public else "Authorize and start") if self.reviewed else "Start assessment"
         has_ip = self.workbench.query_one("#target-ip", Input).value.strip()
         saved = self.workbench.query_one("#target", Select).value is not Select.BLANK
-        start.disabled = self.running or not (self.reviewed or (saved and not has_ip and not self._ip_fields()[5]))
+        start.disabled = self.running or not (
+            (self.reviewed and self.reviewed[1].summary["ready"]) or (saved and not has_ip and not self._ip_fields()[5])
+        )
         decline = self.workbench.query_one("#decline-scope", Button)
         decline.display = self.reviewed is not None
         decline.disabled = self.running or self.reviewed is None
@@ -1451,6 +1466,10 @@ class OperatorApp(App):
                 if self.reviewed is None or self.reviewed[0] != fields:
                     self.workbench.query_one("#start", Button).label = "Start assessment"
                     raise ConfigError("Review the current IP scope before authorizing it.")
+                # Recheck source availability before accepting the reviewed scope.
+                self.review_scope()
+                if self.reviewed is None:
+                    return
                 request = self.reviewed[1].authorize(True)
                 self.reviewed = None
                 self.sync_start_button()
@@ -1538,6 +1557,9 @@ class OperatorApp(App):
         target = self.current_target or "No assessment open"
         self.workbench.query_one("#workspace-context", Static).update(f"{target} · {status}")
 
+    def timeline_width(self):
+        return max(28, self.workbench.query_one("#progress-scroll", VerticalScroll).content_size.width - 1)
+
     def display_event(self, event) -> None:
         self.session_id = event.run_id
         if event.assessment_state is not None:
@@ -1546,7 +1568,7 @@ class OperatorApp(App):
         if event.operation:
             self.operations[event.operation["id"]] = event.operation
             self.workbench.query_one("#recent-activity", Static).update(
-                render_sections((activity_section(list(self.operations.values()), recent=True),))
+                render_sections((activity_preview(list(self.operations.values()), self.timeline_width()),))
             )
         if event.stage != "finished" and not self.cancelled.is_set():
             self.workbench.query_one("#progress-state", Static).update(
@@ -1588,7 +1610,7 @@ class OperatorApp(App):
         )
         operations = state.get("operations") or ()
         self.workbench.query_one("#recent-activity", Static).update(
-            render_sections((activity_section(operations, recent=True),)) if operations else ""
+            render_sections((activity_preview(operations, self.timeline_width()),)) if operations else ""
         )
 
     def render_result(self, view):

@@ -42,7 +42,7 @@ def test_full_scope_previews_only_exact_ip_evidence(tmp_path):
     target = "192.0.2.61"
     empty = propose(target, Mode.FULL, workspace=tmp_path)
     assert not empty.request.live and not empty.summary["acquisition"]["current_acquisition_available"]
-    assert "no observations" in empty.summary["coverage_preview"]
+    assert "Assessment unavailable" in empty.summary["coverage_preview"]
     evidence = tmp_path / "evidence" / target
     evidence.mkdir(parents=True)
     (evidence / "review.xml").write_text("<not opened at scope review>")

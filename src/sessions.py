@@ -290,6 +290,19 @@ def restore(source: Path, destination: Path):
     _copy_database(source, destination)
 
 
+def preview_saved_evidence(path):
+    if not path.is_file():
+        return None
+
+    def available(target):
+        try:
+            return SessionStore(path).reviewed_evidence(target)
+        except (OSError, sqlite3.Error, ValueError):
+            return None
+
+    return available
+
+
 def execute_session(engine, request, store, *, identifier=None, parent=None, emit=lambda event: None, **kwargs):
     if store is None:
         return engine(request, emit=emit, **kwargs)
@@ -312,7 +325,7 @@ def execute_session(engine, request, store, *, identifier=None, parent=None, emi
     try:
         if request.reuse_reviewed_evidence:
             kwargs["reviewed_evidence"] = store.reviewed_evidence
-        if request.managed_inventory or request.public_advisories:
+        if request.managed_inventory or request.public_advisories or request.correlate_local:
             kwargs["evidence_workspace"] = store.path.parent
         result = engine(request, emit=progress, run_id=identifier, **kwargs)
         store.finish(identifier, result)

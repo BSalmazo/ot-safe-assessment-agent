@@ -36,7 +36,7 @@ def test_full_review_uses_current_operational_settings_and_explains_missing_advi
              "reference": "controlled-review-fixture", "source": "imported", "observed_at": datetime.now(UTC).isoformat()},
         ],
     }))
-    request = propose("127.0.0.1", Mode.FULL, offline=True).authorize(True)
+    request = propose("127.0.0.1", Mode.FULL, offline=True, selected_evidence=True).authorize(True)
     result = assess_target(replace(request, evidence_files=(path,)), output_dir=tmp_path)
     assert result.assessment_state["completed_checks"] == ("configuration_review",)
     state = result.assessment_state

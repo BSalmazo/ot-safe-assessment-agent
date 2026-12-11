@@ -99,3 +99,11 @@ Full Assessment now previews evidence acquisition, distinguishes a run without o
 ## RC.16 operator experience
 
 Assessment actions start on the compact IP-first form. The sidebar groups seven workspaces, with focused keyboard navigation and optional technical detail. The assessment engine records activity receipts alongside existing evidence and coverage. Results show the observed inventory and expose a separate report for provenance and exports. Debian administration can hand off to the OS sudo prompt in a separate terminal. The native release checks exercise the installed terminal at 80x24, 100x30 and 120x40 and preserve device and authorization boundaries.
+
+## RC.17 functional assessment candidate
+
+The IP-first review blocks an exercise when no supported acquisition is available. It checks the fixed lab prerequisites, local packet capture permissions, approved exact-IP evidence, and eligible saved coverage before approval. An approved collector that still produces no target evidence results in unavailable coverage.
+
+The disconnected lab correlates its fixed eight-port Nmap observations with approved exact-IP workspace evidence. Packet-capture and decoder observations remain separate from port hypotheses, and evidence controls which review modules are selected. No industrial diagnostic request is added to an assessment. Official research currently recognizes a reviewed Siemens product family and selects a published CVE Services record from recent target-bound documentary identity. Online retrieval sends a public CVE ID only and requires explicit approval. Product versions and evidence freshness determine applicability, which remains separate from confirmed findings.
+
+The terminal overview shows compact indicators and short execution receipts. Details continues to show full source provenance and review context. RC17 is an unpublished candidate.

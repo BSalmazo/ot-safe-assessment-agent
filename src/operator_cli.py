@@ -211,7 +211,8 @@ def _assess(args, path: Path) -> int:
         output_dir = args.output_dir or Path("data/reports")
         default_format = "plain"
     else:
-        from .assessment_plan import describe, propose
+        from .assessment_plan import describe, local_file_available, propose
+        from .sessions import preview_saved_evidence
 
         config = load_config(path, allow_missing=True)
         if args.link_session:
@@ -236,7 +237,11 @@ def _assess(args, path: Path) -> int:
                            allow_public=args.allow_public, checks=checks, offline=args.offline,
                            public_advisories=args.advisories_online,
                            sources=config.sources, workspace=config.path.parent,
-                           selected_evidence=bool(args.evidence or args.inventory or args.evidence_bundle or args.pcap),
+                           reviewed_evidence=preview_saved_evidence(config.sessions_path),
+                           selected_evidence=(bool(args.inventory) or any(local_file_available(path) for path in (
+                               *args.evidence, args.evidence_bundle, args.pcap, args.diagnostic_export,
+                               *(args.industrial_evidence or ()), *(args.siemens_evidence or ()), args.identity_evidence,
+                           ) if path)),
                            reuse_reviewed=not (args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            name=parent["alias"] if parent else None)
             if args.review:
@@ -244,6 +249,18 @@ def _assess(args, path: Path) -> int:
                 return 0
             if (args.assessment_format or args.format or config.preferences.output_format) == "plain" and not args.events:
                 print(describe(plan), file=sys.stderr)
+            interactive = sys.stdin.isatty() and not args.events and (
+                args.assessment_format or args.format or config.preferences.output_format) == "plain"
+            if not (args.approve or (args.offline and not args.advisories_online) or interactive):
+                plan.authorize(False)
+            if not plan.summary["ready"]:
+                if (args.assessment_format or args.format or config.preferences.output_format) == "json":
+                    print(json.dumps({"status": "unavailable", "reason": "no_acquisition_available",
+                                      "observations": [], "scope": plan.summary}))
+                else:
+                    print("Assessment unavailable. " + (plan.summary.get("coverage_preview")
+                                                        or plan.summary.get("lab_guidance", "")), file=sys.stderr)
+                return 3
             confirmed = args.approve or args.offline
             if not confirmed and sys.stdin.isatty() and not args.events and (args.assessment_format or args.format or config.preferences.output_format) == "plain":
                 print("Type YES to authorize this exact scope: ", end="", file=sys.stderr, flush=True)

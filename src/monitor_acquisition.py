@@ -1,6 +1,6 @@
 """Bounded passive acquisition on an explicitly scoped local capture interface."""
 from dataclasses import dataclass
-from os import read
+from os import X_OK, access, getxattr, read
 from pathlib import Path
 import re
 from selectors import DefaultSelector, EVENT_READ
@@ -20,6 +20,29 @@ def valid_interface(value):
             and bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", value)))
 
 
+def capture_permission(binary):
+    """Report a known Linux permission blocker without opening a capture socket."""
+    try:
+        values = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
+        raw = 1 << 13  # Linux CAP_NET_RAW.
+        if int(values["CapEff"].strip(), 16) & raw:
+            return True
+        if not int(values["CapBnd"].strip(), 16) & raw or values["NoNewPrivs"].strip() == "1":
+            return False
+    except (OSError, KeyError, ValueError):
+        return None
+    try:
+        capability = getxattr(binary, "security.capability")
+        permitted = int.from_bytes(capability[4:8], "little")
+        return len(capability) >= 12 and bool(permitted & raw)
+    except OSError:
+        return bool(binary.stat().st_mode & 0o4000) if binary.is_file() else False
+
+
+def installed_collector():
+    return next((path for path in TCPDUMP if path.is_file() and access(path, X_OK)), None)
+
+
 @dataclass(frozen=True)
 class CaptureReceipt:
     status: str
@@ -31,7 +54,7 @@ def capture_passively(target, interface, *, cancelled, ready):
     if (not valid_interface(interface) or target.is_loopback != (interface == "lo")
             or target.is_multicast or target.is_unspecified):
         return CaptureReceipt("invalid_interface")
-    binary = next((path for path in TCPDUMP if path.is_file()), None)
+    binary = installed_collector()
     if binary is None:
         return CaptureReceipt("collector_unavailable")
     # -p leaves promiscuous mode under the network administrator's control.

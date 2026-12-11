@@ -58,7 +58,7 @@ def check(command, *, size=(120, 35), navigation=False):
             os.write(master, b"\x1b")
             rendered(master, b"Target IP address")
             os.write(master, b"192.0.2.61\r")
-            rendered(master, b"No current acquisition source")
+            rendered(master, b"Assessment unavailable")
     finally:
         if process.poll() is None:
             process.terminate()

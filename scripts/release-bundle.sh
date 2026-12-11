@@ -15,16 +15,16 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct "$revis
 mkdir "$tmp/tree"
 git archive "$revision" | tar -x -C "$tmp/tree"
 cd -- "$tmp/tree"
-name=otsafe-2.0.0-rc.16-linux-offline
+name=otsafe-2.0.0-rc.17-linux-offline
 bundle="$tmp/$name"
 mkdir -p "$bundle/wheels" "$bundle/examples"
 "$python" -m build --outdir "$tmp/dist"
 cp "$tmp/dist/"*.whl "$bundle/wheels/"
 cp "$tmp/dist/"*.whl "$out/"
 mkdir "$tmp/source"
-tar -xzf "$tmp/dist/ot_safe_assessment_agent-2.0.0rc16.tar.gz" -C "$tmp/source"
+tar -xzf "$tmp/dist/ot_safe_assessment_agent-2.0.0rc17.tar.gz" -C "$tmp/source"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-    -C "$tmp/source" -cf - ot_safe_assessment_agent-2.0.0rc16 | gzip -n > "$out/ot_safe_assessment_agent-2.0.0rc16.tar.gz"
+    -C "$tmp/source" -cf - ot_safe_assessment_agent-2.0.0rc17 | gzip -n > "$out/ot_safe_assessment_agent-2.0.0rc17.tar.gz"
 cp install.sh uninstall.sh rollback.sh release-constraints.txt INSTALL.md RELEASE_NOTES.md "$bundle/"
 mkdir "$bundle/scripts"
 cp scripts/lab-workbench.sh scripts/lab-workbench.Dockerfile scripts/validate-lab-discovery.py "$bundle/scripts/"
@@ -44,5 +44,5 @@ done
 (cd "$bundle/wheels" && sha256sum -- *.whl > SHA256SUMS)
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
     -C "$tmp" -cf - "$name" | gzip -n > "$out/$name.tar.gz"
-(cd "$out" && sha256sum -- ot_safe_assessment_agent-2.0.0rc16-*.whl \
-    ot_safe_assessment_agent-2.0.0rc16.tar.gz "$name.tar.gz" > SHA256SUMS)
+(cd "$out" && sha256sum -- ot_safe_assessment_agent-2.0.0rc17-*.whl \
+    ot_safe_assessment_agent-2.0.0rc17.tar.gz "$name.tar.gz" > SHA256SUMS)

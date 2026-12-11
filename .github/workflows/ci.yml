@@ -19,18 +19,25 @@ jobs:
           git archive HEAD | tar -x -C "$context"
           docker build -f - -t otsafe-lab-discovery "$context" <<'DOCKERFILE'
           FROM debian:13.8
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 python3-venv nmap
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 python3-venv nmap tshark
           COPY . /source
-          RUN python3 -m venv /opt/otsafe && /opt/otsafe/bin/pip install /source
+          RUN python3 -m venv /opt/otsafe && /opt/otsafe/bin/pip install '/source[tui]'
           DOCKERFILE
       - name: Compare discovered services with ground truth in a disconnected namespace
         run: |
-          docker run --rm --network none otsafe-lab-discovery sh -ec '
+          mkdir -p terminal-captures
+          docker run --rm --network none -v "$PWD/terminal-captures:/proof" otsafe-lab-discovery sh -ec '
             test "$(uname -m)" = aarch64
             test "$(cat /etc/debian_version)" = 13.8
             test "$(/opt/otsafe/bin/python --version)" = "Python 3.13.5"
             /opt/otsafe/bin/python /source/scripts/validate-lab-discovery.py /opt/otsafe/bin/otsafe
+            /opt/otsafe/bin/python /source/scripts/validate-rc17-workflow.py /opt/otsafe/bin/otsafe lab --screenshots /proof
           '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc17-native-terminal-captures
+          path: terminal-captures/
+          if-no-files-found: error
   monitored-inventory:
     runs-on: ubuntu-24.04-arm
     container: debian:13.8
@@ -48,6 +55,7 @@ jobs:
           /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tcpdump
           /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe --managed
+          /tmp/otsafe-monitor-lab/bin/python scripts/validate-rc17-workflow.py /tmp/otsafe-monitor-lab/bin/otsafe research
   test:
     strategy:
       fail-fast: false

@@ -25,15 +25,14 @@ def main(entry, official):
 
         preview = json.loads(cli(TARGET, "--mode", "quick", "--review", "--format", "json"))
         assert not preview["tcp_ports"] and not config.exists()
-        if "coverage_preview" in preview:
-            assert not preview["acquisition"]["current_acquisition_available"]
-            assert "may return no observations" in preview["coverage_preview"]
-        missing = json.loads(cli(TARGET, "--mode", "quick", "--approve", "--format", "json", expected=1))
-        assert missing["reason"] == "no_scoped_observations" and not missing["observations"]
-        assert missing["assessment_state"]["coverage"]["managed_inventory"]["managed_capture"] == "no_approved_interface"
-        if "coverage_preview" in preview:
-            report = cli("reports", "--show", Path(missing["report_path"]).name, "--export", "html")
-            assert "provided no target coverage" in report
+        if "ready" in preview:
+            assert preview["ready"] is False
+            missing = json.loads(cli(TARGET, "--mode", "quick", "--approve", "--format", "json", expected=3))
+            assert missing["status"] == "unavailable" and not missing["observations"]
+            assert not (root / "sessions.sqlite3").exists()
+        else:
+            missing = json.loads(cli(TARGET, "--mode", "quick", "--approve", "--format", "json", expected=1))
+            assert missing["reason"] == "no_scoped_observations" and not missing["observations"]
         cli(TARGET, "--mode", "lab", "--review", "--format", "json", expected=3)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -62,7 +61,7 @@ def main(entry, official):
             assert IDENTIFIER in html and "Advisory applicability" in html
             answer = cli("chat", result["run_id"], "--topic", "advisories")
             assert IDENTIFIER in answer
-        print("Remote IP without evidence reported partial coverage and zero target connections.")
+        print("Remote IP without evidence reported a coverage limitation and zero target connections.")
         print("Quick's explicitly authorized loopback check opened one TCP connection with zero application bytes.")
         print("Public Siemens CVE record matched the synthetic 4.4.0 identity and excluded 4.5.0.")
         print("Human-readable report and deterministic advisory continuation verified.")

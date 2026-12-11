@@ -229,7 +229,8 @@ $("ip-assessment").addEventListener("submit", (event) => {
       "Approval applies to this run only." + (scope.public_opt_in ? " Public IP opt-in enabled." : ""),
     ].filter(Boolean).join("\n"));
     $("scope-review").hidden = false;
-    $("approve-plan").focus();
+    $("approve-plan").disabled = scope.ready === false;
+    $(scope.ready === false ? "cancel-plan" : "approve-plan").focus();
   });
 });
 $("approve-plan").addEventListener("click", () => safely(async () => {

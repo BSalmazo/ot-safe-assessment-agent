@@ -43,12 +43,12 @@ def inbox_readiness(workspace, target):
         return False, False
 
 
-def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None, activity=None):
+def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None, activity=None, wait_for_monitor=True):
     coverage = {}
     try:
         inbox = _approved_directory(workspace / "evidence", target)
         monitor = _approved_directory(workspace / "monitoring", target)
-        if monitor is not None:
+        if monitor is not None and wait_for_monitor:
             # External publishers finalize files using atomic rename. We only read
             # completed local receipts, and never start or control the recorder.
             coverage["monitor"] = "window_closed"
@@ -134,8 +134,9 @@ def loopback_listeners(target):
     return {"sources": [source], "protocols": [], "endpoints": records}, "observed"
 
 
-def with_local_inventory(inventory, local):
+def merge_inventory(inventory, local):
     if inventory is None or local is None:
         return inventory or local
     return {**inventory, "sources": [*inventory["sources"], *local["sources"]],
-            "endpoints": [*inventory["endpoints"], *local["endpoints"]]}
+            "endpoints": [*inventory["endpoints"], *local["endpoints"]],
+            "protocols": [*inventory["protocols"], *local["protocols"]]}

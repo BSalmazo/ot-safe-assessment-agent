@@ -78,6 +78,7 @@ class TargetRequest:
     monitor_interface: str | None = None
     diagnostic_source: Path | None = None
     lab_discovery: bool = False
+    correlate_local: bool = False
 
 
 @dataclass(frozen=True)

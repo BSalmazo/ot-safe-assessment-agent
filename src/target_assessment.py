@@ -10,7 +10,7 @@ from time import monotonic
 from .authorization import (
     AuthorizationError, authorize, authorize_tcp, scope_from_policy, valid_ports,
 )
-from .contracts import AssessmentRun, Asset, DecisionCode, Operation, RunEvent, RunStatus
+from .contracts import AssessmentRun, Asset, DecisionCode, Operation, Profile, RunEvent, RunStatus
 from .persistence import atomic_write_json
 from .adaptive_state import snapshot, with_evidence
 from .assessment_review import coverage, reviews
@@ -19,10 +19,10 @@ from .diagnostic_export import load_diagnostic_export
 from .inventory_import import load_inventory
 from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_PORTS, exact_lab_scope, isolated_namespace
 from .nmap_adapter import NmapError, discover
-from .managed_inventory import inbox_evidence, loopback_listeners, with_local_inventory
+from .managed_inventory import inbox_evidence, loopback_listeners, merge_inventory
 from .monitor_acquisition import capture_passively, valid_interface
 from .service_analysis import analyze_services
-from .operational_advisories import correlate_cve_records
+from .operational_advisories import correlate_cve_records, public_product_advisory
 from .operational_evidence import load_operational
 from .evidence_intake import IntakeError, read_selected
 from .equipment_validation import compare_engineering_reference
@@ -96,9 +96,11 @@ def assess_target(
         or type(request.reuse_reviewed_evidence) is not bool
         or type(request.managed_inventory) is not bool
         or type(request.lab_discovery) is not bool
+        or type(request.correlate_local) is not bool
+        or (request.correlate_local and (not request.live or (not request.lab_discovery and len(request.ports) != 1)))
         or type(request.public_advisories) is not bool
         or (request.monitor_interface is not None and (not request.managed_inventory or not valid_interface(request.monitor_interface)))
-        or (request.diagnostic_source is not None and (not request.managed_inventory
+        or (request.diagnostic_source is not None and (not (request.managed_inventory or request.correlate_local)
             or not isinstance(request.diagnostic_source, Path) or not request.diagnostic_source.is_absolute()))
         or (request.managed_inventory and (request.live or request.ports or request.fixture is not None))
         or type(request.capture_synthetic) is not bool
@@ -134,7 +136,8 @@ def assess_target(
         return finish(RunStatus.DENIED, "invalid_check_selection")
     if request.lab_discovery and (
         request.mode is not Mode.LAB or not request.live or request.ports != LAB_PORTS or connector is not None
-        or request.reuse_reviewed_evidence or request.public_advisories or request.evidence_files or request.inventory
+        or request.reuse_reviewed_evidence or request.public_advisories or request.inventory
+        or (request.evidence_files and not request.correlate_local)
         or request.industrial_evidence or request.siemens_evidence
         or any(source is not None for source in (request.evidence_bundle, request.diagnostic_export,
                                                 request.identity_evidence, request.siemens_advisories,
@@ -167,6 +170,16 @@ def assess_target(
         return finish(RunStatus.DENIED, "profile_mismatch")
     if request.lab_discovery and not exact_lab_scope(scope, asset):
         return finish(RunStatus.DENIED, "invalid_lab_discovery_scope")
+
+    if request.correlate_local:
+        if (request.inline_policy is None or request.approved is not True
+                or scope.asset_ids != {asset.asset_id} or len(scope.networks) != 1
+                or scope.networks[0].prefixlen != asset.address.max_prefixlen):
+            return finish(RunStatus.DENIED, "invalid_correlation_scope")
+        local_scope = replace(scope, profile=Profile.OT_ASSESSMENT, operations=frozenset({Operation.INVENTORY}),
+                              tcp_endpoints=frozenset(), allow_public_tcp=False)
+        if not authorize(local_scope, Operation.INVENTORY, asset).allowed:
+            return finish(RunStatus.DENIED, "invalid_correlation_scope")
 
     budget = min(scope.timeout_ms, LAB_BUDGET_MS if request.lab_discovery else 30_000)
     connection_timeout = LAB_CONNECTION_MS if request.lab_discovery else 2000
@@ -212,6 +225,31 @@ def assess_target(
     emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="authorized", total=len(observation_ports),
                   assessment_state=snapshot()))
     origin = (Origin.SIMULATED if connector is not None else Origin.LIVE) if request.live else Origin.IMPORTED
+    discovery = None
+    status, reason = RunStatus.SUCCEEDED, None
+    if request.lab_discovery:
+        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="nmap_running"))
+        try:
+            discovery, states = discover(scope, asset, approved=request.approved,
+                                         remaining_ms=remaining_ms(), cancelled=cancelled,
+                                         started=lambda: activity.record("nmap", "Nmap", "Approved lab TCP discovery", "running"))
+        except NmapError as error:
+            outcome = {RunStatus.CANCELLED: "skipped", RunStatus.DENIED: "skipped",
+                       RunStatus.UNAVAILABLE: "unavailable"}.get(error.status, "failed")
+            activity.record("nmap", "Nmap", "Approved lab TCP discovery", outcome, str(error).replace("_", " "))
+            if error.status in {RunStatus.CANCELLED, RunStatus.DENIED, RunStatus.UNAVAILABLE}:
+                return finish(error.status, str(error))
+            status, reason = error.status, str(error)
+        else:
+            candidates = {row["port"]: row["application"] for row in discovery["endpoints"] if row["state"] == "open"}
+            rows.extend(ServiceObservation(port, states[port], Origin.LIVE, candidates.get(port))
+                        for port in observation_ports if port in states)
+            activity.record("nmap", "Nmap", "Approved lab TCP discovery", "completed",
+                            f"{len(rows)} of {len(observation_ports)} approved ports reported.", len(rows))
+            if len(rows) != len(observation_ports):
+                status, reason = RunStatus.PARTIAL, "nmap_ports_not_reported"
+            emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=len(rows),
+                          total=len(observation_ports), assessment_state=snapshot(tuple(rows), device)))
     fixture_states, device = {}, None
     earlier_inventory = None
     activity.record("evidence", "OT Safe", "Review approved local evidence", "running")
@@ -236,7 +274,7 @@ def assess_target(
         elif request.evidence_files:
             operational = read_selected(request.evidence_files, asset.address, simulated=request.evidence_simulated,
                                         cancelled=cancelled, activity=activity)
-        elif request.managed_inventory and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
+        elif (request.managed_inventory or request.correlate_local) and not (request.inventory or request.capture or diagnostics or request.industrial_evidence
                                                 or request.identity_evidence or request.siemens_evidence):
             receipt = None
             if request.monitor_interface and not cancelled():
@@ -248,7 +286,7 @@ def assess_target(
                                             ready=monitor_ready)
             operational, managed = (inbox_evidence(evidence_workspace, asset.address, cancelled=cancelled,
                                                   acquired=receipt.data if receipt else b"", diagnostic=request.diagnostic_source,
-                                                  activity=activity)
+                                                  activity=activity, wait_for_monitor=not request.correlate_local)
                                     if evidence_workspace else (None, {"inbox": "unavailable"}))
             if receipt:
                 capture_status = {
@@ -263,7 +301,7 @@ def assess_target(
                                if item["reference"] in references)
                 activity.record("capture", "tcpdump", "Capture visible target traffic", capture_status,
                                 receipt.status.replace("_", " "), captured)
-            elif not request.monitor_interface or cancelled():
+            elif request.managed_inventory and (not request.monitor_interface or cancelled()):
                 activity.record("capture", "tcpdump", "Capture visible target traffic", "skipped",
                                 "Stopped before capture." if cancelled() else "No approved monitoring interface.")
             if receipt:
@@ -272,7 +310,7 @@ def assess_target(
                 managed["managed_capture"] = "capture_not_decoded" if receipt.data and not decoded else receipt.status
                 if receipt.dropped:
                     managed["capture_dropped_packets"] = receipt.dropped
-            elif not request.monitor_interface:
+            elif request.managed_inventory and not request.monitor_interface:
                 managed["managed_capture"] = "no_approved_interface"
             if request.diagnostic_source:
                 found = operational and any(row.get("adapter") == "registered_engineering_export"
@@ -348,10 +386,14 @@ def assess_target(
                 listeners, local_status = None, "monitor_scope"
             else:
                 listeners, local_status = loopback_listeners(asset.address)
-            inventory = with_local_inventory(inventory, listeners)
+            inventory = merge_inventory(inventory, listeners)
             identification = {**(identification or {"capture": None, "diagnostic_export": None, "remote_identity": "unsupported"}),
                               "managed_inventory": {**(managed or {"inbox": "explicit_evidence"}), "local_listeners": local_status},
                               **({"inventory": inventory} if inventory is not None else {})}
+        if discovery is not None:
+            inventory = merge_inventory(inventory, discovery)
+            identification = {**(identification or {"capture": None, "diagnostic_export": None,
+                                                     "remote_identity": "unsupported"}), "inventory": inventory}
         legacy_fields = from_legacy(device)
         if legacy_fields or request.siemens_evidence or request.siemens_advisories or diagnostics:
             imported = tuple(
@@ -370,6 +412,8 @@ def assess_target(
 
     sourced = (identification or {}).get("operational") or {}
     evidence_count = max(len(sourced.get("sources", ())), len((inventory or {}).get("sources", ())))
+    if discovery and not sourced:
+        evidence_count -= len(discovery["sources"])
     if request.fixture or request.capture or diagnostics or request.identity_evidence or request.industrial_evidence or request.siemens_evidence:
         evidence_count = max(evidence_count, 1)
     activity.record("evidence", "OT Safe", "Review approved local evidence",
@@ -383,33 +427,6 @@ def assess_target(
     industrial_only = industrial is not None and not request.live and all(
         item is None for item in (request.fixture, request.capture, request.diagnostic_export)
     )
-    status, reason = RunStatus.SUCCEEDED, None
-    if request.lab_discovery:
-        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="nmap_running"))
-        try:
-            inventory, states = discover(scope, asset, approved=request.approved,
-                                         remaining_ms=remaining_ms(), cancelled=cancelled,
-                                         started=lambda: activity.record("nmap", "Nmap", "Approved lab TCP discovery", "running"))
-        except NmapError as error:
-            outcome = {RunStatus.CANCELLED: "skipped", RunStatus.DENIED: "skipped",
-                       RunStatus.UNAVAILABLE: "unavailable"}.get(error.status, "failed")
-            activity.record("nmap", "Nmap", "Approved lab TCP discovery", outcome, str(error).replace("_", " "))
-            if error.status in {RunStatus.CANCELLED, RunStatus.DENIED, RunStatus.UNAVAILABLE}:
-                return finish(error.status, str(error))
-            status, reason = error.status, str(error)
-        else:
-            identification = {"capture": None, "diagnostic_export": None, "remote_identity": "unsupported",
-                              "inventory": inventory}
-            candidates = {row["port"]: row["application"] for row in inventory["endpoints"] if row["state"] == "open"}
-            rows.extend(ServiceObservation(port, states[port], Origin.LIVE, candidates.get(port))
-                        for port in observation_ports if port in states)
-            activity.record("nmap", "Nmap", "Approved lab TCP discovery", "completed",
-                            f"{len(rows)} of {len(observation_ports)} approved ports reported.", len(rows))
-            if len(rows) != len(observation_ports):
-                status, reason = RunStatus.PARTIAL, "nmap_ports_not_reported"
-            emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=len(rows),
-                          total=len(observation_ports),
-                          assessment_state=with_evidence(snapshot(tuple(rows), device), identification=identification)))
     for port in (() if request.lab_discovery else observation_ports):
         if cancelled():
             status, reason = RunStatus.CANCELLED, "operator_cancelled"
@@ -448,7 +465,7 @@ def assess_target(
         (identification or {}).get("capture") or ((identification or {}).get("operational") or {}).get("captures")
         or any(field.get("value") for field in (industrial or {}).get("fields", {}).values())
     ):
-        status, reason = RunStatus.PARTIAL, "no_scoped_observations"
+        status, reason = RunStatus.UNAVAILABLE, "no_scoped_observations"
     elif status is RunStatus.SUCCEEDED and observation_ports and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
     elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
@@ -482,12 +499,12 @@ def assess_target(
         advisory_ids = correlate(device, catalog) if completed else ()
     official_records = ((identification or {}).get("operational") or {}).get("cve_records", ())
     research = None
-    if evidence_workspace and available and (request.managed_inventory or request.public_advisories):
-        # A local exact product and recent firmware comparison nominates a public identifier.
-        eligible = sorted({row["identifier"] for row in official_records
+    if evidence_workspace and available and (request.managed_inventory or request.correlate_local or request.public_advisories):
+        imported = sorted({row["identifier"] for row in official_records
                            if row["disposition"] == "potentially_applicable" and CVE.fullmatch(row["identifier"])})
-        if eligible and not cancelled():
-            identifier = eligible[0]
+        recognized = public_product_advisory((industrial or {}).get("fields", {}))
+        identifier = recognized or (imported[0] if imported else None)
+        if identifier and not cancelled():
             activity.record("advisories", "OT Safe", "Review the official advisory record", "running")
             try:
                 availability, document = ResearchEngine(evidence_workspace / "research-cache").cve_document(
@@ -498,9 +515,9 @@ def assess_target(
                     updated, = correlate_cve_records((document,), industrial["fields"])
                     if updated["identifier"] != identifier:
                         raise ValueError("Unexpected public advisory identifier.")
-                    official_records = [{**updated, "comparison_origin": "official_public_record"}
-                                        if row["identifier"] == identifier else row for row in official_records]
-                    identification["operational"]["cve_records"] = official_records
+                    official_records = [row for row in official_records if row["identifier"] != identifier]
+                    official_records.append({**updated, "comparison_origin": "official_public_record"})
+                    identification.setdefault("operational", {})["cve_records"] = official_records
                     research["compared"] = True
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 research = {"identifier": identifier, "availability": "unavailable"}
@@ -610,6 +627,11 @@ def assess_target(
     )
     current["coverage"] = coverage(observations, identification, industrial, history=prior_evidence)
     current["coverage"]["method"] = request.mode
+    services = current["coverage"]["services"]
+    modules = sorted({module["name"] for service in services for module in service["modules"]})
+    if services:
+        activity.record("correlation", "OT Safe", "Correlate scoped inventory", "completed",
+                        f"{len(modules)} evidence review module(s).", len(services))
     if earlier_inventory:
         current["coverage"]["earlier_inventory"] = earlier_inventory
     if request.lab_discovery:
@@ -617,7 +639,7 @@ def assess_target(
         refused = sum(row.state is PortState.REFUSED for row in observations)
         current["coverage"]["lab_discovery"] = {
             "attempted": len(observations), "scoped": len(observation_ports), "open": opened, "refused": refused,
-            "tool": "Nmap", "tool_version": inventory["sources"][0].get("tool_version") if inventory else None,
+            "tool": "Nmap", "tool_version": discovery["sources"][0].get("tool_version") if discovery else None,
             "inconclusive": len(observations) - opened - refused,
         }
         current["coverage"]["lab_limit"] = (
@@ -669,7 +691,7 @@ def assess_target(
             "confirmed_findings": [],
             "capabilities": {
                 "tcp_connect": ("mocked" if connector is not None else "authorized") if request.live else "not_requested",
-                "protocol_detection": ("port_hints_only" if request.lab_discovery else
+                "protocol_detection": ("port_hints_only" if request.lab_discovery and not operational else
                                        "imported_decoder_labels" if inventory is not None else
                                        "bounded_capture_structures" if operational and operational.data["captures"] else
                                        "port_hints_only"),

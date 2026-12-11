@@ -30,11 +30,10 @@ def test_passive_approval_and_remote_coverage(tmp_path, monkeypatch, capsys):
         assert not result.authorized
     monkeypatch.setattr("src.target_assessment.observe_tcp", forbidden)
     args = ["--config", str(tmp_path / "config.json"), target, "--approve", "--format", "json"]
-    assert main(args) == 1
+    assert main(args) == 3
     view = json.loads(capsys.readouterr().out)
-    assert view["reason"] == "no_scoped_observations"
-    assert view["assessment_state"]["coverage"]["services"] == []
-    assert view["assessment_state"]["coverage"]["managed_inventory"]["local_listeners"] == "not_local_loopback"
+    assert view["reason"] == "no_acquisition_available" and view["status"] == "unavailable"
+    assert not view["observations"] and not (tmp_path / "sessions.sqlite3").exists()
 
 
 def test_official_research_uses_only_correlated_public_identifier(tmp_path, monkeypatch, capsys):
@@ -131,7 +130,7 @@ def test_managed_monitor_scope_and_registered_opc_ua_diagnostic(tmp_path, monkey
     capsys.readouterr()
 
     plan = propose(target, Mode.FULL, sources={target: AcquisitionSource("mirror0")})
-    approved = plan.authorize(True)
+    approved = replace(plan.request, approved=True)
     inline = approved.inline_policy
     wide = replace(approved, inline_policy={**inline, "scope": {**inline["scope"], "allowed_subnets": ["192.0.2.0/24"]}})
     assert not assess_target(wide, output_dir=tmp_path, evidence_workspace=tmp_path).authorized and not attempts
@@ -189,7 +188,7 @@ def test_lab_discovery_requires_exact_scope_approval_and_loopback_only(tmp_path,
     monkeypatch.setattr("src.target_assessment.observe_tcp",
                         lambda *args, **kwargs: pytest.fail("A denied request initiated TCP"))
     assert not assess_target(plan.request, output_dir=tmp_path).authorized
-    approved = plan.authorize(True)
+    approved = replace(plan.request, approved=True)
     monkeypatch.setattr("src.target_assessment.isolated_namespace", lambda: False)
     denied = assess_target(approved, output_dir=tmp_path)
     assert denied.run.reason == "lab_requires_loopback_only_namespace"
