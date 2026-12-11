@@ -43,7 +43,7 @@ if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     (cd -- "$root/wheels" && sha256sum --quiet --check SHA256SUMS)
 fi
 
-version=$(mktemp -d "$data/versions/rc13.XXXXXXXX")
+version=$(mktemp -d "$data/versions/rc14.XXXXXXXX")
 cleanup() {
     if [[ -n "$version" && $(readlink -- "$entry" 2>/dev/null || true) != "$version/bin/otsafe" ]]; then
         rm -rf -- "$version"
@@ -57,7 +57,7 @@ if ! "$python" -m venv "$version"; then
 fi
 if [[ -f "$root/wheels/SHA256SUMS" ]]; then
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install --no-index --only-binary=:all: \
-        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc13"
+        --find-links "$root/wheels" -c "$root/release-constraints.txt" "ot-safe-assessment-agent$extra==2.0.0rc14"
 else
     "$version/bin/python" -m pip --disable-pip-version-check --no-input install \
         -c "$root/release-constraints.txt" "$root$extra"
