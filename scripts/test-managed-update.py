@@ -26,9 +26,10 @@ def check(baseline: Path, bundle: Path, *, public=False):
             installation = updates.Installation.current()
             entry = str(installation.entry)
             prior = installation.active()
+
             def active_version():
                 return subprocess.check_output(
-                    [installation.active().with_name("python"), "-c",
+                    [installation.active().with_name("python"), "-I", "-c",
                      "from importlib.metadata import version; print(version('ot-safe-assessment-agent'))"],
                     text=True,
                 ).strip()
