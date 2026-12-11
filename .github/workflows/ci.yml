@@ -32,7 +32,8 @@ jobs:
             test "$(/opt/otsafe/bin/python --version)" = "Python 3.13.5"
             /opt/otsafe/bin/python /source/scripts/validate-lab-discovery.py /opt/otsafe/bin/otsafe
             /opt/otsafe/bin/python /source/scripts/validate-rc17-workflow.py /opt/otsafe/bin/otsafe lab --screenshots /proof
-          '
+            chown -R "$1:$2" /proof
+          ' sh "$(id -u)" "$(id -g)"
       - uses: actions/upload-artifact@v4
         with:
           name: rc17-native-terminal-captures
