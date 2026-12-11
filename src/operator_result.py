@@ -93,8 +93,8 @@ def result_overview(view, target):
     candidates = ", ".join(label(item) for item in industrial[:3]) or ("None observed" if rows else "N/A")
     protocols = (", ".join(label(item) for item in verified[:3]) or "Not verified") if rows else "N/A"
     identity_label = identity_status if identity_status != "Unknown" or rows else "Not assessed"
-    advisory_label = str(len(advisories)) if advisories or assessed_advisories else "Not assessed"
-    finding_label = str(findings) if findings or assessed_advisories else "Not assessed"
+    advisory_label = str(len(advisories)) if advisories or assessed_advisories else "N/A"
+    finding_label = str(findings) if findings or assessed_advisories else "N/A"
     reason = view.get("reason") or view.get("stop_reason")
     explanation = (REASONS.get(reason, label(reason).capitalize()),) if reason and outcome in {"failed", "unavailable", "denied"} else ()
     return Section("Assessment result", (
@@ -128,8 +128,19 @@ STATUS_LABELS = {
 
 def activity_preview(operations, width):
     """Render one line per recent operation, without hiding the detailed receipt."""
+    tools = {"Nmap", "TCP socket", "Supplied connector", "tcpdump", "TShark", "CVE Services"}
+    acquisition = [row for row in operations if row["tool"] in tools and row["status"] != "skipped"]
+    selected = acquisition[:5]
+    for row in reversed(operations):
+        if len(selected) == 5:
+            break
+        if row not in selected:
+            selected.append(row)
+    keys = {row["id"] for row in selected}
     lines = []
-    for row in operations[-5:]:
+    for row in operations:
+        if row["id"] not in keys:
+            continue
         status = STATUS_LABELS.get(row["status"], row["status"].upper())
         elapsed = row.get("elapsed_ms")
         duration = f"{elapsed / 1000:.2f}s" if elapsed is not None else "—"

@@ -182,6 +182,16 @@ def screenshots(output, evidence_files=()):
             nmap = next(row for row in state["operations"] if row["tool"] == "Nmap")
             assert nmap["status"] == "completed" and nmap["observations"] == 8
             save("overview")
+            from xml.etree import ElementTree
+            overview = " ".join(
+                "".join(node.itertext()).replace("\xa0", " ").strip()
+                for node in ElementTree.parse(output / f"{prefix}-overview.svg").findall(
+                    ".//{http://www.w3.org/2000/svg}text"
+                )
+            )
+            assert "Ports checked 8" in overview and "Nmap" in overview
+            if evidence_files:
+                assert "Protocols modbus tcp" in overview and "TShark" in overview
             await pilot.press("escape")
             assert app.focused.id == "navigation"
             await pilot.press("down", "enter", "up", "enter")
