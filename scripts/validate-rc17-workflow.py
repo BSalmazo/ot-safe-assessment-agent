@@ -51,8 +51,9 @@ def lab(entry, screenshots=None):
         assert result["confirmed_findings"] == []
         print("Installed isolated Nmap: 8 exact-profile TCP results; 502/TCP joins a recorded Modbus exchange and TShark decode.")
         print("Modbus Device Identification review selected automatically. Firmware remains unknown.")
+        approved_files = tuple((path.name, path.read_bytes()) for path in sorted(evidence.iterdir()))
     if screenshots:
-        fixture["screenshots"](screenshots)
+        fixture["screenshots"](screenshots, approved_files)
 
 
 def research(entry):

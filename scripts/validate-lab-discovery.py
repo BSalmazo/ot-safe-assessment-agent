@@ -35,7 +35,7 @@ class HTTP(ConnectionAudit, HTTPServer):
 
 
 class TCP(ConnectionAudit, TCPServer):
-    pass
+    allow_reuse_address = True
 
 
 class Opaque(BaseRequestHandler):
@@ -149,7 +149,7 @@ def validate(entry):
                           "unidentified_services": [18081]}, indent=2))
 
 
-def screenshots(output):
+def screenshots(output, evidence_files=()):
     """Drive the installed terminal by keyboard in the disconnected fixture."""
     import asyncio
 
@@ -205,7 +205,13 @@ def screenshots(output):
     output.mkdir(parents=True, exist_ok=True)
     for size in ((80, 24), (100, 30), (120, 40)):
         with TemporaryDirectory() as working, laboratory():
-            asyncio.run(capture(Path(working) / "config.json", size))
+            root = Path(working)
+            if evidence_files:
+                inbox = root / "evidence" / TARGET
+                inbox.mkdir(parents=True)
+                for name, payload in evidence_files:
+                    (inbox / name).write_bytes(payload)
+            asyncio.run(capture(root / "config.json", size))
 
 
 def interactive(entry):
