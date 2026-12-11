@@ -26,6 +26,8 @@ def analyze_services(observations, identification):
     operational = identification.get("operational") or {}
     scope_refs = {source["reference"] for source in inventory.get("sources", ())
                   if source.get("origin") != "simulated"}
+    managed_nmap_refs = {source["reference"] for source in inventory.get("sources", ())
+                         if source.get("adapter") == "managed_nmap"}
     services = {}
 
     def endpoint(transport, port):
@@ -40,7 +42,8 @@ def analyze_services(observations, identification):
         if not references:
             continue
         entry = endpoint(row["transport"], row["port"])
-        entry["states"].add((row["state"], row["basis"], row["side"]))
+        state_basis = "nmap_connect" if references & managed_nmap_refs else row["basis"]
+        entry["states"].add((row["state"], state_basis, row["side"]))
         basis = APPLICATION_BASIS.get(row["basis"])
         if basis and row["application"] not in {None, "s7", "iso-tsap"}:
             application(entry, row["application"], basis, references)

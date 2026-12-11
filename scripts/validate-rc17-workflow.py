@@ -67,6 +67,19 @@ def research(entry):
         assert not (root / "sessions.sqlite3").exists()
         print("Coverage unavailable before execution; no session or target connection was created.")
 
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(1)
+            port = listener.getsockname()[1]
+            single = cli(entry, root, "127.0.0.1", "--tcp-port", str(port),
+                         "--mode", "full", "--approve", "--format", "json")
+            assert single["assessment_state"]["coverage"]["current_tcp"] == [{"port": port, "state": "open"}]
+            with listener.accept()[0] as peer:
+                peer.settimeout(1)
+                assert peer.recv(1) == b""
+        print("One separately approved loopback TCP connection completed with zero payload.")
+
         # Authorized documentary fixture. It contains no CVE ID or advisory file.
         inbox = root / "evidence" / target
         inbox.mkdir(parents=True)

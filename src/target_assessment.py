@@ -250,6 +250,35 @@ def assess_target(
                 status, reason = RunStatus.PARTIAL, "nmap_ports_not_reported"
             emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=len(rows),
                           total=len(observation_ports), assessment_state=snapshot(tuple(rows), device)))
+    def record_tcp(port, remaining):
+        tool = "TCP socket" if connector is None else "Supplied connector"
+        operation = f"Connect to TCP/{port}"
+        activity.record(f"tcp-{port}", tool, operation, "running")
+        try:
+            state = observe_tcp(scope, asset, port, approved=request.approved,
+                                timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining,
+                                connector=connector)
+        except AuthorizationError as error:
+            activity.record(f"tcp-{port}", tool, operation, "skipped", str(error.decision.code).replace("_", " "))
+            raise
+        activity.record(f"tcp-{port}", tool, operation, "failed" if state is PortState.ERROR else "completed",
+                        state.value.replace("_", " "), 1)
+        return state
+
+    if request.correlate_local and not request.lab_discovery:
+        if cancelled():
+            return finish(RunStatus.CANCELLED, "operator_cancelled")
+        remaining = remaining_ms()
+        if not remaining:
+            return finish(RunStatus.PARTIAL, "budget_exhausted")
+        port, = observation_ports
+        try:
+            rows.append(normalize(port, record_tcp(port, remaining), origin))
+        except AuthorizationError as error:
+            return finish(RunStatus.DENIED, error.decision.code)
+        emit(RunEvent(run.run_id, RunStatus.RUNNING, stage="observation", completed=1, total=1,
+                      assessment_state=snapshot(tuple(rows))))
+
     fixture_states, device = {}, None
     earlier_inventory = None
     activity.record("evidence", "OT Safe", "Review approved local evidence", "running")
@@ -427,7 +456,7 @@ def assess_target(
     industrial_only = industrial is not None and not request.live and all(
         item is None for item in (request.fixture, request.capture, request.diagnostic_export)
     )
-    for port in (() if request.lab_discovery else observation_ports):
+    for port in (() if request.lab_discovery or request.correlate_local else observation_ports):
         if cancelled():
             status, reason = RunStatus.CANCELLED, "operator_cancelled"
             break
@@ -436,21 +465,13 @@ def assess_target(
             status, reason = RunStatus.PARTIAL, "budget_exhausted"
             break
         if request.live:
-            tool = "TCP socket" if connector is None else "Supplied connector"
-            operation = f"Connect to TCP/{port}"
-            activity.record(f"tcp-{port}", tool, operation, "running")
             try:
-                state = observe_tcp(scope, asset, port, approved=request.approved,
-                                    timeout_ms=min(remaining, connection_timeout), remaining_ms=remaining,
-                                    connector=connector)
+                state = record_tcp(port, remaining)
             except AuthorizationError as error:
-                activity.record(f"tcp-{port}", tool, operation, "skipped", str(error.decision.code).replace("_", " "))
                 if not rows:
                     return finish(RunStatus.DENIED, error.decision.code)
                 status, reason = RunStatus.PARTIAL, error.decision.code
                 break
-            activity.record(f"tcp-{port}", tool, operation, "failed" if state is PortState.ERROR else "completed",
-                            state.value.replace("_", " "), 1)
         else:
             state = fixture_states.get(port, PortState.NOT_OBSERVED)
         rows.append(normalize(port, state, origin))
@@ -466,7 +487,7 @@ def assess_target(
         or any(field.get("value") for field in (industrial or {}).get("fields", {}).values())
     ):
         status, reason = RunStatus.UNAVAILABLE, "no_scoped_observations"
-    elif status is RunStatus.SUCCEEDED and observation_ports and not remaining_ms():
+    elif status is RunStatus.SUCCEEDED and observation_ports and not request.correlate_local and not remaining_ms():
         status, reason = RunStatus.PARTIAL, "budget_exhausted"
     elif status is RunStatus.SUCCEEDED and not industrial_only and any(row.state in {
         PortState.TIMED_OUT, PortState.UNREACHABLE, PortState.ERROR, PortState.NOT_OBSERVED, PortState.FILTERED,
