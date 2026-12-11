@@ -47,6 +47,7 @@ def dependency_status() -> dict:
     optional = {"openai": _module("openai", "openai"), "paramiko": _module("paramiko", "paramiko"), "textual": _module("textual", "textual")}
     for name in ("ping", "curl", "whatweb", "nuclei", "searchsploit"):
         optional[name] = {"status": "installed" if which(name) else "missing"}
+    optional["docker"] = {"status": "installed" if which("docker") else "missing"}
     optional["nmap"] = {"status": "installed" if nmap_available() else "missing"}
     optional["tcpdump"] = {"status": "installed" if any(path.is_file() for path in TCPDUMP) else "missing"}
     optional["tshark"] = {"status": "installed" if TSHARK.is_file() else "missing"}
@@ -54,7 +55,7 @@ def dependency_status() -> dict:
         optional[module] = _module(module, distribution)
     for name in optional:
         optional[name]["workbench_support"] = "optional" if name in {
-            "openai", "textual", "nmap", "tcpdump", "tshark", "pymodbus", "snap7", "asyncua",
+            "openai", "textual", "nmap", "tcpdump", "tshark", "pymodbus", "snap7", "asyncua", "docker",
         } else "unsupported"
 
     core = "available"
@@ -117,7 +118,7 @@ def describe_dependencies(status):
     uses = {"textual": "Terminal workbench", "nmap": "Fixed isolated Lab TCP inventory",
             "tcpdump": "Managed passive capture", "tshark": "Offline PCAPNG and larger captures",
             "pymodbus": "Isolated Modbus diagnostics", "snap7": "Isolated Siemens diagnostics",
-            "asyncua": "Isolated OPC UA diagnostics",
+            "asyncua": "Isolated OPC UA diagnostics", "docker": "Optional isolated lab launcher",
             "openai": "Optional provider integration; local copilot is always available"}
     lines.extend(f"  {name} · {status['optional'][name]['status']} · {use}" for name, use in uses.items())
     legacy = sorted(name for name, item in status["optional"].items()

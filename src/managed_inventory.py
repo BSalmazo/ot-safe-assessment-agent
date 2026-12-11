@@ -22,6 +22,27 @@ def _approved_directory(root, target):
     return directory if directory.is_dir() else None
 
 
+def inbox_readiness(workspace, target):
+    """Preview exact-IP sources without reading their content or touching the network."""
+    if workspace is None:
+        return False, False
+    try:
+        inbox = _approved_directory(workspace / "evidence", target)
+        monitor = _approved_directory(workspace / "monitoring", target)
+        found = False
+        if inbox is not None:
+            for index, path in enumerate(inbox.iterdir(), 1):
+                if index > 128:
+                    break
+                if (not path.name.startswith(".") and path.suffix.lower() in SUFFIXES
+                        and stat.S_ISREG(path.lstat().st_mode)):
+                    found = True
+                    break
+        return found, monitor is not None
+    except (OSError, ValueError):
+        return False, False
+
+
 def inbox_evidence(workspace, target, *, cancelled, acquired=b"", diagnostic=None):
     coverage = {}
     try:

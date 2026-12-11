@@ -1,10 +1,12 @@
 """Textual adapter. It consumes requests, events and results from the shared engine."""
+from collections import deque
 from dataclasses import replace
 from datetime import UTC, datetime
 from ipaddress import ip_address
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import tarfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Event
@@ -17,7 +19,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import (
-    Button, Checkbox, Collapsible, ContentSwitcher, Input, Label, OptionList, ProgressBar, Select, Static, TabbedContent, TabPane, TextArea,
+    Button, Checkbox, Collapsible, ContentSwitcher, Input, Label, OptionList, ProgressBar, Select, SelectionList, Static, TabbedContent, TabPane, TextArea,
 )
 from textual.widgets.option_list import Option
 
@@ -26,12 +28,13 @@ from .adaptive_state import Question
 from .brain import explain_assessment
 from .copilot import Copilot
 from .diagnostics import dependency_status, describe_dependencies
+from . import dependencies
 from .assessment_review import MODE_LABELS
 from .operator_config import ConfigError, RegisteredTarget, load_config, validate_target
 from .sessions import SessionStore, execute_session, session_state
 from .operator_reports import read_report, report_paths
 from .presentation import (
-    assessment_summary, equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
+    equipment_lines, industrial_lines, inventory_lines, operational_lines, recorded_transport_lines,
     finding_lines, identification_lines, recommendation_lines, reconciled_service_lines, result_view, service_lines, siemens_lines,
 )
 from .research_connectors import ResearchEngine, ResearchSource
@@ -55,7 +58,7 @@ NAVIGATION = (
     ("Copilot", "copilot"), ("Reports", "reports"), ("Resume assessment", "resume"),
     ("Assessment history", "history"), ("Known assets", "assets"), ("Settings", "config"),
     ("Diagnostics", "doctor"), ("Updates", "updates"),
-    ("Industrial Test Lab", "lab"), ("Protocol capabilities", "protocols"), ("Exit", "exit"),
+    ("Industrial Test Lab", "lab"), ("Protocol capabilities", "protocols"), ("Dependencies", "dependencies"), ("Exit", "exit"),
 )
 VIEW_TITLES = {page: title for title, page in NAVIGATION}
 CHAT = {
@@ -96,7 +99,7 @@ class OperatorApp(App):
     #target-row { height: auto; }
     #target-row Input { margin-bottom: 0; }
     #target-ip { width: 1fr; }
-    #target-port { width: 18; }
+    #target-port { width: 32; max-width: 100%; }
     #new-fields Select { margin-bottom: 0; }
     #new-fields Checkbox { margin-bottom: 0; }
     #new-state { background: #192a33; }
@@ -121,6 +124,7 @@ class OperatorApp(App):
     #scope-actions { layout: horizontal; height: auto; }
     #start { width: 25; }
     .small #scope-actions { layout: vertical; }
+    .small #scope-actions Button { width: 100%; margin-right: 0; }
     #new-state, #chat-answer, #update-data, #asset-overview { height: auto; }
     Collapsible { padding: 0; }
     Collapsible Contents { padding: 0 1; }
@@ -138,6 +142,9 @@ class OperatorApp(App):
     #report-tabs VerticalScroll { height: 1fr; }
     #report-export-actions { height: auto; }
     #report-export-actions Button { margin: 0 0 1 0; }
+    #dependency-pick { height: 7; }
+    #dependency-controls { height: auto; }
+    #dependency-controls Button { margin-bottom: 1; }
     .dashboard-metrics { color: #c9e2e8; }
     """
 
@@ -157,6 +164,9 @@ class OperatorApp(App):
         self.current_target = ""
         self.available_release = None
         self.update_busy = False
+        self.dependencies_busy = False
+        self.dependency_lines = deque(maxlen=14)
+        self.focus_request = 0
         self.lab_busy = False
         self.lab_record = None
         self.restart_entry = None
@@ -201,6 +211,7 @@ class OperatorApp(App):
                     with Horizontal(id="target-row"):
                         yield Input(placeholder="Target IP address", id="target-ip")
                     yield Select([(MODE_LABELS[mode], mode.value) for mode in ASSESSMENT_METHODS], value="full", id="mode")
+                    yield Input(placeholder="Optional exact TCP port", id="target-port")
                     yield Button("Add evidence file", id="choose-evidence")
                     yield Label("Selected evidence files (one path per line)")
                     yield TextArea(id="selected-evidence", soft_wrap=False)
@@ -211,7 +222,6 @@ class OperatorApp(App):
                         yield Button("Choose engineering reference", id="choose-reference")
                         yield Static("Keep the reference separate from the assessed files. Comparisons are local.", classes="status")
                     with Collapsible(title="Advanced options and saved scopes"):
-                        yield Input(placeholder="Optional active TCP port", id="target-port")
                         yield Input(placeholder="Operational evidence manifest (optional)", id="evidence-bundle")
                         yield Checkbox("Label selected evidence as simulated", id="selected-simulated")
                         yield Select([], prompt="Or select a saved authorized target", id="target")
@@ -228,7 +238,8 @@ class OperatorApp(App):
                         yield Label("Inventory sources · one FORMAT=PATH per line (nmap, tshark, zeek, suricata)")
                         yield TextArea(id="inventory-sources", soft_wrap=False)
                         yield Input(placeholder="Optional vendor-neutral advisory catalog", id="industrial-catalog")
-                yield Static("", id="new-state", markup=False)
+                    yield Static("", id="new-state", markup=False)
+                yield Static("", id="scope-overview", classes="status", markup=False)
                 with Vertical(id="scope-actions", classes="actions"):
                     yield Button("Review scope", id="review-scope", variant="primary")
                     yield Button("Start assessment", id="start", disabled=True)
@@ -252,7 +263,6 @@ class OperatorApp(App):
                     yield Button("Open device evidence", id="open-device")
             with TabPane("Progress", id="progress"):
                 yield Static("Assessment progress", classes="section")
-                yield ProgressBar(total=1, show_eta=False, id="progress-bar")
                 with VerticalScroll(id="progress-scroll"):
                     yield Static("No active assessment. Start a new run or reopen a saved assessment.",
                                  id="progress-state", markup=False)
@@ -394,6 +404,22 @@ class OperatorApp(App):
                 with VerticalScroll():
                     yield Static("Dependency diagnostics", classes="section")
                     yield Static("Open this tab to inspect dependencies.", id="doctor-data", markup=False)
+                    yield Button("Manage dependencies", id="open-dependencies")
+            with TabPane("Dependencies", id="dependencies"):
+                with VerticalScroll():
+                    yield Static("Dependencies", classes="section")
+                    yield Static("", id="dependency-inventory", markup=False)
+                    yield SelectionList(*((name, name) for name in dependencies.PACKAGES), id="dependency-pick")
+                    yield Checkbox("Allow Debian system changes (administrator approval)", id="dependency-system")
+                    with Vertical(id="dependency-controls"):
+                        yield Button("Check dependencies", id="dependency-check", variant="primary")
+                        yield Button("Review updates", id="dependency-updates")
+                        yield Button("Install recommended", id="dependency-recommended")
+                        yield Button("Install all supported", id="dependency-all")
+                        yield Button("Install selected", id="dependency-selected")
+                        yield Button("Repair missing or selected", id="dependency-repair")
+                    yield Static("", id="dependency-status", markup=False)
+                    yield Static("", id="dependency-log", markup=False)
 
     def on_mount(self) -> None:
         self.workbench = self.screen
@@ -439,6 +465,7 @@ class OperatorApp(App):
         footer.first(Static).update("   ".join(keys))
 
     def action_focus_navigation(self):
+        self.focus_request += 1
         selector = "#workspace-view" if self.workbench.has_class("narrow") else "#navigation"
         self.workbench.query_one(selector).focus()
 
@@ -463,10 +490,14 @@ class OperatorApp(App):
         navigation = self.workbench.query_one("#navigation", Navigation)
         if tab in VIEW_TITLES:
             navigation.highlighted = navigation.get_option_index(tab)
-        self.call_after_refresh(self.focus_page, tab)
+        self.focus_request += 1
+        self.call_after_refresh(self.focus_page, tab, self.focus_request)
         self.update_footer()
 
-    def focus_page(self, tab):
+    def focus_page(self, tab, request):
+        if (self.screen is not self.workbench or self.focus_request != request
+                or self.workbench.query_one("#pages", ContentSwitcher).current != tab):
+            return
         if tab == "reports":
             active = self.workbench.query_one("#report-tabs", TabbedContent).active
             selector = {
@@ -478,7 +509,7 @@ class OperatorApp(App):
             return
         focus = {
             "new": "#target-ip", "dashboard": "#dashboard-scroll", "resume": "#resume-select",
-            "copilot": "#chat-input", "progress": "#progress-scroll",
+            "copilot": "#chat-input", "progress": "#progress-scroll", "dependencies": "#dependency-pick",
             "research": "#research-id", "updates": "#check-updates", "config": "#asset-name",
         }.get(tab)
         if focus:
@@ -487,10 +518,12 @@ class OperatorApp(App):
             self.action_focus_workspace()
 
     def check_action(self, action, parameters):
-        if isinstance(self.screen, (HelpScreen, ExportScreen, OfflineReview)) and action not in {"focus_next", "focus_previous"}:
+        if self.workbench is not None and self.screen is not self.workbench and action not in {"focus_next", "focus_previous"}:
             return False
-        if action == "back" and isinstance(self.focused, Select) and self.focused.expanded:
-            return False
+        if action == "back" and self.focused is not None:
+            selection = self.focused if isinstance(self.focused, Select) else self.focused.parent
+            if isinstance(selection, Select) and selection.expanded:
+                return False
         return super().check_action(action, parameters)
 
     def action_back(self):
@@ -510,8 +543,8 @@ class OperatorApp(App):
     def action_safe_exit(self):
         if self.lab_busy:
             self.notify("Wait for the isolated simulator to stop.", severity="warning")
-        elif self.update_busy:
-            self.notify("Wait for the managed update or rollback to finish.", severity="warning")
+        elif self.update_busy or self.dependencies_busy:
+            self.notify("Wait for the package operation to finish.", severity="warning")
         elif self.running:
             self.notify("Stop the assessment and wait for its result before exiting.", severity="warning")
         else:
@@ -533,6 +566,8 @@ class OperatorApp(App):
             self.workbench.query_one("#doctor-data", Static).update(describe_dependencies(dependency_status()))
         if page == "copilot":
             self.refresh_chat()
+        if page == "dependencies":
+            self.refresh_dependencies()
 
     def refresh_targets(self) -> None:
         selector = self.workbench.query_one("#target", Select)
@@ -610,6 +645,11 @@ class OperatorApp(App):
         if event.select.id == "update-channel":
             self.available_release = None
             self.workbench.query_one("#prepare-update", Button).disabled = True
+        if event.select.id == "mode":
+            port = self.workbench.query_one("#target-port", Input)
+            port.display = event.value not in {"passive", "lab"}
+            if not port.display:
+                port.value = ""
         if event.select.id in {"target", "mode"}:
             self.sync_start_button()
         if event.value is Select.BLANK:
@@ -627,7 +667,7 @@ class OperatorApp(App):
     def on_input_submitted(self, event: Input.Submitted):
         if event.input.id == "history-filter":
             self.refresh_history()
-        elif event.input.id == "target-ip":
+        elif event.input.id in {"target-ip", "target-port"}:
             self.review_scope()
         elif event.input.id == "chat-input":
             self.ask_copilot()
@@ -655,6 +695,10 @@ class OperatorApp(App):
             identifier = self.workbench.query_one("#research-id", Input).value
             source = ResearchSource(self.workbench.query_one("#research-source", Select).value)
             self.lookup_advisory(source, identifier, choice == "research-online")
+        elif choice == "open-dependencies":
+            self.action_screen_tab("dependencies")
+        elif choice and choice.startswith("dependency-"):
+            self.prepare_dependencies(choice.removeprefix("dependency-"))
         elif choice in {"check-updates", "prepare-update", "rollback-update"}:
             self.begin_update(choice)
         elif choice == "lab-assess":
@@ -725,7 +769,6 @@ class OperatorApp(App):
             self.current_state = session_state(record)
             self.active_report_status = record["status"]
             self.last_result = None
-            self.workbench.query_one("#progress-bar", ProgressBar).update(progress=0)
             self.render_result(record["result"])
             self.show_context(record["status"])
             self.show_progress_result(record["result"] or {"status": record["status"]}, resumed=True)
@@ -854,6 +897,67 @@ class OperatorApp(App):
 
         self.push_screen(ExportScreen(f"otsafe-report.{format_name}"), save)
 
+    def refresh_dependencies(self, *, updates=False):
+        panel = self.workbench.query_one("#dependency-inventory", Static)
+        try:
+            panel.update(dependencies.describe(dependencies.inspect(updates=updates)))
+        except (OSError, subprocess.SubprocessError) as error:
+            panel.update(f"Dependency check failed. {error}")
+
+    def prepare_dependencies(self, action):
+        status = self.workbench.query_one("#dependency-status", Static)
+        if self.dependencies_busy or self.update_busy or self.running or self.lab_busy:
+            status.update("Wait for the current operation to finish.")
+            return
+        if action in {"check", "updates"}:
+            self.refresh_dependencies(updates=action == "updates")
+            status.update("Compared with approved Python versions and local Debian indexes." if action == "updates"
+                          else "Capability and package checks refreshed.")
+            return
+        system = self.workbench.query_one("#dependency-system", Checkbox).value
+        packages = self.workbench.query_one("#dependency-pick", SelectionList).selected
+        try:
+            names = dependencies.select(action, packages if action in {"selected", "repair"} else (), allow_system=system)
+        except (dependencies.DependencyError, OSError, subprocess.SubprocessError) as error:
+            status.update(str(error))
+            return
+        if not names:
+            status.update("No missing or incompatible packages in the selected tier.")
+            return
+
+        def approved(confirmed):
+            if confirmed:
+                self.dependencies_busy = True
+                self.dependency_lines.clear()
+                self.workbench.query_one("#dependency-log", Static).update("")
+                status.update("Applying approved dependency changes…")
+                self.run_dependencies(names, system, action == "repair")
+            else:
+                status.update("Dependency changes declined.")
+
+        self.push_screen(OfflineReview(dependencies.selection_summary(names),
+                                      title="Approve dependency downloads and changes", approve="Download and apply"), approved)
+
+    def display_dependency_log(self, line):
+        self.dependency_lines.append(line)
+        self.workbench.query_one("#dependency-log", Static).update("\n".join(self.dependency_lines))
+
+    @work(thread=True, exclusive=True, group="dependencies", exit_on_error=False)
+    def run_dependencies(self, names, system, repair):
+        try:
+            with dependencies.package_log(lambda line: self.call_from_thread(self.display_dependency_log, line)) as emit:
+                dependencies.install(names, approved=True, system=system, repair=repair, emit=emit)
+        except (dependencies.DependencyError, UpdateError, OSError, subprocess.SubprocessError) as error:
+            self.call_from_thread(self.finish_dependencies, str(error))
+        else:
+            self.call_from_thread(self.finish_dependencies, "Dependency changes applied. Capability checks refreshed.")
+
+    def finish_dependencies(self, message):
+        self.dependencies_busy = False
+        self.workbench.query_one("#dependency-status", Static).update(message)
+        self.refresh_dependencies()
+        self.refresh_page("doctor")
+
     @work(thread=True, exclusive=True, group="research", exit_on_error=False)
     def lookup_advisory(self, source, identifier, online):
         output = self.workbench.query_one("#research-data", Static)
@@ -883,7 +987,7 @@ class OperatorApp(App):
         self.call_from_thread(output.update, message)
 
     def begin_update(self, action):
-        if self.update_busy or (self.running and action != "check-updates"):
+        if self.dependencies_busy or self.update_busy or (self.running and action != "check-updates"):
             self.notify("Wait for the current operation to finish.", severity="warning")
             return
         if action == "prepare-update" and self.available_release is None:
@@ -939,7 +1043,7 @@ class OperatorApp(App):
         self.workbench.query_one("#update-channel", Select).disabled = bool(self.restart_entry)
 
     def prepare_lab_action(self, action):
-        if self.lab_busy:
+        if self.lab_busy or self.dependencies_busy:
             return
         adapter = self.workbench.query_one("#lab-adapter", Select).value
 
@@ -1029,7 +1133,7 @@ class OperatorApp(App):
         self.workbench.query_one("#lab-compare", Button).disabled = False
 
     def review_lab_assessment(self):
-        if self.running or self.lab_busy or self.update_busy or self.lab_record is None:
+        if self.running or self.lab_busy or self.update_busy or self.dependencies_busy or self.lab_record is None:
             self.notify("Wait for the current operation to finish.", severity="warning")
             return
         record = self.lab_record
@@ -1041,7 +1145,7 @@ class OperatorApp(App):
         catalog = self.workbench.query_one("#lab-catalog", Input).value.strip()
 
         def start(approved):
-            if not approved or self.running or self.lab_busy or self.update_busy:
+            if not approved or self.running or self.lab_busy or self.update_busy or self.dependencies_busy:
                 return
             try:
                 config = load_config(self.config_path, allow_missing=True)
@@ -1224,9 +1328,11 @@ class OperatorApp(App):
                 raise ConfigError("Use selected files or advanced evidence inputs in a single run.")
             if len(selected) > 12:
                 raise ConfigError("Select up to twelve evidence files.")
+            config = load_config(self.config_path, allow_missing=True)
             plan = propose(ip, mode, port=int(port) if port else None, allow_public=None, checks=checks, offline=offline,
                            reuse_reviewed=not (selected or bundle or evidence or inventory or capture),
-                           sources=load_config(self.config_path, allow_missing=True).sources,
+                           sources=config.sources, workspace=config.path.parent,
+                           selected_evidence=bool(selected or bundle or evidence or inventory or capture),
                            name=parent[1] if parent else None)
         except (ConfigError, ValueError) as error:
             status.update(str(error) if isinstance(error, ConfigError) else "Enter a valid TCP port.")
@@ -1242,6 +1348,7 @@ class OperatorApp(App):
             detail += " The original assessment is retained and linked."
         status.update(describe(plan) + detail)
         self.sync_start_button()
+        self.call_after_refresh(status.scroll_visible, False, top=True)
         self.workbench.query_one("#decline-scope").focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
@@ -1262,6 +1369,20 @@ class OperatorApp(App):
             self.reviewed = None
             self.workbench.query_one("#new-state", Static).update("Scope changed. Review it again before starting.")
         public = self.reviewed and self.reviewed[1].public
+        overview = self.workbench.query_one("#scope-overview", Static)
+        overview.display = self.reviewed is not None
+        if self.reviewed:
+            scope = self.reviewed[1].summary
+            if scope.get("lab_readiness"):
+                message = ("Isolated Lab · fixed eight-port TCP scope" if scope["lab_readiness"] == "available"
+                           else "Isolated Lab unavailable here. Review the Lab requirements.")
+            elif scope.get("tcp_ports"):
+                message = f"{scope['target']} · TCP/{scope['tcp_ports'][0]} · one connection"
+            elif scope.get("acquisition", {}).get("current_acquisition_available") is False:
+                message = "No current acquisition source. Coverage may be empty."
+            else:
+                message = "Evidence review · no target connections planned."
+            overview.update(message)
         start.label = ("Authorize public IP" if public else "Authorize and start") if self.reviewed else "Start assessment"
         has_ip = self.workbench.query_one("#target-ip", Input).value.strip()
         saved = self.workbench.query_one("#target", Select).value is not Select.BLANK
@@ -1269,7 +1390,7 @@ class OperatorApp(App):
         self.workbench.query_one("#decline-scope", Button).disabled = self.running or self.reviewed is None
 
     def start_assessment(self) -> None:
-        if self.running or self.update_busy:
+        if self.running or self.update_busy or self.dependencies_busy:
             return
         message = self.workbench.query_one("#new-state", Static)
         try:
@@ -1344,7 +1465,6 @@ class OperatorApp(App):
         self.action_screen_tab("progress")
         self.sync_start_button()
         self.workbench.query_one("#cancel", Button).disabled = False
-        self.workbench.query_one("#progress-bar", ProgressBar).update(total=len(request.ports), progress=0)
         self.workbench.query_one("#progress-state", Static).update("Validating exact scope before any observation.")
         for view_id in ("services-data", "findings-data", "siemens-data", "recommendations-data"):
             self.workbench.query_one(f"#{view_id}", Static).update("Assessment in progress.")
@@ -1383,7 +1503,6 @@ class OperatorApp(App):
         self.show_context(event.status)
         if event.completed is not None:
             self.progress_attempts = event.completed
-            self.workbench.query_one("#progress-bar", ProgressBar).update(progress=event.completed)
         if event.stage == "finished":
             return
         state = self.current_state or {}
@@ -1447,13 +1566,25 @@ class OperatorApp(App):
             operation_summary(view),
             f"{observations} transport observation(s) · {evidence} evidence record(s)",
         ]
-        if view.get("reason"):
+        outcome = view.get("reason")
+        if outcome == "no_scoped_observations":
+            details.append("Coverage: none. Attach approved evidence or authorize an exact TCP connectivity check.")
+        elif outcome == "nmap_dependency_unavailable":
+            details.append("Missing dependency. Open Dependencies to check system Nmap.")
+        elif outcome == "lab_requires_loopback_only_namespace":
+            details.append("Capability unavailable here. Start the bundled isolated lab.")
+        elif outcome:
             details.append(reason)
-        details.extend(assessment_summary(state))
-        for review in state.get("reviews", ()):
-            name = review["check"].replace("_", " ").capitalize()
-            outcome = review["status"].replace("_", " ")
-            details.append(f"{name} · {outcome}\n{review['detail']}")
+        coverage = state.get("coverage") or {}
+        if coverage.get("services"):
+            details.append(f"Inventory: {len(coverage['services'])} scoped endpoint(s). Open Network for details.")
+        if coverage.get("lab_limit"):
+            details.append(coverage["lab_limit"])
+        if coverage.get("identity_next_step"):
+            details.append(coverage["identity_next_step"])
+        managed = coverage.get("managed_inventory") or {}
+        if outcome == "no_scoped_observations" and managed.get("managed_capture"):
+            details.append("Passive capture: " + label(managed["managed_capture"]) + ".")
         details.append("Use Attach evidence or Ask Copilot to continue." if view.get("report_path") else "No final report saved.")
         if resumed:
             details.insert(0, "Saved assessment · no new target activity")

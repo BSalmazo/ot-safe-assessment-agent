@@ -32,6 +32,10 @@ if not entry.is_symlink() or not managed(current):
 previous = (current.parent.parent / ".otsafe-previous").resolve()
 if not managed(previous) or previous == current:
     raise SystemExit("No previous managed installation.")
+subprocess.run([str(current.with_name("python")), "-I", "-c",
+                "from pathlib import Path; import sys; from src.dependencies import restore_cached; "
+                "restore_cached(Path(sys.argv[1]), Path(sys.argv[2]))", str(versions.parent),
+                str(previous.with_name("python"))], check=True)
 subprocess.run([str(previous), "--help"], check=True, stdout=subprocess.DEVNULL)
 temp = entry.with_name(".otsafe-rollback-" + uuid4().hex)
 try:

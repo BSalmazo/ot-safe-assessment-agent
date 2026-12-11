@@ -4,7 +4,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 COPY wheels /wheelhouse
 RUN cd /wheelhouse && sha256sum --strict -c SHA256SUMS && \
     python3 -m venv /opt/otsafe && \
-    /opt/otsafe/bin/pip install --no-index --find-links=/wheelhouse 'ot-safe-assessment-agent[tui]==2.0.0rc14'
+    /opt/otsafe/bin/pip install --no-index --find-links=/wheelhouse 'ot-safe-assessment-agent[tui]==2.0.0rc15'
 COPY --chmod=0644 scripts/validate-lab-discovery.py /opt/lab/
 RUN chmod 0755 /opt/lab
 ENV PATH="/opt/otsafe/bin:${PATH}" HOME=/tmp XDG_CONFIG_HOME=/output

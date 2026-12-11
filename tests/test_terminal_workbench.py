@@ -86,9 +86,11 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             assert pages.current == "new" and app.focused == target
             await pilot.press(*"10.2.3.40", "left", "delete")
             assert target.value == "10.2.3.4"
-            app.query_one("#mode", Select).value = "passive"
-            await pilot.press("tab")
-            assert app.focused != target
+            await pilot.press("tab", "enter", "down", "escape")
+            mode = app.query_one("#mode", Select)
+            assert pages.current == "new" and app.focused == mode and mode.value == "full"
+            await pilot.press("enter", "down", "enter")
+            assert mode.value == "passive" and app.focused == mode
             await pilot.press("shift+tab", "end")
             assert app.focused == target and target.cursor_position == len(target.value)
             await pilot.press("f1")

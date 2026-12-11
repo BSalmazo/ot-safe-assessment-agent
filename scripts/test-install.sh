@@ -110,6 +110,7 @@ fi
 if [[ ${OTSAFE_VALIDATE_IP_FIRST:-0} == 1 ]]; then
     installed_python="$(dirname "$(readlink -f "$command")")/python"
     "$installed_python" "$(dirname -- "${BASH_SOURCE[0]}")/validate-ip-first.py" "$command"
+    "$installed_python" "$(dirname -- "${BASH_SOURCE[0]}")/test-terminal-start.py" "$command" --navigation
 fi
 "$bundle/uninstall.sh"
 test ! -e "$command"

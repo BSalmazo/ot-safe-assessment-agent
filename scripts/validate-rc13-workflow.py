@@ -25,9 +25,15 @@ def main(entry, official):
 
         preview = json.loads(cli(TARGET, "--mode", "quick", "--review", "--format", "json"))
         assert not preview["tcp_ports"] and not config.exists()
+        if "coverage_preview" in preview:
+            assert not preview["acquisition"]["current_acquisition_available"]
+            assert "may return no observations" in preview["coverage_preview"]
         missing = json.loads(cli(TARGET, "--mode", "quick", "--approve", "--format", "json", expected=1))
         assert missing["reason"] == "no_scoped_observations" and not missing["observations"]
         assert missing["assessment_state"]["coverage"]["managed_inventory"]["managed_capture"] == "no_approved_interface"
+        if "coverage_preview" in preview:
+            report = cli("reports", "--show", Path(missing["report_path"]).name, "--export", "html")
+            assert "provided no target coverage" in report
         cli(TARGET, "--mode", "lab", "--review", "--format", "json", expected=3)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

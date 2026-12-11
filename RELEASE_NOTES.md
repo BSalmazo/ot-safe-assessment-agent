@@ -1,14 +1,11 @@
-# OT Safe Assessment Agent v2.0.0-rc.14
+# OT Safe Assessment Agent v2.0.0-rc.15
 
-RC14 brings managed discovery to the installed workbench. Start the bundled disconnected lab, enter its target IP, select **Isolated Lab**, review the fixed scope and approve the run. No analyst account or API key is required.
+Full Assessment now previews the approved acquisition sources and the chance of returning no observations. The optional exact TCP port is on the main assessment form. Its one-time approval authorizes one connection, with no application payload. An empty evidence review is reported as no target coverage.
 
-| Method | Scope and evidence |
-|---|---|
-| Quick Assessment | A short inventory and coverage summary. Advanced scope can authorize one exact TCP connection with zero application bytes. |
-| Full Assessment | Available approved evidence, historical inventory, device identity, protection review and advisory applicability. |
-| Passive Assessment | Managed capture and local evidence analysis without target connections. |
-| Isolated Lab | Managed Nmap TCP connectivity on a fixed list of eight approved ports in a disconnected loopback environment. |
+The terminal **Dependencies** page and `otsafe dependencies` provide checks, selection, installation, repair and update review. Explicit approval is required for downloads or system changes. Debian APT uses the official repositories. Reviewed Python wheels are installed in the managed environment and cached for offline replay on upgrade or rollback. Docker and OpenAI remain optional.
 
-The included lab has three reachable services in scope and one listening port outside scope. The workbench keeps the unknown service and reports TCP reachability separately from port-based application hypotheses. Copilot and the HTML report explain the evidence needed to establish an application, product or firmware version. The inventory includes Nmap provenance and a SHA-256 digest of the tool output.
+Keyboard fixes preserve text cursor movement, let Escape close a dropdown before leaving its page, and keep navigation focus when a page transition finishes. Narrow terminals keep the primary approval actions visible. Run status shows observed coverage without an assessment completion percentage.
 
-The advisory workflow uses established product and firmware evidence to compare published CVE records. Automatic online retrieval requires explicit approval and an eligible public CVE identifier. NVD and CVE Services are available for public identifier research. CISA ICS and vendor sources are supported as offline references. See **INSTALL.md** for offline and online installation, the lab launcher and rollback. See **VALIDATION.md** for installed acceptance results.
+Managed Nmap remains restricted to the approved eight-port profile in the disconnected lab. Remote evidence review requires approved files, monitoring visibility or an independently approved exact-port check. Application, device and advisory conclusions still require appropriate evidence.
+
+See **INSTALL.md** for dependency commands, the lab launcher and updates. See **VALIDATION.md** for the native release checks.

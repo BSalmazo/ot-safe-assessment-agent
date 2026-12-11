@@ -91,3 +91,7 @@ The historical scanner remains disabled by its legacy-network guard. Nmap is opt
 ## RC.14 installed tool orchestration
 
 The offline distribution ships a disconnected lab that installs its workbench from the verified wheelhouse and uses Debian's Nmap package. Doctor and scope review show Lab readiness. The report records managed Nmap provenance and Copilot treats application names as hypotheses. Native distribution validation compares three open ports and five refusals with separate ground truth and verifies that the out-of-scope listener receives no traffic. Release validation also exercises managed capture and official CVE correlation using documentary fixtures. Live production multi-service discovery and live vendor diagnostic sessions remain unavailable.
+
+## RC.15 operator remediation
+
+Full Assessment now previews evidence acquisition, distinguishes a run without observations from coverage, and exposes the bounded exact-port option on the main form. Release validation uses an isolated lab and TEST-NET without public assessment traffic. The Dependencies page and CLI share a reviewed package catalog. Python selections are stored as checked wheels and replayed offline during managed transitions. APT is an explicit Debian 13 administrator operation. Installed keyboard validation exercises both physical terminal escape sequences and Textual key events across window sizes.

@@ -7,9 +7,10 @@ from uuid import uuid4
 from .authorization import scope_from_policy, valid_ports
 from .assessment_review import MODE_DESCRIPTIONS
 from .diagnostics import LAB_GUIDANCE, lab_discovery_status
-from .managed_inventory import MONITOR_WINDOW
+from .managed_inventory import MONITOR_WINDOW, inbox_readiness
 from .lab_discovery import LAB_BUDGET_MS, LAB_CONNECTION_MS, LAB_PORTS
-from .monitor_acquisition import CAPTURE_SECONDS, PACKET_LIMIT
+from .monitor_acquisition import CAPTURE_SECONDS, PACKET_LIMIT, TCPDUMP
+from socket import if_nameindex
 from .operator_config import AcquisitionSource, ConfigError, RegisteredTarget, validate_target
 from .target_models import FollowUp, Mode, TargetRequest
 
@@ -29,7 +30,8 @@ class AssessmentPlan:
 def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool | None = False,
             checks: tuple[FollowUp, ...] = (), offline: bool = False, name: str | None = None,
             reuse_reviewed: bool = True, public_advisories: bool = False,
-            sources: dict[str, AcquisitionSource] | None = None) -> AssessmentPlan:
+            sources: dict[str, AcquisitionSource] | None = None, workspace: Path | None = None,
+            selected_evidence: bool = False) -> AssessmentPlan:
     if not isinstance(ip, str) or "%" in ip:
         raise ConfigError("Enter one literal IPv4 or IPv6 address.")
     try:
@@ -97,6 +99,37 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
     if interface:
         summary["monitor_interface"] = interface
         summary["operation"] = f"Passive capture on {interface} · {CAPTURE_SECONDS} seconds, up to {PACKET_LIMIT} packets, exact IP only."
+    if managed:
+        inbox, monitor = inbox_readiness(workspace, address)
+        try:
+            interface_present = bool(interface and interface in {name for _, name in if_nameindex()})
+        except OSError:
+            interface_present = False
+        capture = (
+            "No approved capture interface." if not interface else
+            "Approved capture interface is unavailable on this host." if not interface_present else
+            "Managed capture needs system tcpdump." if not any(path.is_file() for path in TCPDUMP) else
+            "Managed capture can start if permissions allow and the target exchanges visible traffic."
+        )
+        if selected_evidence:
+            capture = "Review the selected local evidence."
+        ready = bool(selected_evidence or inbox or monitor or parsed.is_loopback or diagnostic
+                     or (interface_present and any(path.is_file() for path in TCPDUMP)))
+        summary["acquisition"] = {
+            "approved_files_present": inbox,
+            "monitor_source_configured": monitor,
+            "capture": capture,
+            "check_saved_evidence": reuse_reviewed,
+            "current_acquisition_available": ready,
+        }
+        summary["coverage_preview"] = (
+            f"{capture} " + ("Approved files available. " if inbox else "")
+            + ("An approved monitoring source can supply receipts. " if monitor else "")
+            + ("Covered observations depend on eligible evidence. " if ready else
+               "No current acquisition source is ready. This run may return no observations. ")
+            + ("Eligible saved evidence will be checked. " if reuse_reviewed else "")
+            + ("Attach evidence or choose one exact TCP port for connectivity." if not ready and mode is not Mode.PASSIVE else "")
+        ).strip()
     if diagnostic:
         summary["diagnostic_source"] = True
         summary["operation"] += " Read the registered local diagnostic export."
@@ -105,16 +138,16 @@ def propose(ip: str, mode: Mode, *, port: int | None = None, allow_public: bool 
 
 def describe(plan: AssessmentPlan) -> str:
     scope = plan.summary
-    reuse = " Saved evidence for this IP may be reused." if scope.get("reuse_reviewed_evidence") else ""
     if not plan.request.live:
         return (f"{scope['target']} · {scope['mode']}\n{scope['operation']}\n"
-                f"{scope['mode_scope']}\n{scope['follow_up']}{reuse} Approval applies only to this run.")
+                f"{scope.get('coverage_preview') or scope['mode_scope']}\nApproval applies only to this run.")
     if plan.request.lab_discovery:
         ports = ", ".join(map(str, scope["tcp_ports"]))
         return (f"{scope['target']} · Isolated Lab\n{scope['operation']}\n"
                 f"TCP ports: {ports}\n{scope['lab_guidance']}\n"
                 f"Limits: {scope['connection_timeout_ms']} ms per port, {scope['run_budget_ms']} ms total. "
                 "Approval applies only to this run.")
+    reuse = " Eligible saved evidence will be checked." if scope.get("reuse_reviewed_evidence") else ""
     return (f"{scope['target']} · {scope['mode']} · TCP/{scope['tcp_ports'][0]}"
             f"{' · public opt-in' if plan.public else ''}\n"
             f"{scope['operation']}\n"

@@ -11,10 +11,27 @@ import termios
 from time import monotonic
 
 
-def check(command):
+def rendered(master, token, *, timeout=10):
+    output = bytearray()
+    deadline = monotonic() + timeout
+    while monotonic() < deadline:
+        if select([master], [], [], 0.1)[0]:
+            try:
+                output.extend(os.read(master, 8192))
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+        if token in output:
+            return bytes(output)
+    raise RuntimeError(f"The installed terminal did not show {token.decode()!r}.")
+
+
+def check(command, *, size=(120, 35), navigation=False):
     master, terminal = pty.openpty()
     try:
-        fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 35, 120, 0, 0))
+        cols, rows = size
+        fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         process = subprocess.Popen(
             [command], stdin=terminal, stdout=terminal, stderr=terminal,
             env=os.environ | {"TERM": "xterm-256color"},
@@ -22,19 +39,23 @@ def check(command):
     finally:
         os.close(terminal)
     try:
-        output = bytearray()
-        deadline = monotonic() + 10
-        while monotonic() < deadline:
-            if select([master], [], [], 0.1)[0]:
-                try:
-                    output.extend(os.read(master, 8192))
-                except OSError as error:
-                    if error.errno != errno.EIO:
-                        raise
-                    break
-            if b"Target IP address" in output and b"Full Assessment" in output and b"Review scope" in output:
-                return
-        raise RuntimeError("The installed command did not render the assessment form.")
+        output = rendered(master, b"Review scope")
+        if not all(token in output for token in (b"Target IP address", b"Full Assessment")):
+            raise RuntimeError("The installed command did not render the assessment form.")
+        if navigation:
+            # F2, Up and Enter move from Operational assessment to Dashboard.
+            os.write(master, b"\x1bOQ\x1b[A\r")
+            rendered(master, b"Assessment dashboard")
+            # F2, Down and Enter return to the form. F1 opens a modal.
+            os.write(master, b"\x1bOQ\x1b[B\r")
+            rendered(master, b"Target IP address")
+            os.write(master, b"\x1bOP")
+            rendered(master, b"Keyboard help")
+            # Escape restores the target field. Enter reviews the typed IP.
+            os.write(master, b"\x1b")
+            rendered(master, b"Target IP address")
+            os.write(master, b"192.0.2.61\r")
+            rendered(master, b"No current acquisition source")
     finally:
         if process.poll() is None:
             process.terminate()
@@ -43,4 +64,9 @@ def check(command):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    if "--navigation" in sys.argv[2:]:
+        for size in ((80, 24), (120, 40)):
+            check(sys.argv[1], size=size, navigation=True)
+            print(f"Installed keyboard navigation passed at {size[0]}×{size[1]}.")
+    else:
+        check(sys.argv[1])

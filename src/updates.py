@@ -383,8 +383,11 @@ def rollback(installation=None):
             raise UpdateError("No previous managed installation is available.")
         previous = (current.parent.parent / ".otsafe-previous").resolve()
         try:
+            from .dependencies import restore_cached
+
+            restore_cached(installation.versions.parent, previous.with_name("python"), emit=lambda _: None)
             _smoke(previous, None)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
             raise UpdateError("The previous installation failed its smoke check.") from error
         installation.switch(previous)
     return previous

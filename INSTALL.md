@@ -1,4 +1,4 @@
-# Install OT Safe Assessment Agent v2.0.0-rc.14
+# Install OT Safe Assessment Agent v2.0.0-rc.15
 
 The managed installer requires Linux x86_64 or AArch64, glibc compatible with manylinux2014, and CPython 3.11, 3.12 or 3.13 with the `venv` module. On Debian 13, use `OTSAFE_PYTHON=/usr/bin/python3` to select the system interpreter. If `python3 -m venv` reports that `ensurepip` is missing, ask your administrator to install `python3-venv` through APT. The installer creates a user-level venv and leaves the system Python unchanged.
 
@@ -7,7 +7,7 @@ The managed installer requires Linux x86_64 or AArch64, glibc compatible with ma
 Download the offline archive and `SHA256SUMS` from the official GitHub release. On the offline machine, place both files in the same directory and verify the exact archive before extracting it.
 
 ```bash
-bundle=otsafe-2.0.0-rc.14-linux-offline.tar.gz
+bundle=otsafe-2.0.0-rc.15-linux-offline.tar.gz
 awk -v file="$bundle" '$2 == file { print }' SHA256SUMS | sha256sum --strict -c - &&
   tar -xzf "$bundle" &&
   (cd "${bundle%.tar.gz}" && OTSAFE_PYTHON=/usr/bin/python3 ./install.sh --offline)
@@ -19,7 +19,7 @@ The archive contains the wheelhouse for the six architecture and Python combinat
 
 ## Online installation
 
-Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc14-py3-none-any.whl[tui]'`.
+Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc15-py3-none-any.whl[tui]'`.
 
 ## Installed managed discovery lab
 
@@ -35,7 +35,7 @@ Docker and access to its daemon are required for this demonstration. The first b
 2. Open **Operational assessment**, enter `127.0.0.73`, and select **Isolated Lab**.
 3. Choose **Review scope**, check the eight approved TCP ports and choose **Authorize and start**.
 4. Open **Assessment workspace** to review the three open endpoints, five refused ports, service candidates and follow-up recommendations. TCP 18081 is unidentified. Modbus and HTTP proxy labels are port hypotheses.
-5. Open **Reports**, select the new assessment and choose **Export HTML report** and save it under `/output` (for example `/output/rc14-lab.html`). The output directory printed before launch persists on the host.
+5. Open **Reports**, select the new assessment and choose **Export HTML report** and save it under `/output` (for example `/output/rc15-lab.html`). The output directory printed before launch persists on the host.
 
 Run `bash scripts/lab-workbench.sh --validate` to compare observations with the independent fixture and audit the wire for unexpected traffic. The validator uses a fresh temporary workspace and confirms that TCP 18082 remains outside the assessed scope. Regular operation outside this lab supports separately authorized TCP connectivity, approved passive acquisition and offline evidence review. Active multi-service discovery is restricted to the disconnected lab.
 
@@ -70,7 +70,7 @@ Updates require the managed installer layout, Linux glibc 2.17 or newer, and CPy
 
 ## Optional third-party simulators
 
-For a managed RC.14 installation, add the three optional simulator packages to the same user-level environment:
+For a managed RC.15 installation, add the three optional simulator packages to the same user-level environment:
 
 ```bash
 otsafe_entry=$(readlink -f "$(command -v otsafe)")
@@ -100,3 +100,22 @@ In a source checkout, use `fixtures=data/inventory_fixtures`. The inputs are loc
 Open **Operational assessment**, enter the authorized IP, and use **Add evidence file**. Choose offline for existing evidence. The workbench recognizes the file and calculates the original SHA-256. For PCAPNG or large supported captures, install the optional system `tshark` package if it is absent. Plain Wireshark exports and the existing small classic PCAP reader remain usable without it.
 
 Use **Attach evidence** on a completed assessment to create a linked offline report. Use **Equipment validation** to compare the report with a separate target-bound engineering reference. See the [physical equipment readiness guide](docs/physical-equipment-readiness.md).
+
+## Manage dependencies
+
+Open **Dependencies** in the terminal, select items with Space, and use **Install selected** or **Repair missing or selected**. Review the download and installation plan before approving. To include Debian system packages, enable **Allow Debian system changes** before reviewing. The manager uses the current administrator identity or pre-authorized noninteractive sudo. It never prompts for or stores a password.
+
+```bash
+otsafe dependencies check
+otsafe dependencies updates
+otsafe dependencies recommended
+otsafe dependencies install pymodbus asyncua
+otsafe dependencies install tcpdump tshark --system
+otsafe dependencies all --system
+otsafe dependencies repair
+otsafe dependencies repair pymodbus
+```
+
+Append `--yes` for explicitly approved noninteractive installation. By default recommended and all operations use Python packages only. Docker and OpenAI are optional. Update review compares Python versions with the approved pins and shows Debian candidates from local package indexes. System package changes require Debian 13. Private Python package changes require the active managed OT Safe installation and never modify system Python.
+
+Selections installed through the manager are kept in a private verified wheel cache and restored offline by compatible managed releases. Packages manually installed in RC14 or a standalone virtual environment have no recorded wheel cache. Select any of those packages you still need in RC15. System packages persist independently of the managed application version.

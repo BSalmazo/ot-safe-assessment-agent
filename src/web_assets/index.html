@@ -33,10 +33,8 @@
     <form id="ip-assessment" class="panel form">
       <label>Target IP <input id="target-ip" placeholder="IPv4 or IPv6 address" required></label>
       <label>Assessment method <select id="ip-mode"><option value="quick">Quick Assessment</option><option value="full" selected>Full Assessment</option><option value="passive">Passive Assessment</option><option value="lab">Isolated Lab</option></select></label>
-      <details><summary>Scope options</summary>
-        <label>Optional active TCP port <input id="target-port" type="number" min="1" max="65535"></label>
-        <label class="inline"><input id="target-public" type="checkbox"> Opt in to this exact public IP</label>
-      </details>
+      <label>Optional exact TCP port for connectivity <input id="target-port" type="number" min="1" max="65535"></label>
+      <label class="inline"><input id="target-public" type="checkbox"> Opt in to one connection to this exact public IP and port</label>
       <button class="primary">Review scope</button>
     </form>
     <article id="scope-review" class="panel form" hidden>

@@ -18,7 +18,7 @@ from .operator_reports import read_report, report_paths
 from .target_cli import add_target_arguments, run_request
 from .target_models import Mode, TargetRequest
 
-COMMANDS = {"assess", "doctor", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import", "sessions", "chat", "update", "rollback", "protocols", "lab"}
+COMMANDS = {"assess", "doctor", "dependencies", "config", "tui", "web", "reports", "inventory", "legacy", "research", "research-import", "sessions", "chat", "update", "rollback", "protocols", "lab"}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -80,6 +80,16 @@ def _parser() -> argparse.ArgumentParser:
     compare_lab.add_argument("evidence", type=Path)
     doctor = commands.add_parser("doctor", help="Inspect installed dependencies and feature availability")
     doctor.add_argument("--format", choices=("plain", "json"), dest="doctor_format")
+    dependencies = commands.add_parser("dependencies", help="Check or manage reviewed optional packages")
+    actions = dependencies.add_subparsers(dest="dependency_action", required=True)
+    for action in ("check", "updates"):
+        actions.add_parser(action).add_argument("--format", choices=("plain", "json"), dest="dependency_format")
+    for action in ("recommended", "all", "install", "repair"):
+        operation = actions.add_parser(action)
+        if action in {"install", "repair"}:
+            operation.add_argument("packages", nargs="*" if action == "repair" else "+")
+        operation.add_argument("--system", action="store_true", help="Include system changes using Debian APT")
+        operation.add_argument("--yes", action="store_true", help="Explicitly approve package downloads and installation")
     commands.add_parser("tui", help="Open the terminal workbench")
     web = commands.add_parser("web", help="Run the local Web workbench")
     web.add_argument("--port", type=int, default=8765)
@@ -224,7 +234,8 @@ def _assess(args, path: Path) -> int:
             plan = propose(args.target, args.mode or Mode(config.preferences.mode), port=args.tcp_port,
                            allow_public=args.allow_public, checks=checks, offline=args.offline,
                            public_advisories=args.advisories_online,
-                           sources=config.sources,
+                           sources=config.sources, workspace=config.path.parent,
+                           selected_evidence=bool(args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            reuse_reviewed=not (args.evidence or args.inventory or args.evidence_bundle or args.pcap),
                            name=parent["alias"] if parent else None)
             if args.review:
@@ -340,6 +351,35 @@ def _confirm_update(args, prompt):
     return False
 
 
+def _dependency_command(args):
+    from .dependencies import DependencyError, describe, inspect, install, package_log, select
+    from .updates import UpdateError
+    import subprocess
+
+    action = args.dependency_action
+    try:
+        if action in {"check", "updates"}:
+            rows = inspect(updates=action == "updates")
+            print(json.dumps(rows, indent=2) if (args.dependency_format or args.format) == "json" else describe(rows))
+            return 0
+        names = select("selected" if action == "install" else action, getattr(args, "packages", ()),
+                       allow_system=args.system)
+        if not names:
+            print("No missing or incompatible packages in the selected tier.")
+            return 0
+        source = "PyPI and official Debian repositories, with administrator privileges where needed" if args.system else "PyPI"
+        print(f"Packages: {', '.join(names)}. Source: {source}.")
+        if not _confirm_update(args, "Download and apply these dependency changes?"):
+            print("Dependency changes declined. No downloads or installations started.", file=sys.stderr)
+            return 3
+        with package_log(print) as emit:
+            install(names, approved=True, system=args.system, repair=action == "repair", emit=emit)
+    except (DependencyError, UpdateError, OSError, subprocess.SubprocessError) as error:
+        print(f"Dependencies: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _update_command(args):
     from .updates import (
         UpdateError, compatibility, check_release, installed_version, install_release, rollback,
@@ -393,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(_normalize(values))
     path = args.config or default_config_path()
     try:
+        if args.command == "dependencies":
+            return _dependency_command(args)
         if args.command in {"update", "rollback"}:
             return _update_command(args)
         if args.command in {"protocols", "lab"}:

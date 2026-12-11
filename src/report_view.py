@@ -230,6 +230,8 @@ def operation_summary(report: dict) -> str:
     attempts = sum(row.get("state") != "not_observed" for row in observations)
     capability = (report.get("capabilities") or {}).get("tcp_connect")
     if ((report.get("identification") or {}).get("managed_inventory")):
+        if (report.get("stop_reason") or report.get("reason")) == "no_scoped_observations":
+            return "No scoped observations. Passive review provided no target coverage. No target traffic was sent."
         return "Passive inventory assessment. No target traffic was sent."
     if report.get("industrial") and not attempts and origin != "live":
         return "Local industrial evidence was processed. No target traffic was sent."
