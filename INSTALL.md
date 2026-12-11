@@ -1,4 +1,4 @@
-# Install OT Safe Assessment Agent v2.0.0-rc.16
+# Install OT Safe Assessment Agent v2.0.0-rc.17
 
 The managed installer requires Linux x86_64 or AArch64, glibc compatible with manylinux2014, and CPython 3.11, 3.12 or 3.13 with the `venv` module. On Debian 13, use `OTSAFE_PYTHON=/usr/bin/python3` to select the system interpreter. If `python3 -m venv` reports that `ensurepip` is missing, ask your administrator to install `python3-venv` through APT. The installer creates a user-level venv and leaves the system Python unchanged.
 
@@ -7,7 +7,7 @@ The managed installer requires Linux x86_64 or AArch64, glibc compatible with ma
 Download the offline archive and `SHA256SUMS` from the official GitHub release. On the offline machine, place both files in the same directory and verify the exact archive before extracting it.
 
 ```bash
-bundle=otsafe-2.0.0-rc.16-linux-offline.tar.gz
+bundle=otsafe-2.0.0-rc.17-linux-offline.tar.gz
 awk -v file="$bundle" '$2 == file { print }' SHA256SUMS | sha256sum --strict -c - &&
   tar -xzf "$bundle" &&
   (cd "${bundle%.tar.gz}" && OTSAFE_PYTHON=/usr/bin/python3 ./install.sh --offline)
@@ -19,7 +19,7 @@ The archive contains the wheelhouse for the six architecture and Python combinat
 
 ## Online installation
 
-Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc16-py3-none-any.whl[tui]'`.
+Download and verify the source distribution using its entry in `SHA256SUMS`. From the extracted source directory, run `OTSAFE_PYTHON=/usr/bin/python3 ./install.sh`. This installs the workbench and fetches public dependencies from the configured Python package index. To install the wheel in an existing venv, run `python -m pip install './ot_safe_assessment_agent-2.0.0rc17-py3-none-any.whl[tui]'`.
 
 ## Installed managed discovery lab
 
@@ -35,7 +35,7 @@ Docker and access to its daemon are required for this demonstration. The first b
 2. Open **Assessment**, enter `127.0.0.73`, and select **Isolated Lab**.
 3. Choose **Review scope**, check the eight approved TCP ports and choose **Authorize and start**.
 4. Open **Results** to review the three open endpoints, five refused ports, service candidates and follow-up recommendations. TCP 18081 is unidentified. Modbus and HTTP proxy labels are port hypotheses.
-5. Open **Results → Details → Advanced** and choose **Export HTML report** and save it under `/output` (for example `/output/rc16-lab.html`). The output directory printed before launch persists on the host.
+5. Open **Results → Details → Advanced** and choose **Export HTML report** and save it under `/output` (for example `/output/rc17-lab.html`). The output directory printed before launch persists on the host.
 
 Run `bash scripts/lab-workbench.sh --validate` to compare observations with the independent fixture and audit the wire for unexpected traffic. The validator uses a fresh temporary workspace and confirms that TCP 18082 remains outside the assessed scope. Regular operation outside this lab supports separately authorized TCP connectivity, approved passive acquisition and offline evidence review. Active multi-service discovery is restricted to the disconnected lab.
 

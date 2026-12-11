@@ -1,9 +1,9 @@
-# OT Safe Assessment Agent v2.0.0-rc.16
+# OT Safe Assessment Agent v2.0.0-rc.17
 
-The workbench now opens on a compact IP-first form. Seven main sections group the existing assessment, reporting and administration tools. Press Escape to return to the menu, Up or Down to move, Enter to select, and Right to enter the workspace.
+The seven-section workbench keeps its IP-first form and checks whether any acquisition source is available before starting. An unavailable assessment explains the missing coverage and leaves assessment history untouched when acquisition cannot start.
 
-Results open with a short coverage and evidence overview. Services lists the observed inventory. The execution timeline records approved operations, transport results and skipped or unavailable checks. Device evidence, advisory applicability and confirmed findings retain separate meanings. Open Details for the full report, provenance and exports.
+Results open with compact coverage indicators and one-line activity entries. Services retains unidentified endpoints. Details shows the full operation timeline, evidence provenance and report exports.
 
-Debian package changes can hand off to a terminal using `otsafe dependencies install --system --terminal-admin PACKAGE`. System sudo owns the authentication prompt. The application remains a regular user process. Return to Dependencies and select **Check dependencies** afterward.
+The disconnected laboratory correlates its fixed eight-port Nmap inventory with approved exact-target evidence. A recorded protocol exchange or offline TShark decode can strengthen classification and select relevant review modules. Outside the laboratory, approved passive acquisition, documentary evidence and a separately authorized single TCP connection remain available within their existing limits.
 
-Nmap remains limited to the approved eight-port profile in the disconnected lab. Remote evidence review depends on approved files, monitoring visibility or the independently approved single TCP connection. See **INSTALL.md** for update and lab instructions.
+When approved product evidence establishes the Siemens SIMATIC S7-1200 family, the assessment can select a reviewed CVE Services record. Online lookup requires approval and sends only the public CVE ID. Advisory applicability and confirmed findings remain separate. See **INSTALL.md** for update and lab instructions.
