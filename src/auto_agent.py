@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import ipaddress
 import base64
 import json
@@ -11,10 +13,9 @@ from typing import Any, Dict, List
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
-from brain import analyze_with_openai, build_brain_context
-from cve_research import run_cve_research
-from recon import run_http_recon
-from web_assessment import run_web_assessment
+from .cve_research import run_cve_research
+from .recon import run_http_recon
+from .web_assessment import run_web_assessment
 
 AUTO_WEB_FINDING_TYPES = {
     "sensitive_data_exposed",
@@ -133,6 +134,7 @@ SSRF_TEST_VALUES = ["http://127.0.0.1:1/", "http://localhost:1/", "file:///etc/p
 
 
 def _fetch_url(url: str, timeout: int = 6) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     if curl_path:
         try:
@@ -178,6 +180,7 @@ def _fetch_url(url: str, timeout: int = 6) -> Dict[str, Any]:
 
 
 def _post_json(url: str, payload: Dict[str, str], timeout: int = 5) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     body = json.dumps(payload)
     if curl_path:
@@ -221,6 +224,7 @@ def _post_json(url: str, payload: Dict[str, str], timeout: int = 5) -> Dict[str,
 
 
 def _fetch_authenticated(url: str, auth: Dict[str, Any], timeout: int = 5) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     token = str(auth.get("token") or "")
     cookie = str(auth.get("cookie") or "")
@@ -756,6 +760,7 @@ def choose_next_action(state: AutoState) -> Dict[str, Any]:
 
 
 def _run_action(state: AutoState, action: Dict[str, Any]) -> Dict[str, Any]:
+    deny_legacy_network()
     name = action.get("action")
     before = _summary(state.report)
     result: Dict[str, Any] = {"action": name, "reason": action.get("reason"), "status": "ok", "added": 0}
@@ -1479,63 +1484,4 @@ def run_auto_loop(
     aggressive: bool = False,
     ask_before_exploit: bool = False,
 ) -> Dict[str, Any]:
-    state = AutoState(
-        target=target,
-        base_urls=base_urls,
-        report=report,
-        include_nuclei=include_nuclei,
-        max_steps=max_steps,
-        allow_active=aggressive or allow_active or _target_is_private_or_local(target, base_urls),
-        aggressive=aggressive,
-        ask_before_exploit=ask_before_exploit,
-    )
-    runtime_http = (report.get("runtime_context") or {}).get("http") or {}
-    if runtime_http.get("pages") or runtime_http.get("discovered_paths"):
-        state.completed_actions.add("http_recon")
-    # The CLI runs web assessment and CVE research before entering auto mode.
-    # A zero-finding result still means the module ran; do not repeat slow probes.
-    state.completed_actions.add("web_exposure_checks")
-    state.completed_actions.add("cve_research")
-
-    for _ in range(max_steps):
-        action = choose_next_action(state)
-        result = _run_action(state, action)
-        if result.get("status") in {"stop", "blocked"}:
-            break
-        if (
-            not state.aggressive
-            and
-            _has_objective(state.report, "access_proven")
-            and _has_objective(state.report, "privilege_escalation_signal")
-            and "post_access_enum" in state.completed_actions
-        ):
-            state.stop_reason = "access_and_privilege_signal_collected"
-            break
-        if (
-            state.report.get("summary", {}).get("cves_exploited", 0) > 0
-            and _has_objective(state.report, "credential_found")
-            and "web_exposure_checks" in state.completed_actions
-            and "credential_artifact_review" in state.completed_actions
-            and "validate_admin_access" in state.completed_actions
-            and (not _has_objective(state.report, "access_proven") or "post_access_enum" in state.completed_actions)
-        ):
-            state.stop_reason = "strong_proof_collected"
-            break
-    else:
-        state.stop_reason = "max_steps_reached"
-
-    state.report["auto"] = {
-        "enabled": True,
-        "stop_reason": state.stop_reason,
-        "steps": state.steps,
-        "summary": _summary(state.report),
-        "narrative": build_auto_narrative(state.report, state.stop_reason),
-        "active_validation": state.allow_active,
-        "aggressive": state.aggressive,
-    }
-    if use_brain_summary:
-        context = build_brain_context(state.report, share_secrets=False)
-        context["auto"] = state.report["auto"]
-        state.report["brain_analysis"] = analyze_with_openai(context, model=brain_model)
-        state.report["brain_context"] = context
-    return state.report
+    deny_legacy_network()

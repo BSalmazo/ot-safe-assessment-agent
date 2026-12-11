@@ -2,33 +2,102 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  isolated-lab-discovery:
+    runs-on: ubuntu-24.04-arm
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: "3.11"
-
-      - name: Install dependencies
+          persist-credentials: false
+      - name: Build installed lab environment
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Run safe MVP simulation
+          set -eu
+          context=$(mktemp -d)
+          git archive HEAD | tar -x -C "$context"
+          docker build -f - -t otsafe-lab-discovery "$context" <<'DOCKERFILE'
+          FROM debian:13.8
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 python3-venv nmap tshark
+          COPY . /source
+          RUN python3 -m venv /opt/otsafe && /opt/otsafe/bin/pip install '/source[tui]'
+          DOCKERFILE
+      - name: Compare discovered services with ground truth in a disconnected namespace
         run: |
-          python src/agent.py --assets data/assets_example.json --policy config/policy.yaml
-          ./scripts/demo_lab_proof.sh
-          ./scripts/demo_ctf_flag.sh
-
-      - name: Validate report output exists
+          mkdir -p terminal-captures
+          docker run --rm --network none -v "$PWD/terminal-captures:/proof" otsafe-lab-discovery sh -ec '
+            test "$(uname -m)" = aarch64
+            test "$(cat /etc/debian_version)" = 13.8
+            test "$(/opt/otsafe/bin/python --version)" = "Python 3.13.5"
+            /opt/otsafe/bin/python /source/scripts/validate-lab-discovery.py /opt/otsafe/bin/otsafe
+            /opt/otsafe/bin/python /source/scripts/validate-rc17-workflow.py /opt/otsafe/bin/otsafe lab --screenshots /proof
+            chown -R "$1:$2" /proof
+          ' sh "$(id -u)" "$(id -g)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc17-native-terminal-captures
+          path: terminal-captures/
+          if-no-files-found: error
+  monitored-inventory:
+    runs-on: ubuntu-24.04-arm
+    container: debian:13.8
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv
+      - uses: actions/checkout@v4
+      - name: Validate installed passive inventory against independently generated traffic
         run: |
-          test -n "$(ls -1 data/reports/ot_assessment_*.json 2>/dev/null | head -n 1)"
+          set -eu
+          test "$(uname -m)" = aarch64
+          test "$(cat /etc/debian_version)" = 13.8
+          test "$(python3 --version)" = "Python 3.13.5"
+          python3 -m venv /tmp/otsafe-monitor-lab
+          /tmp/otsafe-monitor-lab/bin/pip install .
+          /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tcpdump
+          /tmp/otsafe-monitor-lab/bin/python scripts/validate-monitored-inventory.py /tmp/otsafe-monitor-lab/bin/otsafe --managed
+          /tmp/otsafe-monitor-lab/bin/python scripts/validate-rc17-workflow.py /tmp/otsafe-monitor-lab/bin/otsafe research
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        python-version: ["3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt '.[tui]'
+          otsafe --help
+      - name: Test offline foundation
+        run: python -m pytest -q
+      - name: Run existing offline smoke checks
+        shell: bash
+        run: |
+          report="$(bash scripts/run_mvp.sh)"
+          python - "$report" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text())
+          assert report["summary"]["total_findings"] == 2
+          assert report["summary"]["high_priority"] == 1
+          assert report["proofs"] == report["flags"] == report["objectives"] == []
+          PY
+          bash scripts/demo_simulation.sh
+      - name: Smoke test installed release and upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$(mktemp -d)"
+          mkdir -p "$bundle/wheels" "$bundle/examples/data"
+          python -m pip wheel --no-deps . --wheel-dir "$bundle/wheels"
+          python -m pip download --only-binary=:all: --no-deps PyYAML==6.0.3 --dest "$bundle/wheels"
+          (cd "$bundle/wheels" && sha256sum -- *.whl > SHA256SUMS)
+          cp install.sh uninstall.sh release-constraints.txt "$bundle/"
+          cp -r data/target_fixtures "$bundle/examples/data/"
+          OTSAFE_PYTHON="$(command -v python)" bash scripts/test-install.sh "$bundle" --cli-only

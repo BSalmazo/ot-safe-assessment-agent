@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OT Safe · Workbench</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<aside aria-label="Workbench navigation">
+  <header class="brand"><span class="mark" aria-hidden="true">OT</span><div><strong>OT Safe</strong><small>Assessment Workbench</small></div></header>
+  <nav aria-label="Sections">
+    <button data-section="dashboard" aria-current="page">Overview</button>
+    <button data-section="new">New assessment</button>
+    <button data-section="inventory">Assets</button>
+    <button data-section="history">History</button>
+    <button data-section="research">Advisory research</button>
+    <button data-section="reports">Reports</button>
+    <button data-section="diagnostics">Configuration and diagnostics</button>
+  </nav>
+  <div class="local"><i></i> Local mode</div>
+</aside>
+<main id="main">
+  <div class="top"><span>Local workspace</span><button id="theme" type="button" aria-pressed="false">Toggle theme</button></div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <section id="dashboard" class="view">
+    <div class="heading"><div><h1>Overview</h1><p>Lab assets, evidence and assessments.</p></div><button class="primary" data-section="new">New assessment</button></div>
+    <div class="stats">
+      <article><span>Registered assets</span><strong id="stat-assets">—</strong><small>Saved scopes</small></article>
+      <article><span>Recent sessions</span><strong id="stat-sessions">—</strong><small>Local history</small></article>
+      <article><span>Assessments in progress</span><strong id="stat-running">—</strong><small>Live progress</small></article>
+    </div>
+    <article class="panel"><div class="panel-heading"><h2>Recent activity</h2><button data-section="history">View history</button></div><div id="recent"></div></article>
+  </section>
+  <section id="new" class="view" hidden><div class="heading"><div><h1>New assessment</h1><p>Enter an IP to review and authorize a one-time assessment.</p></div></div>
+    <form id="ip-assessment" class="panel form">
+      <label>Target IP <input id="target-ip" placeholder="IPv4 or IPv6 address" required></label>
+      <label>Assessment method <select id="ip-mode"><option value="quick">Quick Assessment</option><option value="full" selected>Full Assessment</option><option value="passive">Passive Assessment</option><option value="lab">Isolated Lab</option></select></label>
+      <label>Optional exact TCP port for connectivity <input id="target-port" type="number" min="1" max="65535"></label>
+      <label class="inline"><input id="target-public" type="checkbox"> Opt in to one connection to this exact public IP and port</label>
+      <button class="primary">Review scope</button>
+    </form>
+    <article id="scope-review" class="panel form" hidden>
+      <h2>Proposed scope</h2><pre id="scope-details"></pre>
+      <div class="inline"><button id="approve-plan" type="button" class="primary">Authorize and start</button>
+      <button id="cancel-plan" type="button">Cancel</button></div>
+    </article>
+    <details class="saved panel"><summary>Use a saved authorized target</summary>
+      <form id="assessment" class="form"><label>Asset <select id="target" required></select></label>
+      <label>Mode <select id="mode"><option value="quick">Quick · observations</option><option value="full">Full · offline correlation and recommendations</option></select></label>
+      <button>Start saved assessment</button></form>
+    </details>
+  </section>
+  <section id="inventory" class="view" hidden><div class="heading"><h1>Assets</h1></div><article class="panel" id="asset-list"></article></section>
+  <section id="history" class="view" hidden><div class="heading"><h1>History</h1></div>
+    <article class="panel"><label for="filter">Filter by asset</label><input id="filter" type="search"><div id="history-list"></div></article>
+  </section>
+  <section id="research" class="view" hidden><div class="heading"><div><h1>Advisory research</h1><p>Search imported or cached public advisories.</p></div></div>
+    <form id="advisory-search" class="panel form"><label>CVE <input id="research-id" placeholder="CVE-2024-12345" required></label>
+    <label>Source <select id="research-source"><option>nvd</option><option>cve</option><option>kev</option><option>epss</option><option>productcert</option><option>cisa_ics</option><option>vendor</option></select></label>
+    <button>Search cache</button><pre id="research-result" aria-live="polite"></pre></form>
+  </section>
+  <section id="reports" class="view" hidden><div class="heading"><h1>Reports</h1></div><article class="panel" id="report-list"></article></section>
+  <section id="diagnostics" class="view" hidden><div class="heading"><h1>Configuration and diagnostics</h1></div>
+    <article class="panel"><h2>Preferences</h2><p>Use <code>otsafe config</code> to change saved scopes and local settings.</p><pre id="preferences"></pre></article>
+    <article class="panel"><h2>Dependencies and capabilities</h2><pre id="doctor"></pre></article>
+  </section>
+  <section id="session" class="view" hidden>
+    <div class="heading"><div><h1 id="session-title">Assessment</h1><p id="session-ref"></p></div><span class="pill" id="session-status"></span></div>
+    <div class="session-controls"><button id="stop" type="button">Stop after current operation</button><button id="resume" type="button">Start a linked run</button></div>
+    <div class="details">
+      <article class="panel"><h2>Network observations</h2><div id="observations" class="evidence-list"></div></article>
+      <article class="panel"><h2>Industrial intelligence</h2><div id="industrial" class="evidence-list"></div></article>
+      <article class="panel"><h2>Findings and advisories</h2><div id="findings" class="evidence-list"></div></article>
+      <article class="panel"><h2>Evidence and decisions</h2><div id="evidence" class="evidence-list"></div></article>
+    </div>
+    <article class="panel"><h2>Copilot</h2><form id="chat" class="inline"><label for="topic">Topic</label><select id="topic"><option value="identity">Identity</option><option value="protocol">Protocol</option><option value="advisories">Advisories</option><option value="next_steps">Next steps</option></select><button>Ask</button></form><pre id="answer" aria-live="polite"></pre></article>
+  </section>
+</main>
+</body></html>

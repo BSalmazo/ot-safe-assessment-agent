@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ot-safe-assessment-agent"
+version = "2.0.0rc17"
+description = "Scoped OT inventory and defensive assessment workbench"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["PyYAML==6.0.3"]
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+[project.optional-dependencies]
+tui = ["textual>=1,<2"]
+ai = ["openai>=1.93.0"]
+simulators = ["pymodbus==3.16.3", "asyncua==2.2.0", "python-snap7==3.8.0"]
+
+[project.scripts]
+otsafe = "src.operator_cli:main"
+
+[tool.setuptools]
+packages = ["src"]
+
+[tool.setuptools.package-data]
+src = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js"]

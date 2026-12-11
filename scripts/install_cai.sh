@@ -30,7 +30,7 @@ ENVEOF
 fi
 
 cat <<EOFOUT
-CAI instalado em: $CAI_DIR
+CAI installed at: $CAI_DIR
 
 Configure a chave no arquivo:
 $ENV_FILE
@@ -38,7 +38,7 @@ $ENV_FILE
 Exemplo:
 OPENAI_API_KEY="sua-chave"
 
-Para abrir:
+To start:
 cd $CAI_DIR
 source bin/activate
 set -a && source .env && set +a

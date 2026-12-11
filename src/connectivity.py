@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import platform
 import socket
 import subprocess
@@ -23,6 +25,7 @@ class PreflightResult:
 
 
 def ping_target(target: str) -> bool:
+    deny_legacy_network()
     if platform.system() == "Windows":
         cmd = ["ping", "-n", "1", "-w", "1000", target]
     else:
@@ -36,6 +39,7 @@ def ping_target(target: str) -> bool:
 
 
 def tcp_port_open(target: str, port: int, timeout: float = 0.35) -> bool:
+    deny_legacy_network()
     try:
         with socket.create_connection((target, port), timeout=timeout):
             return True

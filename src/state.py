@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from hashlib import sha256
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from .persistence import atomic_write_json
 
 
 def safe_target_name(target: str) -> str:
@@ -12,14 +15,14 @@ def safe_target_name(target: str) -> str:
 
 
 def state_path_for(target: str) -> Path:
-    return Path("data/targets") / safe_target_name(target) / "state.json"
+    return Path("data/targets") / sha256(target.encode()).hexdigest() / "state.json"
 
 
 def default_state(target: str) -> Dict[str, Any]:
     return {
         "target": target,
-        "created_at_utc": datetime.utcnow().isoformat(),
-        "updated_at_utc": datetime.utcnow().isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
+        "updated_at_utc": datetime.now(UTC).isoformat(),
         "connectivity": {},
         "ports": [],
         "services": {},
@@ -40,11 +43,9 @@ def load_state(target: str) -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any]) -> str:
-    state["updated_at_utc"] = datetime.utcnow().isoformat()
+    state["updated_at_utc"] = datetime.now(UTC).isoformat()
     path = state_path_for(state["target"])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False)
+    atomic_write_json(path, state)
     return str(path)
 
 
@@ -57,7 +58,7 @@ def add_tactic_event(
 ) -> None:
     state.setdefault("tactics", []).append(
         {
-            "at_utc": datetime.utcnow().isoformat(),
+            "at_utc": datetime.now(UTC).isoformat(),
             "name": name,
             "phase": phase,
             "status": status,
