@@ -279,10 +279,11 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             assert "What do we know about this device?" in rendered(app, "#chat-answer")
             screenshot("terminal-copilot")
             await navigate(app, pilot, "recommendations")
+            assert await pilot.click("#manual-decision CollapsibleTitle")
             await pilot.pause()
             code = app.last_result.recommendations[0].code
             app.query_one("#decision-code", Select).value = code
-            await pilot.click("#reject-check")
+            assert await pilot.click("#reject-check")
             assert store.decisions(session["id"])[code] == 0
             await pilot.press("ctrl+r")
             await pilot.click("#current-report")
