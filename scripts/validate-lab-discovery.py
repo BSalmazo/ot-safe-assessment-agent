@@ -238,9 +238,10 @@ def screenshots(output, evidence_files=()):
                 assert coverage["current_tcp"] == [{"port": port, "state": "open"}]
                 save("limited-tcp", "127.0.0.1", "Ports checked", "TCP socket", "N/A")
 
-            await pilot.press("ctrl+n")
-            app.query_one("#target-port", Input).value = ""
-            app.query_one("#assessment-options", Collapsible).collapsed = True
+            assert await pilot.click("#result-new")
+            assert app.query_one("#target-ip", Input).value == ""
+            assert app.query_one("#target-port", Input).value == ""
+            assert app.query_one("#assessment-options", Collapsible).collapsed
             await open_scope(pilot, TARGET, "passive")
             assert app.reviewed[1].request.monitor_interface == "lo"
             assert await pilot.click("#start")

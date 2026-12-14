@@ -791,7 +791,9 @@ class OperatorApp(App):
             self.action_screen_tab(page)
             if page == "reports" and self.session_id:
                 self.open_current_report()
-        elif choice in {"menu-new", "result-new"}:
+        elif choice == "result-new":
+            self.reset_assessment_form()
+        elif choice == "menu-new":
             self.clear_attachment()
             self.action_screen_tab("new")
         elif choice in {"choose-evidence", "choose-reference"}:
@@ -864,6 +866,22 @@ class OperatorApp(App):
         self.sync_start_button()
         self.workbench.query_one("#new-state", Static).update("Scope closed. No target activity was started.")
         self.action_screen_tab("new", remember=False)
+
+    def reset_assessment_form(self):
+        self.reviewed = None
+        self.clear_attachment()
+        form = self.workbench.query_one("#new")
+        for field in form.query(Input):
+            field.value = ""
+        for field in form.query(TextArea):
+            field.load_text("")
+        for field in form.query(Checkbox):
+            field.value = field.id == "firmware"
+        form.query_one("#target", Select).clear()
+        form.query_one("#mode", Select).value = Mode.FULL.value
+        form.query_one("#assessment-options", Collapsible).collapsed = True
+        form.query_one("#new-state", Static).update("")
+        self.action_screen_tab("new")
 
     def _store(self):
         return SessionStore(load_config(self.config_path, allow_missing=True).sessions_path)
@@ -1717,7 +1735,7 @@ class OperatorApp(App):
         self.show_context("failed")
         self.show_progress_result({"status": "failed"})
         self.workbench.query_one("#result-note", Label).update("The engine returned no assessment result.")
-        self.action_screen_tab("progress")
+        self.action_screen_tab("progress", focus=self.screen is self.workbench)
 
     def display_result(self, result) -> None:
         self._finished()
@@ -1730,7 +1748,7 @@ class OperatorApp(App):
         self.show_progress_result(view)
         self.render_result(view)
         self.refresh_reports()
-        self.action_screen_tab("progress")
+        self.action_screen_tab("progress", focus=self.screen is self.workbench)
 
     def show_progress_result(self, view, *, resumed=False):
         state = view.get("assessment_state") or self.current_state or {}
@@ -1748,12 +1766,14 @@ class OperatorApp(App):
 
     @on(DataTable.RowHighlighted, "#services-table")
     def highlight_service(self, event):
-        table = self.workbench.query_one("#services-table", ServiceTable)
-        self.workbench.query_one("#services-data", Label).update(table.description(event.row_key.value))
+        for details in self.workbench.query("#services-data").results(Label):
+            details.update(event.data_table.description(event.row_key.value))
 
     @on(DataTable.RowSelected, "#quick-services")
     def open_service(self, event):
         table = self.workbench.query_one("#services-table", ServiceTable)
+        if event.row_key.value not in table.endpoints:
+            return
         table.move_cursor(row=table.get_row_index(event.row_key), animate=False)
         self.action_screen_tab("services")
 
