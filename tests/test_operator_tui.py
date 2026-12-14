@@ -74,15 +74,14 @@ def test_navigation_assessment_and_report(tmp_path):
             assert tabs.current == "new"
             app.query_one("#target", Select).value = "sample-s7-1200"
             app.query_one("#mode", Select).value = "full"
-            await pilot.click("#start")
+            await pilot.pause()
+            await pilot.click("#start-saved")
             await wait_for(pilot, lambda: app.last_result is not None)
             assert app.last_result.run.status is RunStatus.SUCCEEDED
-            assert "Simulated" in rendered(app, "#progress-state")
-            assert "port hypothesis" in rendered(app, "#services-data")
+            assert "Simulated" in rendered(app, "#metric-coverage")
+            assert "port hypothesis" in app.query_one("#services-table").description("102/tcp")
             assert "LAB-0001" in rendered(app, "#findings-data")
-            recommendations = rendered(app, "#recommendations-data")
-            assert "Recommended actions" in recommendations
-            assert "Verify protocols" in recommendations
+            assert any(card.title == "Verify protocols" for card in app.query("RecommendationCard"))
             await pilot.press("ctrl+r")
             assert tabs.current == "reports"
             app.query_one("#report-select", Select).value = str(app.last_result.run.report_path)
@@ -111,7 +110,8 @@ def test_ui_remains_responsive_while_worker_runs_and_can_cancel(tmp_path, monkey
         async with app.run_test(size=(120, 35)) as pilot:
             await pilot.press("ctrl+n")
             app.query_one("#target", Select).value = "sample-s7-1200"
-            await pilot.click("#start")
+            await pilot.pause()
+            await pilot.click("#start-saved")
             await wait_for(pilot, started.is_set)
             await pilot.press("ctrl+r")
             assert app.query_one("#pages").current == "reports"
@@ -146,10 +146,11 @@ def test_configuration_form_registers_target_and_handles_missing_fixture(tmp_pat
             assert load_config(config).targets["sample-s7-1200"].ports == (102,)
             with_fixture.unlink()
             await pilot.press("ctrl+n")
-            await pilot.click("#start")
+            await pilot.pause()
+            await pilot.click("#start-saved")
             await wait_for(pilot, lambda: app.last_result is not None)
             assert app.last_result.run.status is RunStatus.FAILED
-            assert "Invalid evidence input" in rendered(app, "#progress-state")
+            assert "Invalid evidence input" in rendered(app, "#result-note")
 
     asyncio.run(scenario())
 
@@ -166,7 +167,8 @@ def test_siemens_view_renders_provenance_and_candidates(tmp_path):
             app.query_one("#mode", Select).value = "full"
             app.query_one("#siemens-evidence", Input).value = str(data / "s7-1200-diagnostic.json")
             app.query_one("#siemens-advisories", Input).value = str(data / "advisories.json")
-            await pilot.click("#start")
+            await pilot.pause()
+            await pilot.click("#start-saved")
             await wait_for(pilot, lambda: app.last_result is not None)
             app.action_screen_tab("siemens")
             await pilot.pause()
@@ -192,7 +194,8 @@ def test_siemens_view_renders_offline_capture_and_diagnostics(tmp_path):
             app.query_one("#pcap", Input).value = str(data / "synthetic.pcap")
             app.query_one("#pcap-synthetic", Checkbox).value = True
             app.query_one("#diagnostic-export", Input).value = str(data / "diagnostic-manifest.json")
-            await pilot.click("#start")
+            await pilot.pause()
+            await pilot.click("#start-saved")
             await wait_for(pilot, lambda: app.last_result is not None)
             app.action_screen_tab("siemens")
             await pilot.pause()
@@ -252,7 +255,7 @@ def test_first_run_review_decline_authorize_and_resume(tmp_path, monkeypatch, ta
             await pilot.pause()
             assert app.query_one("#start", Button).disabled
             await pilot.click("#review-scope")
-            assert "no application payload" in str(app.query_one("#new-state", Static).render())
+            assert "no application payload" in str(app.query_one("#scope-requirements", Static).render())
             assert ("Authorize public IP" if public else "Authorize and start") in str(app.query_one("#start", Button).label)
             screenshot("terminal-scope-review")
             await pilot.click("#decline-scope")

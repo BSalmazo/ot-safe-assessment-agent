@@ -1,9 +1,11 @@
-# OT Safe Assessment Agent v2.0.0-rc.17
+# OT Safe Assessment Agent v2.0.0-rc.18
 
-The seven-section workbench keeps its IP-first form and checks whether any acquisition source is available before starting. An unavailable assessment explains the missing coverage and leaves assessment history untouched when acquisition cannot start.
+The terminal workbench guides an operator from IP entry through scope review, live execution, results and report export. Review & Start opens an exact scope approval screen. When acquisition is unavailable, the scope explains the limitation and blocks execution.
 
-Results open with compact coverage indicators and one-line activity entries. Services retains unidentified endpoints. Details shows the full operation timeline, evidence provenance and report exports.
+Execution shows elapsed time, the engine's active operations, a live status table and cancellation. Results use nine metric panels and a selectable service inventory. Port hypotheses, decoder evidence and verified exchanges remain distinct. Technical details retains the report, provenance and raw JSON.
 
-The disconnected laboratory correlates its fixed eight-port Nmap inventory with approved exact-target evidence. A recorded protocol exchange or offline TShark decode can strengthen classification and select relevant review modules. Outside the laboratory, approved passive acquisition, documentary evidence and a separately authorized single TCP connection remain available within their existing limits.
+Next steps ranks defensive reviews and identifies the evidence needed. Attaching evidence starts a separate reviewed workflow. Manual review decisions remain records of the operator's decision.
 
-When approved product evidence establishes the Siemens SIMATIC S7-1200 family, the assessment can select a reviewed CVE Services record. Online lookup requires approval and sends only the public CVE ID. Advisory applicability and confirmed findings remain separate. See **INSTALL.md** for update and lab instructions.
+The Dependencies page shows installed and approved versions with installation and repair actions available on demand. The previous terminal navigation, CLI, Web, operator data and integrated updates remain supported.
+
+Managed Nmap is restricted to the fixed, disconnected laboratory profile. Outside the lab, use approved local evidence, authorized passive monitoring or a separately approved exact-target TCP connection. Live industrial diagnostics are unavailable.

@@ -107,3 +107,9 @@ The IP-first review blocks an exercise when no supported acquisition is availabl
 The disconnected lab correlates its fixed eight-port Nmap observations with approved exact-IP workspace evidence. Packet-capture and decoder observations remain separate from port hypotheses, and evidence controls which review modules are selected. No industrial diagnostic request is added to an assessment. Official research currently recognizes a reviewed Siemens product family and selects a published CVE Services record from recent target-bound documentary identity. Online retrieval sends a public CVE ID only and requires explicit approval. Product versions and evidence freshness determine applicability, which remains separate from confirmed findings.
 
 The terminal overview shows compact indicators and short execution receipts. Details continues to show full source provenance and review context. RC17 is an unpublished candidate.
+
+## RC18 operator experience
+
+The terminal assessment now separates scope approval, live execution, and results. The execution page uses the existing engine event stream, measured elapsed time and bounded cancellation. Results show nine metrics, a selectable inventory and direct paths to recommendations, Copilot, reports and export. The assessment method and existing authorization policies remain enforced by the shared engine. The dependency table retains the approved installation, repair and update actions.
+
+The installed acceptance script captures ten screens at 80×24, 100×30 and 120×40. The disconnected fixture exercises real managed Nmap discovery, TShark correlation, a separately authorized loopback TCP check, unavailable preflight, and cancellation during managed tcpdump capture. Publication requires operator review.

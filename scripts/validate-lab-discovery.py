@@ -150,57 +150,65 @@ def validate(entry):
 
 
 def screenshots(output, evidence_files=()):
-    """Drive the installed terminal by keyboard in the disconnected fixture."""
+    """Exercise installed widgets and real disconnected lab operations at each supported size."""
     import asyncio
+    from xml.etree import ElementTree
 
-    from textual.widgets import Input, TabbedContent
+    from textual.widgets import Collapsible, Input, Select, TabbedContent
     from src.tui import OperatorApp
+
+    async def until(pilot, predicate):
+        for _ in range(120):
+            if predicate():
+                return
+            await pilot.pause(.05)
+        raise AssertionError("Terminal did not reach the expected assessment state")
 
     async def capture(config, size):
         app = OperatorApp(config, start_in_assessment=True)
         prefix = f"{size[0]}x{size[1]}"
 
-        def save(view):
-            app.save_screenshot(f"{prefix}-{view}.svg", path=str(output))
+        def save(view, *expected):
+            name = f"{prefix}-{view}.svg"
+            app.save_screenshot(name, path=str(output))
+            nodes = ElementTree.parse(output / name).findall(".//{http://www.w3.org/2000/svg}text")
+            visible = " ".join("".join(node.itertext()).replace("\xa0", " ").strip() for node in nodes)
+            for label in expected:
+                assert label in visible, (name, label, visible)
+
+        async def open_scope(pilot, target, method):
+            await pilot.press("ctrl+n")
+            app.query_one("#target-ip", Input).value = target
+            app.query_one("#mode", Select).value = method
+            await pilot.pause()
+            assert await pilot.click("#review-scope")
+            assert app.query_one("#pages").current == "scope"
 
         async with app.run_test(size=size) as pilot:
             await pilot.pause()
             assert app.focused.id == "target-ip"
-            save("assessment")
-            await pilot.press(*TARGET, "tab", "enter", "end", "enter", "shift+tab", "enter")
+            save("assessment", "Target IP", "Assessment method", "Review & Start", "Advanced options")
+
+            await open_scope(pilot, TARGET, "lab")
             assert app.reviewed and app.reviewed[1].request.lab_discovery
-            save("scope")
-            await pilot.press("shift+tab", "enter")
-            for _ in range(120):
-                if app.last_result:
-                    break
-                await pilot.pause(.05)
+            save("scope", "Scope review", "Authorize and start", "eight-port")
+            assert await pilot.click("#start")
+            await until(pilot, lambda: app.last_result)
             result = app.last_result
-            assert result and result.run.status == "succeeded"
+            assert result.run.status == "succeeded"
             state = result.assessment_state
             assert len(state["coverage"]["services"]) == 8
             nmap = next(row for row in state["operations"] if row["tool"] == "Nmap")
             assert nmap["status"] == "completed" and nmap["observations"] == 8
-            save("overview")
-            from xml.etree import ElementTree
-            overview = " ".join(
-                "".join(node.itertext()).replace("\xa0", " ").strip()
-                for node in ElementTree.parse(output / f"{prefix}-overview.svg").findall(
-                    ".//{http://www.w3.org/2000/svg}text"
-                )
-            )
-            assert "Ports checked 8" in overview and "Nmap" in overview
-            if evidence_files:
-                assert "Protocols modbus tcp" in overview and "TShark" in overview
-            await pilot.press("escape")
-            assert app.focused.id == "navigation"
-            await pilot.press("down", "enter", "up", "enter")
-            assert app.focused.id == "navigation" and app.query_one("#pages").current == "progress"
-            assert await pilot.click("#go-services")
-            save("services")
+            save("lab-results", "Ports checked", "Open ports", "Nmap", "Export report",
+                 *("TShark", "modbus tcp") if evidence_files else ())
+            assert await pilot.click("#result-services")
+            save("services", "Service inventory", "Confidence", "18081/tcp", "Unknown")
+            assert await pilot.click("#go-recommendations")
+            save("next-steps", "HIGH", "Review exposure", "Evidence:", "Manual review")
             assert await pilot.click("#go-reports")
             assert app.report_data and app.report_data["run_id"] == result.run.run_id
-            save("technical-details")
+            save("technical-details", "Execution timeline", "Advanced", "Nmap")
             app.query_one("#report-tabs", TabbedContent).active = "report-advanced"
             await pilot.pause()
             assert await pilot.click("#export-html")
@@ -208,9 +216,47 @@ def screenshots(output, evidence_files=()):
             app.screen.query_one("#export-path", Input).value = str(destination)
             await pilot.press("enter")
             assert "Inventory source provenance" in destination.read_text()
-            await pilot.press("escape", "down", "down", "down", "enter")
-            assert app.focused.id == "navigation" and app.query_one("#pages").current == "dependencies"
-            print(f"Installed Nmap assessment, navigation, screenshots and export passed at {prefix}.")
+
+            await open_scope(pilot, "192.0.2.61", "full")
+            assert not app.reviewed[1].summary["ready"] and app.query_one("#start").disabled
+            assert app.last_result is result
+            save("unavailable", "UNAVAILABLE", "No eligible acquisition source")
+            assert await pilot.click("#decline-scope")
+
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen(1)
+                port = listener.getsockname()[1]
+                await pilot.press("ctrl+n")
+                app.query_one("#target-ip", Input).value = "127.0.0.1"
+                app.query_one("#mode", Select).value = "full"
+                app.query_one("#target-port", Input).value = str(port)
+                await pilot.press("enter")
+                assert await pilot.click("#start")
+                await until(pilot, lambda: app.last_result)
+                coverage = app.last_result.assessment_state["coverage"]
+                assert coverage["current_tcp"] == [{"port": port, "state": "open"}]
+                save("limited-tcp", "127.0.0.1", "Ports checked", "TCP socket", "N/A")
+
+            await pilot.press("ctrl+n")
+            app.query_one("#target-port", Input).value = ""
+            app.query_one("#assessment-options", Collapsible).collapsed = True
+            await open_scope(pilot, TARGET, "passive")
+            assert app.reviewed[1].request.monitor_interface == "lo"
+            assert await pilot.click("#start")
+            await until(pilot, lambda: any(row["tool"] == "tcpdump" and row["status"] == "running"
+                                           for row in app.operations.values()))
+            await pilot.pause()
+            assert app.running
+            save("running", "Assessment in progress", "RUNNING", "tcpdump", "Cancel assessment")
+            await pilot.press("ctrl+x")
+            await until(pilot, lambda: app.last_result)
+            assert app.last_result.run.status == "cancelled"
+
+            await pilot.press("escape", "home", "down", "down", "down", "down", "enter")
+            assert app.query_one("#pages").current == "dependencies"
+            save("dependencies", "Dependency manager", "Check dependencies", "Manage installation", "Package")
+            print(f"Installed RC18: ten terminal screenshots and one verified HTML report at {prefix}.")
 
     output.mkdir(parents=True, exist_ok=True)
     for size in ((80, 24), (100, 30), (120, 40)):

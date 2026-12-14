@@ -101,16 +101,16 @@ def test_keyboard_first_run_and_responsive_views(tmp_path, monkeypatch, size):
             await pilot.press("escape", "enter")
             assert app.focused.id == "decline-scope" and not captured
             assert "Authorize and start" in capture(app, tmp_path, "scope-review", size)
-            assert "Decline" in capture(app, tmp_path, "scope-review", size)
+            assert "Edit / decline" in capture(app, tmp_path, "scope-review", size)
             assert app.query_one("#start", Button).region.width >= len("Authorize and start")
             await pilot.press("escape")
             assert app.focused == target and not captured
             assert not load_config(path, allow_missing=True).sessions_path.exists()
 
-            await pilot.press("enter", "shift+tab")
+            await pilot.press("enter", "tab")
             assert app.focused.id == "start"
             await pilot.press("enter")
-            assert pages.current == "progress"
+            assert pages.current in {"execution", "progress"}
             await await_result(app, pilot)
             assert app.last_result.assessment_state["coverage"]["method"] == "passive"
             assert not captured
@@ -248,7 +248,7 @@ def test_public_scope_renders_full_controls_on_ordinary_terminal(tmp_path):
             app.query_one("#target-port", Input).value = "102"
             await pilot.press("enter")
             screen = capture(app, tmp_path, "public-scope-preview", (80, 24))
-            assert "Authorize public IP" in screen and "Decline" in screen and "TCP/102" in screen
+            assert "Authorize public IP" in screen and "Edit / decline" in screen and "TCP/102" in screen
             await pilot.press("enter")
             assert not app.running
             assert not load_config(app.config_path, allow_missing=True).sessions_path.exists()
