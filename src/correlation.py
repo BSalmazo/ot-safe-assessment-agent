@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-# Base de exemplo para MVP. Em produção, integrar fontes ICS advisories oficiais.
+# Example inventory catalog. Production data should come from official ICS advisory sources.
 VULN_DB = {
     ("Siemens", "S7-1200", "4.4"): [
         {

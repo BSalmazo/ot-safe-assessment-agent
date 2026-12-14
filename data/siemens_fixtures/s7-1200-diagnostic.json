@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "target": "192.0.2.10",
+  "asset_id": "sample-s7-1200",
+  "source": "normalized_diagnostic_export",
+  "origin": "simulated",
+  "observed_at": "2026-01-15T10:00:00+00:00",
+  "fields": {
+    "manufacturer": "Siemens",
+    "product_family": "siemens_s7_1200",
+    "product_model": "Lab 1200",
+    "cpu_model": "Synthetic CPU A",
+    "mlfb": "LAB1200-A",
+    "hardware_revision": "A1",
+    "firmware_version": "V4.4.0",
+    "device_name": "simulated-cell-a",
+    "communication_interfaces": ["Engineering Ethernet"]
+  }
+}

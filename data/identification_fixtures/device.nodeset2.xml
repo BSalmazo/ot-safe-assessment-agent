@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"
+           xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+  <NamespaceUris>
+    <Uri>http://opcfoundation.org/UA/DI/</Uri>
+    <Uri>urn:otsafe:synthetic:diagnostic</Uri>
+  </NamespaceUris>
+  <UAObject NodeId="ns=2;s=DemoDevice" BrowseName="2:DemoDevice">
+    <DisplayName>DemoDevice</DisplayName>
+  </UAObject>
+  <UAVariable NodeId="ns=2;s=Manufacturer" BrowseName="1:Manufacturer" DataType="i=21">
+    <DisplayName>Manufacturer</DisplayName>
+    <References>
+      <Reference ReferenceType="i=46" IsForward="false">ns=2;s=DemoDevice</Reference>
+    </References>
+    <Value><uax:LocalizedText><uax:Text>Siemens</uax:Text></uax:LocalizedText></Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=2;s=Model" BrowseName="1:Model" DataType="i=21" ParentNodeId="ns=2;s=DemoDevice">
+    <DisplayName>Model</DisplayName>
+    <Value><uax:LocalizedText><uax:Text>Lab 1200</uax:Text></uax:LocalizedText></Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=2;s=Revision" BrowseName="1:SoftwareRevision" DataType="i=12" ParentNodeId="ns=2;s=DemoDevice">
+    <DisplayName>SoftwareRevision</DisplayName>
+    <Value><uax:String>5.1.0</uax:String></Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=2;s=Serial" BrowseName="1:SerialNumber" DataType="i=12" ParentNodeId="ns=2;s=DemoDevice">
+    <DisplayName>SerialNumber</DisplayName>
+    <Value><uax:String>SYNTHETIC_IGNORED_SERIAL</uax:String></Value>
+  </UAVariable>
+</UANodeSet>

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import ftplib
 import io
 import json
@@ -44,6 +46,7 @@ def _join_url(base_url: str, path: str) -> str:
 
 
 def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 2) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     if curl_path:
         try:
@@ -96,6 +99,7 @@ def _fetch_text(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 2
 
 
 def _fetch_bytes(url: str, user_agent: str = "ot-ctf-agent/0.1", timeout: int = 2) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     if curl_path:
         try:
@@ -313,6 +317,7 @@ def simulated_cve_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def ftp_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
+    deny_legacy_network()
     target = asset.get("ip")
     open_ports = asset.get("open_ports", [])
     if not target or 21 not in open_ports:
@@ -470,6 +475,7 @@ def _artifact_priority(url: str) -> int:
 
 
 def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
+    deny_legacy_network()
     target = asset.get("ip")
     if not target:
         return []
@@ -541,6 +547,7 @@ def artifact_credential_objectives(asset: Dict[str, Any]) -> List[Dict[str, Any]
 
 
 def _ssh_connect(target: str, username: str, password: str, timeout: int = 8) -> Any:
+    deny_legacy_network()
     if paramiko is None:
         raise RuntimeError("paramiko_not_installed")
 
@@ -561,6 +568,7 @@ def _ssh_connect(target: str, username: str, password: str, timeout: int = 8) ->
 
 
 def _ssh_run(client: Any, command: str, timeout: int = 12) -> Dict[str, Any]:
+    deny_legacy_network()
     stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
     _ = stdin
     exit_status = stdout.channel.recv_exit_status()

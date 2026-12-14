@@ -17,7 +17,7 @@ def prioritize(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     enriched = []
     for f in findings:
         score = ot_risk_score(f)
-        action = "corrigir_agora" if score >= 8 else "janela_planejada" if score >= 5 else "aceitar_risco"
+        action = "remediate_now" if score >= 8 else "schedule_maintenance" if score >= 5 else "accept_risk"
         row = dict(f)
         row["risk_score"] = score
         row["recommended_action"] = action

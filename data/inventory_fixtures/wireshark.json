@@ -1,0 +1,1181 @@
+[
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.060000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.060000000 UTC",
+          "frame.time_epoch": "1767000000.060000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.000000000",
+          "frame.time_relative": "0.060000000",
+          "frame.number": "4",
+          "frame.len": "65",
+          "frame.cap_len": "65",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:mbtcp:modbus"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "51",
+          "ip.id": "0x0003",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3cbf",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.2",
+          "ip.addr": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.src_host": "127.0.0.2",
+          "ip.host": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.dst": "127.0.0.1",
+          "ip.dst_host": "127.0.0.1",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "43000",
+          "tcp.dstport": "502",
+          "tcp.port": [
+            "43000",
+            "502"
+          ],
+          "tcp.stream": "0",
+          "tcp.stream.pnum": "4",
+          "tcp.completeness": "7",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "0",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "···ASS"
+          },
+          "tcp.len": "11",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "1001",
+          "tcp.nxtseq": "12",
+          "tcp.ack": "1",
+          "tcp.ack_raw": "2001",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0xdcdd",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.060000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "11",
+            "tcp.analysis.push_bytes_sent": "11"
+          },
+          "tcp.payload": "00:07:00:00:00:05:01:2b:0e:01:00",
+          "tcp.pdu.size": "11"
+        },
+        "mbtcp": {
+          "mbtcp.trans_id": "7",
+          "mbtcp.prot_id": "0",
+          "mbtcp.len": "5",
+          "mbtcp.unit_id": "1"
+        },
+        "modbus": {
+          "modbus.func_code": "43",
+          "modbus.mei": "14",
+          "modbus.read_device_id": "1",
+          "modbus.object_id": "0"
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.080000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.080000000 UTC",
+          "frame.time_epoch": "1767000000.080000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.020000000",
+          "frame.time_relative": "0.080000000",
+          "frame.number": "5",
+          "frame.len": "88",
+          "frame.cap_len": "88",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:mbtcp:modbus"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "74",
+          "ip.id": "0x0004",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3ca7",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.1",
+          "ip.addr": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.src_host": "127.0.0.1",
+          "ip.host": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.dst": "127.0.0.2",
+          "ip.dst_host": "127.0.0.2",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "502",
+          "tcp.dstport": "43000",
+          "tcp.port": [
+            "502",
+            "43000"
+          ],
+          "tcp.stream": "0",
+          "tcp.stream.pnum": "5",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "34",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "2001",
+          "tcp.nxtseq": "35",
+          "tcp.ack": "12",
+          "tcp.ack_raw": "1012",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0x5722",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.080000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.acks_frame": "4",
+            "tcp.analysis.ack_rtt": "0.020000000",
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "34",
+            "tcp.analysis.push_bytes_sent": "34"
+          },
+          "tcp.payload": "00:07:00:00:00:1c:01:2b:0e:01:01:00:00:03:00:06:56:65:6e:64:6f:72:01:05:4d:6f:64:65:6c:02:03:31:2e:30",
+          "tcp.pdu.size": "34"
+        },
+        "mbtcp": {
+          "mbtcp.trans_id": "7",
+          "mbtcp.prot_id": "0",
+          "mbtcp.len": "28",
+          "mbtcp.unit_id": "1"
+        },
+        "modbus": {
+          "modbus.func_code": "43",
+          "modbus.request_frame": "4",
+          "modbus.response_time": "0.020000000",
+          "modbus.mei": "14",
+          "modbus.read_device_id": "1",
+          "modbus.conformity_level": "0x01",
+          "modbus.more_follows": "0x00",
+          "modbus.next_object_id": "0",
+          "modbus.num_objects": "3",
+          "Objects": {
+            "Object #1": {
+              "modbus.object_id": "0",
+              "modbus.objects_len": "6",
+              "modbus.object_str_value": "Vendor"
+            },
+            "Object #2": {
+              "modbus.object_id": "1",
+              "modbus.objects_len": "5",
+              "modbus.object_str_value": "Model"
+            },
+            "Object #3": {
+              "modbus.object_id": "2",
+              "modbus.objects_len": "3",
+              "modbus.object_str_value": "1.0"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.260000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.260000000 UTC",
+          "frame.time_epoch": "1767000000.260000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.180000000",
+          "frame.time_relative": "0.260000000",
+          "frame.number": "14",
+          "frame.len": "79",
+          "frame.cap_len": "79",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:tpkt:cotp:s7comm"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "65",
+          "ip.id": "0x000d",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3ca7",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.2",
+          "ip.addr": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.src_host": "127.0.0.2",
+          "ip.host": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.dst": "127.0.0.1",
+          "ip.dst_host": "127.0.0.1",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "43008",
+          "tcp.dstport": "102",
+          "tcp.port": [
+            "43008",
+            "102"
+          ],
+          "tcp.stream": "1",
+          "tcp.stream.pnum": "6",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "25",
+          "tcp.seq": "23",
+          "tcp.seq_raw": "1023",
+          "tcp.nxtseq": "48",
+          "tcp.ack": "23",
+          "tcp.ack_raw": "2023",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0x7a36",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.100000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.acks_frame": "13",
+            "tcp.analysis.ack_rtt": "0.020000000",
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "25",
+            "tcp.analysis.push_bytes_sent": "25"
+          },
+          "tcp.payload": "03:00:00:19:02:f0:80:32:01:00:00:00:01:00:08:00:00:f0:00:00:01:00:01:01:e0"
+        },
+        "tpkt": {
+          "tpkt.version": "3",
+          "tpkt.reserved": "0",
+          "tpkt.length": "25"
+        },
+        "cotp": {
+          "cotp.li": "2",
+          "cotp.type": "0x0f",
+          "cotp.destref": "0x0000",
+          "cotp.tpdu-number": "0x00",
+          "cotp.eot": "1"
+        },
+        "s7comm": {
+          "s7comm.header": {
+            "s7comm.header.protid": "0x32",
+            "s7comm.header.rosctr": "1",
+            "s7comm.header.redid": "0x0000",
+            "s7comm.header.pduref": "1",
+            "s7comm.header.parlg": "8",
+            "s7comm.header.datlg": "0"
+          },
+          "s7comm.param": {
+            "s7comm.param.func": "0xf0",
+            "s7comm.param.setup_reserved1": "0x00",
+            "s7comm.param.maxamq_calling": "1",
+            "s7comm.param.maxamq_called": "1",
+            "s7comm.param.pdu_length": "480"
+          }
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.400000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.400000000 UTC",
+          "frame.time_epoch": "1767000000.400000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.140000000",
+          "frame.time_relative": "0.400000000",
+          "frame.number": "21",
+          "frame.len": "72",
+          "frame.cap_len": "72",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:mqtt"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "58",
+          "ip.id": "0x0014",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3ca7",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.2",
+          "ip.addr": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.src_host": "127.0.0.2",
+          "ip.host": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.dst": "127.0.0.1",
+          "ip.dst_host": "127.0.0.1",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "43017",
+          "tcp.dstport": "1883",
+          "tcp.port": [
+            "43017",
+            "1883"
+          ],
+          "tcp.stream": "2",
+          "tcp.stream.pnum": "4",
+          "tcp.completeness": "7",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "0",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "···ASS"
+          },
+          "tcp.len": "18",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "1001",
+          "tcp.nxtseq": "19",
+          "tcp.ack": "1",
+          "tcp.ack_raw": "2001",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0x48fa",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.060000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "18",
+            "tcp.analysis.push_bytes_sent": "18"
+          },
+          "tcp.payload": "10:10:00:04:4d:51:54:54:04:02:00:05:00:04:74:65:73:74",
+          "tcp.pdu.size": "18"
+        },
+        "mqtt": {
+          "mqtt.hdrflags": "0x10",
+          "mqtt.hdrflags_tree": {
+            "mqtt.msgtype": "1",
+            "mqtt.hdr_reserved": "0"
+          },
+          "mqtt.len": "16",
+          "mqtt.proto_len": "4",
+          "mqtt.protoname": "MQTT",
+          "mqtt.ver": "4",
+          "mqtt.conflags": "0x02",
+          "mqtt.conflags_tree": {
+            "mqtt.conflag.uname": "0",
+            "mqtt.conflag.passwd": "0",
+            "mqtt.conflag.retain": "0",
+            "mqtt.conflag.qos": "0",
+            "mqtt.conflag.willflag": "0",
+            "mqtt.conflag.cleansess": "1",
+            "mqtt.conflag.reserved": "0"
+          },
+          "mqtt.kalive": "5",
+          "mqtt.clientid_len": "4",
+          "mqtt.clientid": "test"
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.420000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.420000000 UTC",
+          "frame.time_epoch": "1767000000.420000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.020000000",
+          "frame.time_relative": "0.420000000",
+          "frame.number": "22",
+          "frame.len": "58",
+          "frame.cap_len": "58",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:mqtt"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "44",
+          "ip.id": "0x0015",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3cb4",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.1",
+          "ip.addr": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.src_host": "127.0.0.1",
+          "ip.host": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.dst": "127.0.0.2",
+          "ip.dst_host": "127.0.0.2",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "1883",
+          "tcp.dstport": "43017",
+          "tcp.port": [
+            "1883",
+            "43017"
+          ],
+          "tcp.stream": "2",
+          "tcp.stream.pnum": "5",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "4",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "2001",
+          "tcp.nxtseq": "5",
+          "tcp.ack": "19",
+          "tcp.ack_raw": "1019",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0xc692",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.080000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.acks_frame": "21",
+            "tcp.analysis.ack_rtt": "0.020000000",
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "4",
+            "tcp.analysis.push_bytes_sent": "4"
+          },
+          "tcp.payload": "20:02:00:00",
+          "tcp.pdu.size": "4"
+        },
+        "mqtt": {
+          "mqtt.hdrflags": "0x20",
+          "mqtt.hdrflags_tree": {
+            "mqtt.msgtype": "2",
+            "mqtt.hdr_reserved": "0"
+          },
+          "mqtt.len": "2",
+          "mqtt.conack.flags": "0x00",
+          "mqtt.conack.flags_tree": {
+            "mqtt.conack.flags.reserved": "0",
+            "mqtt.conack.flags.sp": "0"
+          },
+          "mqtt.conack.val": "0"
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.560000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.560000000 UTC",
+          "frame.time_epoch": "1767000000.560000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.140000000",
+          "frame.time_relative": "0.560000000",
+          "frame.number": "29",
+          "frame.len": "103",
+          "frame.cap_len": "103",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:http"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "89",
+          "ip.id": "0x001c",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3c80",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.2",
+          "ip.addr": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.src_host": "127.0.0.2",
+          "ip.host": [
+            "127.0.0.2",
+            "127.0.0.1"
+          ],
+          "ip.dst": "127.0.0.1",
+          "ip.dst_host": "127.0.0.1",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "43025",
+          "tcp.dstport": "18080",
+          "tcp.port": [
+            "43025",
+            "18080"
+          ],
+          "tcp.stream": "3",
+          "tcp.stream.pnum": "4",
+          "tcp.completeness": "7",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "0",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "···ASS"
+          },
+          "tcp.len": "49",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "1001",
+          "tcp.nxtseq": "50",
+          "tcp.ack": "1",
+          "tcp.ack_raw": "2001",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0xbf14",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.060000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "49",
+            "tcp.analysis.push_bytes_sent": "49"
+          },
+          "tcp.payload": "47:45:54:20:2f:68:65:61:6c:74:68:20:48:54:54:50:2f:31:2e:31:0d:0a:48:6f:73:74:3a:20:73:79:6e:74:68:65:74:69:63:2e:69:6e:76:61:6c:69:64:0d:0a:0d:0a"
+        },
+        "http": {
+          "GET /health HTTP/1.1\\r\\n": {
+            "http.request.method": "GET",
+            "http.request.uri": "/health",
+            "http.request.version": "HTTP/1.1"
+          },
+          "http.host": "synthetic.invalid",
+          "http.request.line": "Host: synthetic.invalid\r\n",
+          "\\r\\n": "",
+          "http.request": "1",
+          "http.request.full_uri": "http://synthetic.invalid/health"
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2025-12-29",
+    "_type": "doc",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.encap_type": "1",
+          "frame.time": "Dec 29, 2025 09:20:00.580000000 UTC",
+          "frame.time_utc": "Dec 29, 2025 09:20:00.580000000 UTC",
+          "frame.time_epoch": "1767000000.580000000",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.020000000",
+          "frame.time_delta_displayed": "0.020000000",
+          "frame.time_relative": "0.580000000",
+          "frame.number": "30",
+          "frame.len": "120",
+          "frame.cap_len": "120",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "eth:ethertype:ip:tcp:http:data-text-lines"
+        },
+        "eth": {
+          "eth.dst": "02:00:00:00:00:01",
+          "eth.dst_tree": {
+            "eth.dst_resolved": "02:00:00:00:00:01",
+            "eth.dst.oui": "131072",
+            "eth.dst.lg": "1",
+            "eth.dst.ig": "0",
+            "eth.addr": "02:00:00:00:00:01",
+            "eth.addr_resolved": "02:00:00:00:00:01",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.src": "02:00:00:00:00:02",
+          "eth.src_tree": {
+            "eth.src_resolved": "02:00:00:00:00:02",
+            "eth.src.oui": "131072",
+            "eth.src.lg": "1",
+            "eth.src.ig": "0",
+            "eth.addr": "02:00:00:00:00:02",
+            "eth.addr_resolved": "02:00:00:00:00:02",
+            "eth.addr.oui": "131072",
+            "eth.lg": "1",
+            "eth.ig": "0"
+          },
+          "eth.type": "0x0800",
+          "eth.stream": "0"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "106",
+          "ip.id": "0x001d",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "64",
+          "ip.proto": "6",
+          "ip.checksum": "0x3c6e",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.1",
+          "ip.addr": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.src_host": "127.0.0.1",
+          "ip.host": [
+            "127.0.0.1",
+            "127.0.0.2"
+          ],
+          "ip.dst": "127.0.0.2",
+          "ip.dst_host": "127.0.0.2",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "18080",
+          "tcp.dstport": "43025",
+          "tcp.port": [
+            "18080",
+            "43025"
+          ],
+          "tcp.stream": "3",
+          "tcp.stream.pnum": "5",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "66",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "2001",
+          "tcp.nxtseq": "67",
+          "tcp.ack": "50",
+          "tcp.ack_raw": "1050",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "4096",
+          "tcp.window_size": "4096",
+          "tcp.window_size_scalefactor": "-2",
+          "tcp.checksum": "0x0615",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.080000000",
+            "tcp.time_delta": "0.020000000"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.acks_frame": "29",
+            "tcp.analysis.ack_rtt": "0.020000000",
+            "tcp.analysis.initial_rtt": "0.040000000",
+            "tcp.analysis.bytes_in_flight": "66",
+            "tcp.analysis.push_bytes_sent": "66"
+          },
+          "tcp.payload": "48:54:54:50:2f:31:2e:31:20:32:30:30:20:4f:4b:0d:0a:43:6f:6e:74:65:6e:74:2d:54:79:70:65:3a:20:74:65:78:74:2f:70:6c:61:69:6e:0d:0a:43:6f:6e:74:65:6e:74:2d:4c:65:6e:67:74:68:3a:20:32:0d:0a:0d:0a:4f:4b"
+        },
+        "http": {
+          "HTTP/1.1 200 OK\\r\\n": {
+            "http.response.version": "HTTP/1.1",
+            "http.response.code": "200",
+            "http.response.code.desc": "OK",
+            "http.response.phrase": "OK"
+          },
+          "http.content_type": "text/plain",
+          "http.response.line": [
+            "Content-Type: text/plain\r\n",
+            "Content-Length: 2\r\n"
+          ],
+          "http.content_length_header": "2",
+          "http.content_length_header_tree": {
+            "http.content_length": "2"
+          },
+          "\\r\\n": "",
+          "http.response": "1",
+          "http.request_in": "29",
+          "http.time": "0.020000000",
+          "http.request.uri": "/health",
+          "http.request.full_uri": "http://synthetic.invalid/health",
+          "http.file_data": "4f:4b"
+        },
+        "data-text-lines": {
+          "OK": ""
+        }
+      }
+    }
+  }
+]

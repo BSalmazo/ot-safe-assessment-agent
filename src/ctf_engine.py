@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import re
 import shutil
 import subprocess
@@ -13,6 +15,7 @@ DEFAULT_FLAG_PATTERN = r"FLAG\{[^}]+\}"
 
 
 def capture_flag(asset: Dict[str, Any]) -> Dict[str, Any]:
+    deny_legacy_network()
     flag_url = asset.get("flag_url")
     pattern = asset.get("flag_pattern", DEFAULT_FLAG_PATTERN)
 

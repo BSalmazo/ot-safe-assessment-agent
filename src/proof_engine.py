@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import shutil
 import subprocess
 from datetime import datetime
@@ -9,6 +11,7 @@ from urllib.request import Request, urlopen
 
 
 def run_lab_proof(asset: Dict[str, Any]) -> Dict[str, Any]:
+    deny_legacy_network()
     if not asset.get("lab_controlled", False):
         return {
             "asset_id": asset.get("id"),

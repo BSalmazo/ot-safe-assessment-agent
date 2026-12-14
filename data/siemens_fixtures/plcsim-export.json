@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "target": "192.0.2.20",
+  "asset_id": "sample-plcsim",
+  "source": "normalized_simulator_export",
+  "origin": "simulated",
+  "fields": {
+    "product_family": "siemens_plcsim",
+    "product_model": "Lab Simulator",
+    "simulator_variant": "Synthetic variant",
+    "software_version": "5.0.0"
+  }
+}

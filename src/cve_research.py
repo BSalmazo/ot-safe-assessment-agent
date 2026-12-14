@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import json
 import re
 import shutil
@@ -80,6 +82,7 @@ def _english_description(cve: Dict[str, Any]) -> str:
 
 
 def _nvd_lookup(query: str, limit: int = 5) -> List[Dict[str, Any]]:
+    deny_legacy_network()
     params = urlencode({"keywordSearch": query, "resultsPerPage": str(limit)})
     url = f"https://services.nvd.nist.gov/rest/json/cves/2.0?{params}"
     request = Request(url, headers={"User-Agent": "controlled-assessment-agent/0.3"})
@@ -114,6 +117,7 @@ def _nvd_lookup(query: str, limit: int = 5) -> List[Dict[str, Any]]:
 
 
 def _searchsploit(query: str, limit: int = 5) -> List[Dict[str, str]]:
+    deny_legacy_network()
     if not shutil.which("searchsploit"):
         return []
     try:

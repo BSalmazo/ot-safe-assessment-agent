@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "target": "127.0.0.1",
+  "records": [
+    {
+      "source": "simulated",
+      "reference": "Example gateway lab fixture",
+      "observed_at": "2026-01-01T00:00:00Z",
+      "fields": {
+        "manufacturer": "Example Controls",
+        "product_family": "Edge Lab",
+        "device_category": "synthetic gateway",
+        "firmware": "1.0",
+        "hardware_model": "EC_LAB",
+        "protocol_family": "http",
+        "encryption": "unencrypted"
+      }
+    }
+  ]
+}

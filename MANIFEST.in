@@ -1,0 +1,13 @@
+include AGENTS.md AUTONOMOUS_SPRINT.md CHANGELOG.md DEVELOPMENT_STATUS.md README.md
+include INSTALL.md RELEASE_READINESS.md RELEASE_NOTES.md
+include install.sh uninstall.sh rollback.sh release-constraints.txt requirements-core.txt requirements-dev.txt
+recursive-include docs *.md
+recursive-include config *.yaml
+recursive-include data *.json *.xml *.pcap
+recursive-include tests *.py
+recursive-include scripts release-bundle.sh test-install.sh test-managed-update.py test-terminal-start.py validate-ip-first.py validate-monitored-inventory.py validate-rc13-workflow.py publish-rc.sh review-artifacts.py
+include scripts/lab-workbench.sh scripts/lab-workbench.Dockerfile scripts/validate-lab-discovery.py
+
+prune data/reports
+prune data/targets
+exclude data/assets_runtime.json data/assets_htb_runtime.json

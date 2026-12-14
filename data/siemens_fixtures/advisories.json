@@ -1,0 +1,33 @@
+[
+  {
+    "id": "LAB-S7-0001",
+    "vendor": "Siemens",
+    "family": "siemens_s7_1200",
+    "models": ["Lab 1200"],
+    "mlfbs": ["LAB1200-A"],
+    "hardware_revisions": ["A1"],
+    "firmware_min": "4.0.0",
+    "firmware_before": "4.5.0",
+    "cves": [],
+    "severity": "medium",
+    "remediation": "Synthetic instruction: review applicability in the lab and document approved mitigation.",
+    "published": "2026-01-15",
+    "revised": "2026-01-15",
+    "synthetic": true
+  },
+  {
+    "id": "LAB-S7-0002",
+    "vendor": "Siemens",
+    "family": "siemens_s7_1200",
+    "mlfbs": ["LAB1200-A"],
+    "hardware_revisions": ["A1"],
+    "firmware_min": "4.5.0",
+    "firmware_before": "5.0.0",
+    "cves": [],
+    "severity": "low",
+    "remediation": "Synthetic instruction: validate that the recorded firmware falls within the advisory bounds.",
+    "published": "2026-01-15",
+    "revised": "2026-01-16",
+    "synthetic": true
+  }
+]

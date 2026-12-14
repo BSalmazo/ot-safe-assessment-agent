@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -11,6 +13,7 @@ def nmap_available() -> bool:
 
 
 def _run_nmap(args: List[str], timeout: int = 30) -> Optional[str]:
+    deny_legacy_network()
     if not nmap_available():
         return None
     try:

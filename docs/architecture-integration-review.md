@@ -1,0 +1,54 @@
+# Architecture and integration review
+
+Baseline v2.0.0-rc.7, branch `feature/v2-foundation`. Tool version, license and upstream metadata checked on 2026-12-10. Resource measurements are for short fixture runs on Linux x86_64 with five fresh processes. Times are medians, memory is maximum recorded RSS. They do not model sustained plant traffic.
+
+## Decision
+
+OT Safe should own assessment scope, operation authorization, evidence normalization, provenance, corroboration, device identity, advisory applicability and operator interaction. Mature tools should own packet dissection, scanning in separately authorized workflows, protocol services and simulator implementations. The workbench imports their recorded results as bounded local files. It does not execute user-supplied commands, capture traffic implicitly, load plugins from imports or use a vendor analyzer to expand the existing one-connection live workflow.
+
+```mermaid
+flowchart LR
+  UI["IP-first CLI or terminal workbench"] --> S["Authorized assessment scope"]
+  S --> LIVE["Existing bounded TCP observation"]
+  S --> IMPORT["Bounded local evidence loaders"]
+  TOOL["Nmap, Wireshark, Zeek, Suricata exports"] --> IMPORT
+  LAB["Optional built-in loopback lab dispatch"] --> IMPORT
+  IMPORT --> E["Scoped endpoint and device evidence"]
+  LIVE --> E
+  E --> A["Deterministic state and candidate correlation"]
+  A --> R["Reports, SQLite sessions and local copilot"]
+  OFFICIAL["Official public advisory references"] --> A
+```
+
+`src/nmap_scan.py` and other historical runners duplicate discovery or assessment entry points; the active workbench does not re-enable them. `src/capture_analysis.py` and `src/stream_evidence.py` keep their bounded, dependency-free classic PCAP profile for the established smoke tests and offline bundle. Wireshark, Zeek, and Suricata cover full stream handling and producer-specific protocol analysis outside that profile. Adding equivalent dissectors to Python would introduce duplicate protocol logic and a broader untrusted-input surface. Site topology graphs, IDS policy evaluation and IPAM interfaces are separate workflows. Their outputs could become future inputs if a clear bounded contract is available.
+
+## Practical technology comparison
+
+| Technology | Maintenance and licensing | AArch64 and Python 3.13 | Function and evidence | Resource use and integration |
+|---|---|---|---|---|
+| [Nmap](https://nmap.org/book/man-output.html) | Active upstream. NPSL for upstream releases; check packaged license before redistribution. | Debian native x86_64/arm64 builds. C/C++ and Lua; independent of Python. | Active host/service inventory, native XML. The workbench extracts recorded transport states and service claims. No passive PCAP analysis or simulator runtime. | Recorded one isolated TCP connection with Nmap 7.95, 23.9 ms / 12.4 MiB. XML import integrated and required in acceptance. |
+| [Wireshark / TShark](https://www.wireshark.org/docs/man-pages/tshark.html) | Active upstream. GPL-2.0-or-later core. | Debian native x86_64/arm64 builds. No Python runtime dependency. | Dissects recorded PCAP/PCAPNG and exports JSON/EK. Includes S7, Modbus, MQTT, OPC UA, ENIP and numerous other dissectors. Format adapter translates allowlisted labels. | TShark 4.4.19, 201.5 ms / 144.5 MiB. Tested on synthetic capture. Import is lower overhead than spawning a worker and avoids bundling Wireshark. |
+| [Zeek](https://docs.zeek.org/en/current/logs/conn.html) | Active upstream. BSD-style license from its COPYING file. | Upstream native builds and arm64 packages available for supported distributions. Native executable; no Python requirement for offline CLI. | Offline and live flow analysis. JSON conn.log plus separate logs for HTTP, Modbus, MQTT and DNP3 in supported builds. | Zeek 8.0.12, 319.7 ms / 109.4 MiB. Verified JSON import on the controlled capture. Plugins and custom scripts are outside the contract. |
+| [Suricata](https://docs.suricata.io/en/latest/output/eve/eve-json-output.html) | Active OISF project. GPL-2.0 core; signatures have separate licensing. | Debian native x86_64/arm64 builds; configuration and acceleration features vary by build. No Python requirement for capture replay. | Packet and stream analysis with EVE JSON; build/configuration-dependent Modbus, DNP3, ENIP, MQTT and common IP protocols. | Suricata 7.0.10, 84.4 ms / 55.0 MiB in single-worker offline mode, no rule set loaded. Flow import integrated; alerts remain separate. |
+| [Conpot](https://github.com/mushorg/conpot) | Active. GPL-2.0; latest inspected v1.0.0 and upstream package metadata require Python 3.14+. | Current v1.0.0 exceeds the supported Python range. AArch64 container and dependency compatibility were not exercised. | Multi-protocol honeypot templates, including S7, Modbus, BACnet, ENIP and other services depending on template. Produces event logs and traffic via isolated deployments. Honeypot responses are synthetic. | Persistent multi-service footprint unmeasured. Python incompatibility and smaller single-protocol lab runtimes drove deferral. |
+| [Python-Snap7](https://github.com/gijzelaerr/python-snap7) | Active. MIT. Version 3.8.0 is a universal Python wheel. | Python ≥3.11. Tested loopback with the pinned wheel; RC gate includes AArch64. | Self-hosted classic S7 server and diagnostic SZL client. Adapter allowlists CPU and order identification and exports typed JSON. | New lab integration, 226.3 ms / 22.5 MiB. Verified model, order code and version against the simulator's reference values. It cannot establish PLCSIM, S7 Plus or physical-device compatibility. |
+| [PyModbus](https://pymodbus.readthedocs.io/) | Active. BSD-3-Clause in installed metadata. | Python ≥3.10; optional pinned 3.16.3, native CI exercises both target architectures. | Modbus client/server, Basic Device Identification and typed responses. RC7 lab compares library output with bounded independent wire parsing. | 135.0 ms / 23.4 MiB. Optional and already integrated. |
+| [asyncua](https://github.com/FreeOpcUa/opcua-asyncio) | Active. LGPL-3.0-or-later in installed metadata. | Python ≥3.11, with platform wheels needed for transitive cryptography. Native CI covers Linux arm64 and x86_64. | OPC UA client/server, DI namespace, ad hoc synthetic firmware tags, plain and pinned encrypted sessions. NodeSet2 XML supports offline identity properties. | 2,248.6 ms / 86.9 MiB plain; 2,323.1 ms / 89.5 MiB secure. Keep optional; only start on explicit lab request. |
+| [open62541](https://github.com/open62541/open62541) | Active. MPL-2.0. Latest inspected release v1.5.10. | Portable C/CMake stack with ARM support. AArch64 configuration and selected crypto options require a separate native build. No Python requirement. | Independent OPC UA server/client stack; NodeSets and UA telemetry useful as interoperability inputs. | No runtime measurement in RC8. Native compilation and pairing with an independent UA client raise packaging costs; keep as a separate interoperability harness candidate. |
+| [GRASSMARLIN](https://github.com/nsacyber/GRASSMARLIN) | Archived by upstream. License file specifies LGPL-3.0. | Java desktop app and legacy native capture helpers; supported AArch64 build unverified. No Python dependency. | Passive network topology and ICS metadata from capture and import/export workflows. | Desktop runtime and dependencies unmeasured. Archive status and unsupported lifecycle rule out embedding it. |
+| [NetBox](https://github.com/netbox-community/netbox) | Active. Apache-2.0. | Service, PostgreSQL and Redis stack; independent of OT Safe's Python. AArch64 deployment unverified here. | Inventory/IPAM REST and JSON. Can supply declared location, manufacturer, device model and addresses. It cannot attest to protocol or firmware on a device itself. | Persistent service footprint unmeasured. No bundled dependency; a future bounded file export could reuse the current inventory schema. |
+
+## RC7 to RC8 results
+
+| Capability | RC7 | RC8 acceptance |
+|---|---|---|
+| External network evidence producers | No structured external inventory or flow import. | Four producers, six recorded representations: Nmap XML, three Wireshark/TShark JSON layouts, Zeek JSON Lines, and Suricata EVE flow JSON Lines. Historical states are separate from transport observations, service claims and decoder labels. |
+| Classic PCAP | Bounded local structural PCAP analysis. | Preserved. TShark brings PCAPNG-derived observations through local exports. No new packet transmission. |
+| Protocol classification | Port hints and bounded PCAP structures. | Four of four positive labels and no unexpected label on the 45-packet trace. Conventional-port transport-only and out-of-scope controls remain unlabeled. Cross-format evidence appears with individual references and cannot imply independent acquisition. |
+| Independently validated external simulator implementations | PyModbus, asyncua, and Mosquitto. Two asyncua configurations. | Adds Python-Snap7 classic S7. Four implementations overall. Snap7 matches four of four benchmark fields (CPU model, order code, firmware, protocol). Independent physical devices, S7-1200/1500, S7 Plus and Siemens PLCSIM remain unverified. |
+| Identity evidence | Vendor-neutral identity and separate Siemens/OPC UA NodeSet2 export. | Five NodeSet2 fields can populate the vendor-neutral identity with origin and observed timestamp. The generic schema adds CPU model (12 identity/version/interface slots overall). Data from different sources remains individually attributed and disagreement remains visible. |
+| Multi-vendor applicability | Exact vendor and family plus normalized firmware range. | Adds five typed identity selectors, rejects clear mismatch, preserves uncertainty, prevents simulation from completing imported identity, and cites evidence in advisory records. Research imports remain a separate reference workflow. |
+| Workflow and reporting | Local file import through separate inputs and evidence views. | One offline run combining four export types via four lines in the terminal or repeated CLI options. Saved reports contain endpoint roles, labels, source digests and evidence numbers; equivalent HTML/CSV exports and copilot citations are covered. |
+| Responsiveness | No equivalent import benchmark. | Four-source CLI path including startup, session and report persistence measured 92.2 ms median, 15.8 MiB peak in a five-run x86_64 fixture execution. Large capture processing stays with the producer. |
+
+The tests use only generated fixtures, recorded evidence and self-hosted loopback services. The next steps requiring separate validation are a licensed, versioned Siemens simulator environment with authorized identity exports, a second OPC UA implementation, and ground truth from diverse authorized operational captures. An application protocol decoder label does not establish a hardware identity or a confirmed vulnerability.

@@ -1,0 +1,7 @@
+{
+  "origin": "simulated",
+  "target": "192.0.2.30",
+  "asset_id": "sample-other",
+  "services": [{"port": 502, "state": "open"}, {"port": 44818, "state": "open"}],
+  "device": {"family": "other_industrial"}
+}

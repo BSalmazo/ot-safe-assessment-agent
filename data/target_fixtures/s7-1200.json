@@ -1,0 +1,7 @@
+{
+  "origin": "simulated",
+  "target": "192.0.2.10",
+  "asset_id": "sample-s7-1200",
+  "services": [{"port": 102, "state": "open"}, {"port": 4840, "state": "refused"}],
+  "device": {"family": "siemens_s7_1200", "firmware": "4.4.0"}
+}

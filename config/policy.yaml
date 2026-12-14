@@ -1,3 +1,4 @@
+mode: ot_passive
 passive_only: true
 require_explicit_active_approval: true
 allowed_actions:

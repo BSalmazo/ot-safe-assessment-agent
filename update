@@ -88,24 +88,24 @@ print_status() {
 
 ensure_repo() {
   if [ ! -d "$CACHE_DIR/.git" ]; then
-    print_status "Clonando repositorio..."
+    print_status "Cloning repository..."
     git clone "$REPO_URL" "$CACHE_DIR"
   else
-    print_status "Atualizando repositorio..."
+    print_status "Updating repository..."
     git -C "$CACHE_DIR" pull origin main
   fi
 }
 
 apt_install_required() {
   if ! command -v apt-get >/dev/null 2>&1; then
-    print_status "apt-get nao encontrado. Pulando pacotes de sistema."
+    print_status "apt-get unavailable. Skipping system packages."
     return
   fi
 
-  print_status "Atualizando indice APT..."
+  print_status "Updating APT index..."
   sudo apt-get update
 
-  print_status "Instalando dependencias base..."
+  print_status "Installing base dependencies..."
   sudo apt-get install -y "${APT_BASE_PACKAGES[@]}"
 }
 
@@ -114,7 +114,7 @@ apt_install_optional() {
     return
   fi
 
-  print_status "Instalando ferramentas opcionais disponiveis via APT..."
+  print_status "Installing optional APT packages..."
   for package in "${APT_OPTIONAL_PACKAGES[@]}"; do
     if dpkg -s "$package" >/dev/null 2>&1; then
       printf '  ok      %s\n' "$package"
@@ -147,14 +147,14 @@ ensure_local_bin() {
 
 install_go_tools() {
   if ! command -v go >/dev/null 2>&1; then
-    print_status "Go nao encontrado. Pulando ferramentas Go."
+    print_status "Go unavailable. Skipping Go tools."
     return
   fi
 
   ensure_local_bin
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
 
-  print_status "Instalando/atualizando ferramentas Go..."
+  print_status "Installing or updating Go tools..."
   for item in "${GO_TOOLS[@]}"; do
     name="${item%%=*}"
     module="${item#*=}"
@@ -264,7 +264,7 @@ install_release_tool() {
 
 install_pipx_tools() {
   if ! command -v pipx >/dev/null 2>&1; then
-    print_status "pipx nao encontrado. Pulando ferramentas Python/AD opcionais."
+    print_status "pipx unavailable. Skipping optional Python and Active Directory tools."
     return
   fi
 
@@ -272,7 +272,7 @@ install_pipx_tools() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
   python3 -m pipx ensurepath >/dev/null 2>&1 || true
 
-  print_status "Instalando/atualizando ferramentas via pipx..."
+  print_status "Installing or updating tools with pipx..."
   for item in "${PIPX_TOOLS[@]}"; do
     name="${item%%=*}"
     spec="${item#*=}"
@@ -304,7 +304,7 @@ install_jwt_tool_fallback() {
   local jwt_venv="$tools_dir/jwt_tool-venv"
   mkdir -p "$tools_dir"
 
-  print_status "Instalando jwt_tool via fallback venv..."
+  print_status "Installing jwt_tool in a fallback venv..."
   if [ -d "$jwt_dir/.git" ]; then
     git -C "$jwt_dir" pull --ff-only >/dev/null 2>&1 || true
   else
@@ -343,7 +343,7 @@ install_netexec_fallback() {
   local nxc_venv="$tools_dir/netexec-venv"
   mkdir -p "$tools_dir"
 
-  print_status "Instalando NetExec via fallback venv..."
+  print_status "Installing NetExec in a fallback venv..."
   if [ -d "$nxc_dir/.git" ]; then
     git -C "$nxc_dir" pull --ff-only >/dev/null 2>&1 || true
   else
@@ -415,7 +415,7 @@ EOF_JWT
 ensure_reference_repos() {
   local refs_dir="$HOME/.local/share/ot-agent-references"
   mkdir -p "$refs_dir"
-  print_status "Atualizando repositorios de referencia/metodologia..."
+  print_status "Updating reference and methodology repositories..."
   for item in "${REFERENCE_REPOS[@]}"; do
     name="${item%%=*}"
     repo="${item#*=}"
@@ -476,14 +476,14 @@ EOF_S7SCAN
 
 install_release_tools() {
   if ! command -v jq >/dev/null 2>&1 || ! command -v file >/dev/null 2>&1; then
-    print_status "jq/file nao encontrados. Pulando fallback por GitHub releases."
+    print_status "jq or file unavailable. Skipping the GitHub release fallback."
     return
   fi
 
   ensure_local_bin
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
 
-  print_status "Garantindo ferramentas via GitHub releases..."
+  print_status "Checking tools distributed through GitHub Releases..."
   for item in "${RELEASE_TOOLS[@]}"; do
     name="${item%%=*}"
     repo="${item#*=}"
@@ -498,15 +498,15 @@ install_release_tools() {
 ensure_seclists_fallback() {
   local seclists_dir="$HOME/.local/share/seclists"
   if [ -d /usr/share/seclists ]; then
-    print_status "SecLists disponivel em /usr/share/seclists"
+    print_status "SecLists available at /usr/share/seclists"
     return
   fi
 
   if [ -d "$seclists_dir/.git" ]; then
-    print_status "Atualizando SecLists fallback..."
+    print_status "Updating the SecLists fallback..."
     git -C "$seclists_dir" pull --ff-only >/dev/null 2>&1 || true
   else
-    print_status "Clonando SecLists fallback..."
+    print_status "Cloning the SecLists fallback..."
     mkdir -p "$(dirname "$seclists_dir")"
     git clone --depth 1 https://github.com/danielmiessler/SecLists.git "$seclists_dir" >/dev/null 2>&1 || true
   fi
@@ -515,7 +515,7 @@ ensure_seclists_fallback() {
 install_searchsploit_fallback() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
   if command -v searchsploit >/dev/null 2>&1; then
-    print_status "SearchSploit disponivel"
+    print_status "SearchSploit available"
     return
   fi
 
@@ -526,15 +526,15 @@ install_searchsploit_fallback() {
 
   if [ -d "$exploitdb_dir/.git" ]; then
     if ! git -C "$exploitdb_dir" remote get-url origin 2>/dev/null | grep -q 'gitlab.com/exploit-database/exploitdb'; then
-      print_status "ExploitDB antigo detectado. Recriando fallback pelo GitLab oficial..."
+      print_status "Older ExploitDB checkout found. Recreating the fallback from the official GitLab project..."
       rm -rf "$exploitdb_dir"
       git clone --depth 1 "$exploitdb_repo" "$exploitdb_dir" >/dev/null 2>&1 || true
     else
-      print_status "Atualizando ExploitDB fallback..."
+      print_status "Updating the ExploitDB fallback..."
       git -C "$exploitdb_dir" pull --ff-only >/dev/null 2>&1 || true
     fi
   else
-    print_status "Clonando ExploitDB fallback..."
+    print_status "Cloning the ExploitDB fallback..."
     mkdir -p "$(dirname "$exploitdb_dir")"
     git clone --depth 1 "$exploitdb_repo" "$exploitdb_dir" >/dev/null 2>&1 || true
   fi
@@ -570,17 +570,17 @@ package_array+=(
 EOF_SEARCHSPLOIT
     export PATH="$LOCAL_BIN:$PATH"
     if command -v searchsploit >/dev/null 2>&1; then
-      print_status "SearchSploit instalado via fallback"
+      print_status "SearchSploit installed through the fallback"
     fi
   else
-    print_status "SearchSploit fallback nao encontrou binario"
+    print_status "The SearchSploit fallback did not find an executable"
   fi
 }
 
 install_enum4linux_fallback() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
   if command -v enum4linux >/dev/null 2>&1; then
-    print_status "enum4linux disponivel"
+    print_status "enum4linux available"
     return
   fi
 
@@ -589,15 +589,15 @@ install_enum4linux_fallback() {
 
   if command -v enum4linux-ng >/dev/null 2>&1; then
     ln -sf "$(command -v enum4linux-ng)" "$LOCAL_BIN/enum4linux"
-    print_status "enum4linux-ng disponivel como enum4linux"
+    print_status "enum4linux-ng available as enum4linux"
     return
   fi
 
   if [ -d "$enum_dir/.git" ]; then
-    print_status "Atualizando enum4linux-ng fallback..."
+    print_status "Updating the enum4linux-ng fallback..."
     git -C "$enum_dir" pull --ff-only >/dev/null 2>&1 || true
   else
-    print_status "Clonando enum4linux-ng fallback..."
+    print_status "Cloning the enum4linux-ng fallback..."
     mkdir -p "$(dirname "$enum_dir")"
     git clone --depth 1 https://github.com/cddmp/enum4linux-ng.git "$enum_dir" >/dev/null 2>&1 || true
   fi
@@ -616,18 +616,18 @@ update_tool_databases() {
   export PATH="$LOCAL_BIN:$GO_BIN:$PATH"
 
   if command -v nuclei >/dev/null 2>&1; then
-    print_status "Atualizando templates do nuclei..."
+    print_status "Updating Nuclei templates..."
     nuclei -update-templates >/dev/null 2>&1 || true
   fi
 
   if command -v searchsploit >/dev/null 2>&1; then
-    print_status "Atualizando Exploit-DB/SearchSploit..."
+    print_status "Updating Exploit-DB and SearchSploit..."
     searchsploit -u >/dev/null 2>&1 || true
   fi
 }
 
 sync_project() {
-  print_status "Sincronizando agente em $DEST_DIR..."
+  print_status "Synchronizing agent at $DEST_DIR..."
   mkdir -p "$DEST_DIR"
   rsync -av --delete \
     --exclude ".git" \
@@ -640,7 +640,7 @@ sync_project() {
 }
 
 setup_python() {
-  print_status "Preparando ambiente Python..."
+  print_status "Preparing the Python environment..."
   cd "$DEST_DIR"
   python3 -m venv .venv
   .venv/bin/python -m pip --disable-pip-version-check install -q -r requirements.txt
@@ -659,7 +659,7 @@ print_tool_summary() {
   )
 
   echo
-  echo "Ferramentas:"
+  echo "Tools:"
   for tool in "${tools[@]}"; do
     if command -v "$tool" >/dev/null 2>&1; then
       printf '  [OK]   %s\n' "$tool"
@@ -694,14 +694,14 @@ main() {
   setup_python
 
   clear
-  echo "Agent atualizado."
-  echo "Destino: $DEST_DIR"
-  echo "Dependencias do sistema, Python e ferramentas verificadas."
+  echo "Agent updated."
+  echo "Destination: $DEST_DIR"
+  echo "System dependencies, Python and tools verified."
   print_tool_summary
   echo
-  echo "Rode agora:"
+  echo "Run the agent:"
   echo "cd $DEST_DIR"
-  echo "./agent.py <IP_DA_MAQUINA_HTB>"
+  echo "./agent.py <HTB_MACHINE_IP>"
 }
 
 main "$@"

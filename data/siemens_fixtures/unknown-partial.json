@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "target": "192.0.2.30",
+  "asset_id": "sample-other",
+  "source": "synthetic_fixture",
+  "origin": "simulated",
+  "fields": {
+    "manufacturer": "Siemens",
+    "product_family": "unknown_siemens",
+    "protocol_variant": "future-variant",
+    "firmware_version": null
+  }
+}

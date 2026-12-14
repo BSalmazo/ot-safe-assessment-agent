@@ -1,0 +1,12 @@
+mode: network_discovery
+passive_only: false
+allowed_actions: [tcp_connect]
+network:
+  timeout_ms: 3000
+scope:
+  allowed_subnets: [127.0.0.1/32]
+  allowed_assets: [loopback-fixture]
+  tcp_targets:
+    - asset_id: loopback-fixture
+      ip: 127.0.0.1
+      ports: [18080]

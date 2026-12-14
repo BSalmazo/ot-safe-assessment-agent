@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .authorization import deny_legacy_network
+
 import json
 import re
 import shutil
@@ -12,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, urlunparse
 from urllib.request import Request, urlopen
 
-from state import safe_target_name
+from .state import safe_target_name
 
 FETCH_TIMEOUT_SECONDS = 2
 WEB_ASSESSMENT_BUDGET_SECONDS = 20
@@ -136,6 +138,7 @@ def _scan_dir(target: str) -> Path:
 
 
 def _fetch_headers(url: str, timeout: int = FETCH_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    deny_legacy_network()
     curl_path = shutil.which("curl")
     if curl_path:
         try:
@@ -550,6 +553,7 @@ def exposure_findings(base_url: str, extra_paths: List[str], deadline: float | N
 
 
 def run_whatweb(base_url: str, target: str) -> List[Dict[str, Any]]:
+    deny_legacy_network()
     if not shutil.which("whatweb"):
         return []
     out_path = _scan_dir(target) / "whatweb.txt"
@@ -571,6 +575,7 @@ def run_whatweb(base_url: str, target: str) -> List[Dict[str, Any]]:
 
 
 def run_nuclei(base_url: str, target: str) -> List[Dict[str, Any]]:
+    deny_legacy_network()
     if not shutil.which("nuclei"):
         return []
     out_path = _scan_dir(target) / "nuclei.jsonl"
